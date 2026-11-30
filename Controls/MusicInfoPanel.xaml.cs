@@ -1469,15 +1469,26 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
 
             var isPending = IsArtistPicturePending(selectedCredit);
-            if (isPending && IsSameArtistAsLastPicture(selectedCredit))
+            if (isPending && _lastArtistPicture is not null)
             {
-                // The next song by the same artist: keep the picture as it is.
+                // The previous artist picture stays on screen. For the same artist
+                // it stays as it is; for another artist it grays under the busy
+                // wheel until the new photo fades in.
                 ShowHeldArtistPicture();
+                if (IsSameArtistAsLastPicture(selectedCredit))
+                {
+                    HideArtistPictureLoading(immediately: false);
+                }
+                else
+                {
+                    SetArtistPictureLoading(true);
+                }
+
                 return;
             }
 
-            // While the photo is still coming, the previous artist picture stays
-            // under the busy wheel; otherwise the bundled placeholder shows.
+            // No picture to hold: the bundled placeholder shows, under the busy
+            // wheel while a photo may still come.
             SetArtistPictureLoading(isPending);
             ArtistIdentityPanel.Visibility = Visibility.Visible;
             HeroArtLoadingHost.Visibility = Visibility.Collapsed;

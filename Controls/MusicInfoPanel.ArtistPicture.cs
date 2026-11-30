@@ -16,11 +16,19 @@ public partial class MusicInfoPanel
     private const int ArtistPictureVeilFadeInMilliseconds = 160;
     private const int ArtistPictureVeilFadeOutMilliseconds = 340;
 
+    /// <summary>
+    /// Same delay as the cover veil: a photo that arrives sooner simply replaces
+    /// the previous picture without graying it first.
+    /// </summary>
+    private static readonly TimeSpan ArtistPictureVeilDelay = TimeSpan.FromMilliseconds(450);
+
     private BitmapSource? _lastArtistPicture;
     private string _lastArtistPictureArtistId = string.Empty;
     private string _lastArtistPictureArtistName = string.Empty;
     private DispatcherTimer? _artistPictureSpinnerTimer;
     private bool _isArtistPictureLoading;
+    private bool _isArtistPictureVeilShown;
+    private readonly System.Diagnostics.Stopwatch _artistPictureLoadingClock = new();
     private int _artistPictureSpinnerFrame;
     private int _artistPictureVeilEpoch;
 
@@ -94,7 +102,6 @@ public partial class MusicInfoPanel
 
     private void ShowHeldArtistPicture()
     {
-        HideArtistPictureLoading(immediately: false);
         ArtistIdentityPanel.Visibility = Visibility.Collapsed;
         HeroArtLoadingHost.Visibility = Visibility.Collapsed;
         HeroArtworkPlaceholder.Visibility = Visibility.Collapsed;
@@ -122,7 +129,39 @@ public partial class MusicInfoPanel
         }
 
         _isArtistPictureLoading = true;
+        _isArtistPictureVeilShown = false;
         _artistPictureVeilEpoch++;
+        _artistPictureLoadingClock.Restart();
+        if (_artistPictureSpinnerTimer is null)
+        {
+            _artistPictureSpinnerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(65) };
+            _artistPictureSpinnerTimer.Tick += (_, _) => OnArtistPictureLoadingTick();
+        }
+
+        _artistPictureSpinnerTimer.Start();
+    }
+
+    private void OnArtistPictureLoadingTick()
+    {
+        if (!_isArtistPictureLoading)
+        {
+            _artistPictureSpinnerTimer?.Stop();
+            return;
+        }
+
+        if (_isArtistPictureVeilShown)
+        {
+            AdvanceArtistPictureSpinner();
+        }
+        else if (_artistPictureLoadingClock.Elapsed >= ArtistPictureVeilDelay)
+        {
+            ShowArtistPictureVeil();
+        }
+    }
+
+    private void ShowArtistPictureVeil()
+    {
+        _isArtistPictureVeilShown = true;
         var frames = LoadingVeilAssets.BusyWheelFrames;
         ArtistPictureLoadingImage.Source = LoadingVeilAssets.CreateGrayscale(_lastArtistPicture);
         ArtistPictureLoadingSpinner.Source = frames.Count > 0
@@ -135,14 +174,6 @@ public partial class MusicInfoPanel
             Duration = TimeSpan.FromMilliseconds(ArtistPictureVeilFadeInMilliseconds),
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         }, HandoffBehavior.SnapshotAndReplace);
-
-        if (_artistPictureSpinnerTimer is null)
-        {
-            _artistPictureSpinnerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(65) };
-            _artistPictureSpinnerTimer.Tick += (_, _) => AdvanceArtistPictureSpinner();
-        }
-
-        _artistPictureSpinnerTimer.Start();
     }
 
     private void HideArtistPictureLoading(bool immediately)
@@ -153,6 +184,7 @@ public partial class MusicInfoPanel
         }
 
         _isArtistPictureLoading = false;
+        _isArtistPictureVeilShown = false;
         _artistPictureSpinnerTimer?.Stop();
         var epoch = ++_artistPictureVeilEpoch;
         if (immediately)
