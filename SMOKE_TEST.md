@@ -100,6 +100,7 @@ For packaged development builds:
 - With lyrics that carry enhanced-LRC word tags, confirm the active line fills word by word from left to right with a soft leading edge in time with the vocals, and that seeking backward or forward redraws the fill at the new position.
 - Play a track whose lyrics put background vocals in parentheses (for example `... salte (Luny, medio millón ...)`) and confirm the parenthesized text appears as a smaller sub-line beneath the lead line, without parentheses, and lights with it while active. A line that is entirely parenthetical stays a normal lead line.
 - During a long gap, confirm the three dots fill alongside the preceding highlighted lyric without recentering or advancing lyric synchronization early.
+- Pause playback in regular lyrics, the information-side pane, and fullscreen lyrics: the active line's white glow, karaoke fill, and `cd_thing.png` band fade to gray and the other lines dim. Resume and confirm everything eases back. While paused, a line click still seeks and the view still follows a seek; plain lyrics gray out and return the same way.
 - In regular lyrics, let several synchronized lines advance without scrolling and confirm every completed line disappears instead of peeking through above the active row. Scroll upward and confirm those previous lines return immediately for browsing.
 - With a seekable source and synchronized lyrics, click a line in regular lyrics, the information-side pane, and fullscreen lyrics; confirm playback seeks to that line and recenters it. Confirm plain lyrics and synchronized lyrics from a non-seekable source keep the normal cursor and do nothing when clicked.
 - Scroll regular lyrics, the information-side pane, and fullscreen lyrics away from the active line, then let the same track loop from near its end to the beginning; confirm all views clear browsing state and return to the top. Confirm a one-off zero/near-zero provider reading or small backward jitter does not reset the lyric view.
@@ -112,8 +113,11 @@ For packaged development builds:
 
 ## Volume
 
-- Adjust volume using Mystral and confirm Windows output volume changes.
-- Toggle mute and confirm the icon/state updates.
+- Open the Windows volume mixer. Adjust volume using Mystral and confirm only the playing app's own level changes; the system output volume must stay where it was.
+- Play in Chrome (or another browser) and in Apple Music or Spotify, and confirm Mystral's slider shows and adjusts the app currently playing, switching to the other app's level when its media session takes over.
+- Change the playing app's level or mute it in the Windows volume mixer and confirm Mystral's slider and icon follow within a moment.
+- Toggle mute and confirm the icon/state updates and only the playing app goes quiet.
+- With a media session from an app that has no sound session yet (for example a browser tab that has not played audio), confirm the volume button is shown disabled with a tooltip and no slider opens; once the app plays sound it enables on its own.
 - Click an empty point on each volume bar, then drag from both the track and thumb; confirm volume follows continuously in every player mode.
 - Confirm the volume tooltip appears immediately, stays visible briefly after release, and a lost mouse capture does not leave the slider in its dragging state.
 

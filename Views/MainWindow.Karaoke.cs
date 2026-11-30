@@ -6,6 +6,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using Mystral.Models;
 using Mystral.Parsing;
+using Mystral.Services;
 
 namespace Mystral.Views;
 
@@ -60,6 +61,9 @@ public partial class MainWindow
         public bool IsTimed { get; } = isTimed;
         public double GlowIntensity { get; set; } = -1;
         public bool IsActive { get; set; }
+
+        /// <summary>The overlay opacity the active row was last given; lower while playback is paused.</summary>
+        public double LitOpacity { get; set; } = -1;
     }
 
     private sealed record KaraokeRow(KaraokeText Main, KaraokeText? Background);
@@ -212,7 +216,8 @@ public partial class MainWindow
 
         // The overlay must keep the base text's weight so its glyphs stay aligned while it fades.
         karaoke.Main.Overlay.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
-        SetKaraokeOverlayActive(karaoke.Main, isActive, 1);
+        var isPaused = _isLyricPlaybackPaused;
+        SetKaraokeOverlayActive(karaoke.Main, isActive, LyricPlaybackDimming.ScaleLitOverlay(isPaused, 1));
         if (karaoke.Background is not { } background)
         {
             return;
@@ -228,13 +233,23 @@ public partial class MainWindow
             OpacityProperty,
             isActive ? KaraokeBackgroundActiveUnsungOpacity : targetOpacity * KaraokeBackgroundInactiveOpacityScale,
             milliseconds);
-        SetKaraokeOverlayActive(background, isActive, KaraokeBackgroundLitOpacity);
+        SetKaraokeOverlayActive(
+            background,
+            isActive,
+            LyricPlaybackDimming.ScaleLitOverlay(isPaused, KaraokeBackgroundLitOpacity));
     }
 
-    /// <summary>Fades the lit overlay in or out, hiding it once faded so idle rows carry no live effect.</summary>
+    /// <summary>
+    /// Fades the lit overlay in or out, hiding it once faded so idle rows carry no live effect.
+    /// An active row whose lit opacity changes (pause and resume) eases to the new level.
+    /// </summary>
     private static void SetKaraokeOverlayActive(KaraokeText text, bool isActive, double litOpacity)
     {
-        if (text.IsActive == isActive && (isActive || text.Overlay.Visibility != Visibility.Visible))
+        var wasActive = text.IsActive;
+        if (wasActive == isActive
+            && (isActive
+                ? Math.Abs(text.LitOpacity - litOpacity) < 0.001
+                : text.Overlay.Visibility != Visibility.Visible))
         {
             return;
         }
@@ -243,10 +258,17 @@ public partial class MainWindow
         var overlay = text.Overlay;
         if (isActive)
         {
+            text.LitOpacity = litOpacity;
             overlay.Visibility = Visibility.Visible;
-            AnimateDouble(overlay, OpacityProperty, litOpacity, 180);
+            AnimateDouble(
+                overlay,
+                OpacityProperty,
+                litOpacity,
+                wasActive ? LyricPlaybackDimming.TransitionMilliseconds : 180);
             return;
         }
+
+        text.LitOpacity = -1;
 
         var fadeOut = new DoubleAnimation
         {
