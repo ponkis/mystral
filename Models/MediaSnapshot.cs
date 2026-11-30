@@ -26,6 +26,15 @@ public sealed record MediaSnapshot(
 
     public string CoverArtFingerprint { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Fingerprint of the media session's own thumbnail, kept even when an online
+    /// cover replaced it, so a provider's stale outgoing thumbnail stays recognizable.
+    /// </summary>
+    public string SessionCoverArtFingerprint { get; init; } = string.Empty;
+
+    /// <summary>True while an online cover lookup for this track has not finished.</summary>
+    public bool IsCoverArtPending { get; init; }
+
     public static MediaSnapshot Empty { get; } = new(
         HasSession: false,
         Title: "No active track",

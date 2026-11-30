@@ -22,6 +22,8 @@ internal static class Program
         var tests = new (string Name, Action Test)[]
         {
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
+            ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
+            ("karaoke timing fills word by word only from real word timing", LrcParserTests.KaraokeTimingUsesOnlyRealWordTiming),
             ("metadata cleaner normalizes media snapshots and rejects non-songs", LastFmMetadataCleanerTests.CleansAndClassifiesTracks),
             ("settings service protects and migrates Last.fm credentials", AppSettingsServiceTests.ProtectsMigratesNormalizesAndFallsBack),
             ("DPAPI store protects current-user credentials at rest", DpapiCredentialStoreTests.ProtectsRoundTripsAndDeletes),
@@ -48,6 +50,9 @@ internal static class Program
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
+            ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
+            ("app volume matches every audio session of the media session's app", AppAudioSessionMatcherTests.MatchesSessionsOfTheSameApp),
+            ("paused lyrics gray the active row and dim the rest", LyricPlaybackDimmingTests.GraysOnlyWhilePaused),
             ("CD artwork compositor masks and blends the Photoshop layer stack", CdArtworkComposerTests.ComposesMaskedLayerStack),
             ("artwork loader validates decoded image content instead of extensions", ImageArtworkLoaderTests.ValidatesDecodedImageContent),
             ("MusicBrainz maps the best recording, release, cover, and medium artwork", MusicBrainzServiceTests.MapsRecordingAndArtworkResponses),
@@ -277,6 +282,84 @@ static class LrcParserTests
         Check.Equal("First", lines[2].Text);
         Check.Equal(TimeSpan.FromSeconds(10.5), lines[3].Time);
         Check.Equal(TimeSpan.FromMinutes(1), lines[4].Time);
+        Check.Equal("First", lines[0].MainText);
+        Check.False(lines[0].HasBackground);
+        Check.Equal(0, lines[0].Words.Count);
+    }
+
+    public static void ParseSplitsBackgroundVocalsAndWordTiming()
+    {
+        var lines = LrcParser.Parse("""
+            [00:05.00]Si no estás perreando con ella, salte (Luny, medio millón de copias obligao)
+            [00:06.00]I (oh) want you (yeah)
+            [00:07.00](Ooh, ooh)
+            [00:10.00]<00:10.00>Hello <00:10.50>big <00:11.00>world<00:12.00>
+            [00:20.00]<00:20.00>Lead <00:21.00>line
+            [bg: <00:20.50>(echo)<00:21.50>]
+            [00:30.00]<00:30.00>Per<00:30.20>rean<00:30.50>do <00:31.00>con
+            """);
+
+        Check.Equal(6, lines.Count);
+        Check.Equal("Si no estás perreando con ella, salte (Luny, medio millón de copias obligao)", lines[0].Text);
+        Check.Equal("Si no estás perreando con ella, salte", lines[0].MainText);
+        Check.Equal("Luny, medio millón de copias obligao", lines[0].BackgroundText);
+
+        Check.Equal("I want you", lines[1].MainText);
+        Check.Equal("oh yeah", lines[1].BackgroundText);
+
+        Check.Equal("(Ooh, ooh)", lines[2].MainText);
+        Check.False(lines[2].HasBackground);
+
+        var hello = lines[3];
+        Check.Equal("Hello big world", hello.Text);
+        Check.Equal(TimeSpan.FromSeconds(12), hello.End);
+        Check.Equal(3, hello.Words.Count);
+        Check.Equal("Hello big world", string.Concat(hello.Words.Select(word => word.Text)));
+        Check.Equal(TimeSpan.FromSeconds(10.5), hello.Words[1].Start);
+        Check.Equal(TimeSpan.FromSeconds(11), hello.Words[1].End);
+        Check.Equal(TimeSpan.FromSeconds(12), hello.Words[2].End);
+
+        var lead = lines[4];
+        Check.Equal("Lead line", lead.MainText);
+        Check.Equal("echo", lead.BackgroundText);
+        Check.Equal(1, lead.BackgroundWords.Count);
+        Check.Equal(TimeSpan.FromSeconds(20.5), lead.BackgroundWords[0].Start);
+        Check.Equal(TimeSpan.FromSeconds(21.5), lead.BackgroundWords[0].End);
+
+        var syllables = lines[5];
+        Check.Equal("Perreando con", syllables.MainText);
+        Check.Equal(4, syllables.Words.Count);
+        Check.Equal("Per", syllables.Words[0].Text);
+        Check.Equal("do ", syllables.Words[2].Text);
+        Check.True(syllables.Words[3].End > syllables.Words[3].Start, "final word gets an estimated end");
+    }
+
+    public static void KaraokeTimingUsesOnlyRealWordTiming()
+    {
+        var lineTimed = new LyricLine(TimeSpan.FromSeconds(10), "aa bbbb (x)") { MainText = "aa bbbb", BackgroundText = "x" };
+        Check.Equal(0, LyricKaraokeTiming.BuildMain(lineTimed).Count);
+        Check.Equal(0, LyricKaraokeTiming.BuildBackground(lineTimed).Count);
+
+        var untimed = LyricKaraokeTiming.SplitUntimed("aa  bbbb");
+        Check.Equal(2, untimed.Count);
+        Check.Equal("aa ", untimed[0].Text);
+        Check.Equal("bbbb", untimed[1].Text);
+
+        var phraseTimed = new LyricLine(TimeSpan.FromSeconds(1), "go now")
+        {
+            Words = [new LyricWord("go now", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2))]
+        };
+        var split = LyricKaraokeTiming.BuildMain(phraseTimed);
+        Check.Equal(2, split.Count);
+        Check.Equal("go ", split[0].Text);
+        Check.Equal(TimeSpan.FromSeconds(1), split[0].Start);
+        Check.Equal(split[0].End, split[1].Start);
+        Check.Equal(TimeSpan.FromSeconds(2), split[1].End);
+
+        var word = new LyricWord("go", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+        Check.Equal(0.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(0.5)));
+        Check.Equal(0.5, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(1.5)));
+        Check.Equal(1.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(3)));
     }
 }
 
@@ -2515,6 +2598,145 @@ static class ModelTests
         Check.Equal(LyricsStatus.Synced, LyricsResult.Synced(lines).Status);
         Check.Same(lines, LyricsResult.Synced(lines).SyncedLines);
         Check.Equal(LyricsStatus.Error, LyricsResult.Error("bad").Status);
+    }
+}
+
+static class ArtworkLoadingPolicyTests
+{
+    public static void WaitsForSettledCover()
+    {
+        static bool Accept(
+            double elapsedMs,
+            bool hasArt = true,
+            string fingerprint = "NEW",
+            bool online = false,
+            double stableMs = 1000,
+            bool pending = false,
+            bool sameAlbum = false) =>
+            ArtworkLoadingPolicy.ShouldAccept(
+                TimeSpan.FromMilliseconds(elapsedMs),
+                hasArt,
+                hasArt ? fingerprint : string.Empty,
+                online,
+                TimeSpan.FromMilliseconds(stableMs),
+                pending,
+                outgoingFingerprint: "OLD-ONLINE",
+                outgoingSessionFingerprint: "OLD",
+                isSameAlbum: sameAlbum);
+
+        // A distinct thumbnail shows once it has stayed unchanged; a stand-in that is
+        // replaced within the stable time (Chrome's app icon) never shows.
+        Check.True(Accept(500, stableMs: 450));
+        Check.False(Accept(300, stableMs: 300));
+        Check.True(Accept(100, online: true, stableMs: 0));
+
+        // The outgoing thumbnail (session or online) under the new title is stale.
+        Check.False(Accept(1000, fingerprint: "OLD"));
+        Check.False(Accept(1000, fingerprint: "OLD-ONLINE"));
+        Check.True(Accept(1600, fingerprint: "OLD"));
+        Check.True(Accept(100, fingerprint: "OLD", sameAlbum: true));
+
+        // A pending online lookup holds back the session thumbnail, but not forever.
+        Check.False(Accept(3000, pending: true));
+        Check.False(Accept(3000, fingerprint: "OLD", pending: true, sameAlbum: true));
+        Check.True(Accept(4100, pending: true));
+
+        // No cover settles on the placeholder after the delayed artwork refreshes.
+        Check.False(Accept(1000, hasArt: false));
+        Check.True(Accept(1600, hasArt: false));
+        Check.False(Accept(3000, hasArt: false, pending: true));
+        Check.True(Accept(6000, hasArt: false, pending: true));
+        Check.True(Accept(6000, fingerprint: "OLD", pending: true));
+    }
+}
+
+static class AppAudioSessionMatcherTests
+{
+    public static void MatchesSessionsOfTheSameApp()
+    {
+        static AudioSessionOwner Desktop(string path) => new(path, string.Empty);
+
+        // A packaged app matches every process of its package, including helpers.
+        var appleMusic = AppAudioSessionMatcher.Describe("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App");
+        Check.Equal("AppleInc.AppleMusicWin_nzyj5cx40ttqa", appleMusic.PackageFamilyName);
+        Check.True(AppAudioSessionMatcher.Matches(appleMusic, new AudioSessionOwner(
+            @"C:\Program Files\WindowsApps\AppleInc.AppleMusicWin_1.0_x64__nzyj5cx40ttqa\AMPLibraryAgent.exe",
+            "appleinc.applemusicwin_nzyj5cx40ttqa")));
+        Check.False(AppAudioSessionMatcher.Matches(appleMusic, new AudioSessionOwner(
+            @"C:\Program Files\WindowsApps\AppleInc.iCloud_1.0_x64__nzyj5cx40ttqa\iCloudPhotos.exe",
+            "AppleInc.iCloud_nzyj5cx40ttqa")));
+        Check.False(AppAudioSessionMatcher.Matches(appleMusic, Desktop(@"C:\Apps\AMPLibraryAgent.exe")));
+
+        // Desktop IDs name the executable directly or by its base name.
+        var spotify = AppAudioSessionMatcher.Describe("Spotify.exe");
+        Check.True(AppAudioSessionMatcher.Matches(spotify, Desktop(@"C:\Users\me\AppData\Roaming\Spotify\Spotify.exe")));
+        Check.False(AppAudioSessionMatcher.Matches(spotify, Desktop(@"C:\Program Files\Google\Chrome\Application\chrome.exe")));
+
+        var chrome = AppAudioSessionMatcher.Describe("Chrome");
+        Check.True(AppAudioSessionMatcher.Matches(chrome, Desktop(@"C:\Program Files\Google\Chrome\Application\chrome.exe")));
+        Check.True(AppAudioSessionMatcher.Matches(
+            AppAudioSessionMatcher.Describe("Chrome.UserData.Profile1"),
+            Desktop(@"C:\Program Files\Google\Chrome\Application\chrome.exe")));
+        Check.False(AppAudioSessionMatcher.Matches(chrome, Desktop(@"C:\Program Files\Microsoft\Edge\msedge.exe")));
+
+        // A packaged process never matches a desktop ID with the same executable name.
+        Check.False(AppAudioSessionMatcher.Matches(spotify, new AudioSessionOwner(
+            @"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.0_x86__zpdnekdrzrea0\Spotify.exe",
+            "SpotifyAB.SpotifyMusic_zpdnekdrzrea0")));
+
+        // A hashed ID (Firefox) needs the Start menu entry's executable.
+        var firefoxUnresolved = AppAudioSessionMatcher.Describe("308046B0AF4A39CB");
+        Check.False(AppAudioSessionMatcher.Matches(firefoxUnresolved, Desktop(@"C:\Program Files\Mozilla Firefox\firefox.exe")));
+        var firefox = AppAudioSessionMatcher.Describe("308046B0AF4A39CB", @"C:\Program Files\Mozilla Firefox\firefox.exe");
+        Check.True(AppAudioSessionMatcher.Matches(firefox, Desktop(@"C:\Program Files\Mozilla Firefox\firefox.exe")));
+
+        // No app, no match; an owner whose process could not be read never matches.
+        Check.True(AppAudioSessionMatcher.Describe("  ").IsEmpty);
+        Check.False(AppAudioSessionMatcher.Matches(AppAudioSessionMatcher.Describe(null), Desktop(@"C:\x\chrome.exe")));
+        Check.False(AppAudioSessionMatcher.Matches(chrome, Desktop(string.Empty)));
+
+        // Several sessions show the loudest audible level; all muted reads as muted.
+        Check.Equal((0f, false), AppAudioSessionMatcher.Combine([]));
+        Check.Equal((0.8f, false), AppAudioSessionMatcher.Combine([(0.3f, false), (0.8f, false)]));
+        Check.Equal((0.3f, false), AppAudioSessionMatcher.Combine([(0.3f, false), (0.9f, true)]));
+        Check.Equal((0.9f, true), AppAudioSessionMatcher.Combine([(0.3f, true), (0.9f, true)]));
+    }
+}
+
+static class LyricPlaybackDimmingTests
+{
+    public static void GraysOnlyWhilePaused()
+    {
+        var playing = Samples.Snapshot();
+        Check.False(LyricPlaybackDimming.IsPaused(playing));
+        Check.True(LyricPlaybackDimming.IsPaused(playing with { IsPlaying = false }));
+        Check.False(LyricPlaybackDimming.IsPaused(MediaSnapshot.Empty));
+
+        var white = Color.FromRgb(246, 249, 244);
+        var gray = Color.FromRgb(150, 158, 158);
+        Check.Equal((1.0, white), LyricPlaybackDimming.ApplyToSyncedRow(false, true, 1.0, white));
+        Check.Equal((0.48, gray), LyricPlaybackDimming.ApplyToSyncedRow(false, false, 0.48, gray));
+
+        var (activeOpacity, activeColor) = LyricPlaybackDimming.ApplyToSyncedRow(true, true, 1.0, white);
+        Check.Equal(LyricPlaybackDimming.PausedActiveColor, activeColor);
+        Check.True(activeOpacity < 1.0);
+        var (inactiveOpacity, inactiveColor) = LyricPlaybackDimming.ApplyToSyncedRow(true, false, 0.48, gray);
+        Check.Equal(gray, inactiveColor);
+        Check.True(inactiveOpacity < 0.48 && inactiveOpacity > 0.2);
+
+        // Rows hidden while following playback stay hidden.
+        Check.Equal(0.0, LyricPlaybackDimming.ApplyToSyncedRow(true, false, 0.0, gray).Opacity);
+
+        Check.Equal(1.0, LyricPlaybackDimming.ScaleLitOverlay(false, 1.0));
+        Check.True(LyricPlaybackDimming.ScaleLitOverlay(true, 1.0) < 0.5);
+        Check.Equal(0.42, LyricPlaybackDimming.ScaleHighlight(false, 0.42));
+        Check.True(LyricPlaybackDimming.ScaleHighlight(true, 0.42) < 0.2);
+
+        var plainColor = Color.FromRgb(221, 226, 226);
+        Check.Equal((0.72, plainColor), LyricPlaybackDimming.ApplyToPlainLyrics(false, 0.72, plainColor));
+        var (plainOpacity, pausedPlainColor) = LyricPlaybackDimming.ApplyToPlainLyrics(true, 0.72, plainColor);
+        Check.Equal(LyricPlaybackDimming.PausedPlainColor, pausedPlainColor);
+        Check.True(plainOpacity < 0.72);
     }
 }
 

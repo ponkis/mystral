@@ -457,7 +457,25 @@
                        Stretch="UniformToFill"
                        Opacity="0"
                        IsHitTestVisible="False" />
+                <!-- Shown only with the artwork hero; MainWindow drives the inner veil during a track change. -->
+                <Grid x:Name="HeroArtLoadingHost" IsHitTestVisible="False">
+                    <Grid x:Name="HeroArtLoadingVeil"
+                          Visibility="Collapsed"
+                          Opacity="0">
+                        <Image x:Name="HeroArtLoadingVeilImage"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Rectangle Fill="#80101418" />
+                        <Image x:Name="HeroArtLoadingSpinner"
+                               Width="32"
+                               Height="32"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Grid>
+                </Grid>
 
+                <!-- No artist photo: the composed tile with the artist initials and name. -->
                 <Grid x:Name="ArtistIdentityPanel" Visibility="Collapsed">
                     <Border>
                         <Border.Background>
@@ -500,6 +518,23 @@
                                    TextTrimming="CharacterEllipsis"
                                    Effect="{StaticResource InfoTextShadow}" />
                     </Border>
+                </Grid>
+
+                <!-- Artist photo loading: the previous artist picture, grayed and dimmed, under the busy wheel. -->
+                <Grid x:Name="ArtistPictureLoadingVeil"
+                      Visibility="Collapsed"
+                      Opacity="0"
+                      IsHitTestVisible="False">
+                    <Image x:Name="ArtistPictureLoadingImage"
+                           Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Rectangle Fill="#80101418" />
+                    <Image x:Name="ArtistPictureLoadingSpinner"
+                           Width="32"
+                           Height="32"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
                 </Grid>
 
                 <Rectangle Height="62"
