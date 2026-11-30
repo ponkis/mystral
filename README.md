@@ -61,6 +61,15 @@ artist and album, allowing for edition names such as "(Deluxe)"; when the
 track only turns up on a compilation, a remix, or another artist's song with
 the same name, the media app's cover stays.
 
+When the track changes, the player keeps the previous cover, grayed and dimmed
+under a busy wheel, until the new cover is ready, then fades to it. This covers
+the compact, expanded, lyrics, fullscreen, and information views and their
+blurred backgrounds. A cover the media app replaces within a moment (some
+browsers briefly send their own icon) or the previous track's thumbnail repeated
+under the new title is not shown, and the next track of the same album keeps
+its cover without the wheel. A track with no cover shows the regular
+no-artwork image.
+
 Under `Behavior`, choose how the burn editor looks up lyrics:
 
 - `MusicBrainz (default)` first matches the song on MusicBrainz and uses that
@@ -113,7 +122,14 @@ Synchronized lyric lines become seek targets when the active media session
 allows seeking; plain lyrics remain read-only text. In the regular,
 information-side, and fullscreen views, the active synchronized line uses the
 same three-layer `cd_thing.png` glow as the playing row in an album track list;
-inactive and plain lines remain unframed. Wrapped active lines stay below the
+inactive and plain lines remain unframed. The active line lights with a soft
+glow. When the lyrics carry word timing (enhanced LRC `<mm:ss.xx>` tags), it
+fills karaoke style instead: each word brightens from left to right, character
+by character, at its own timestamp, and the glow swells on held notes.
+Line-timed lyrics light the whole line at once, since they have no word timing
+to follow. Background vocals, written in parentheses or on an enhanced-LRC
+`[bg:...]` line, appear as a smaller sub-line under the lead vocal and light
+with it, or on their own word timing when they have it. Wrapped active lines stay below the
 regular lyrics header instead of clipping against the top of the viewport.
 During automatic following, completed lines leave the regular lyrics viewport;
 scrolling restores them for browsing.
@@ -216,7 +232,7 @@ dotnet restore .\tests\Mystral.Tests\Mystral.Tests.csproj --source "$env:USERPRO
 
 The test suite covers the vital headless app logic:
 
-- LRC parsing and lyric result handling
+- LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
 - ListenBrainz-compatible scrobbling: server addresses, the API's requests and answers, keeping plays for later, connecting, and disconnecting on a refused token
@@ -225,6 +241,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - model defaults and artwork tint edge cases
+- when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - MusicBrainz recording, artist/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, artist/release artwork security bounds, outcomes, and failure handling
 - burn metadata validation, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling

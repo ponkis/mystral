@@ -1,6 +1,40 @@
 namespace Mystral.Models;
 
-public sealed record LyricLine(TimeSpan Time, string Text);
+/// <summary>
+/// A synchronized lyric line. <see cref="Text"/> is the full line as written (with
+/// any enhanced-LRC word tags removed); <see cref="MainText"/> and
+/// <see cref="BackgroundText"/> split lead vocals from background vocals, which are
+/// either parenthesized phrases or an enhanced-LRC <c>[bg:...]</c> line.
+/// </summary>
+public sealed record LyricLine(TimeSpan Time, string Text)
+{
+    private readonly string? _mainText;
+
+    public string MainText
+    {
+        get => _mainText ?? Text;
+        init => _mainText = value;
+    }
+
+    public string BackgroundText { get; init; } = string.Empty;
+
+    /// <summary>Word timings for <see cref="MainText"/> from enhanced LRC; empty when only line-timed.</summary>
+    public IReadOnlyList<LyricWord> Words { get; init; } = [];
+
+    /// <summary>Word timings for <see cref="BackgroundText"/> from enhanced LRC; empty when only line-timed.</summary>
+    public IReadOnlyList<LyricWord> BackgroundWords { get; init; } = [];
+
+    /// <summary>The end of the sung phrase when the source states it (a trailing enhanced-LRC tag).</summary>
+    public TimeSpan? End { get; init; }
+
+    public bool HasBackground => !string.IsNullOrWhiteSpace(BackgroundText);
+}
+
+/// <summary>
+/// One timed word or syllable of a lyric line. <see cref="Text"/> carries a trailing
+/// space when a word break follows, so concatenating a line's words rebuilds its text.
+/// </summary>
+public sealed record LyricWord(string Text, TimeSpan Start, TimeSpan End);
 
 public sealed record LyricsTrackInfo(
     string TrackName,

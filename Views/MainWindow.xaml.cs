@@ -47,7 +47,8 @@ public partial class MainWindow : Window
         Grid Row,
         Image FillLayer,
         Image TopEdgeLayer,
-        Image BottomEdgeLayer);
+        Image BottomEdgeLayer,
+        KaraokeRow? Karaoke = null);
 
     private readonly MediaSessionService _mediaService;
     private readonly LyricsService _lyricsService;
@@ -1339,7 +1340,7 @@ public partial class MainWindow : Window
             DescriptionText.Text = Snapshot.Description;
             DescriptionText.Visibility = Visibility.Visible;
             SetImageSourceIfChanged(ArtImage, Snapshot.CoverArt);
-            SetImageSourceIfChanged(BlurredArtImage, Snapshot.CoverArt);
+            SetImageSourceIfChanged(BlurredArtImage, GetArtworkBackdropSource(Snapshot.CoverArt));
             ArtImage.BeginAnimation(OpacityProperty, null);
             ArtImage.Opacity = 1;
             ArtPlaceholderText.Visibility = Snapshot.CoverArt is null
@@ -1867,6 +1868,7 @@ public partial class MainWindow : Window
 
             var didRestartPlayback = _timelineStabilizer.LastObservationWasPlaybackRestart;
 
+            snapshot = ResolveDisplayedArtwork(snapshot);
             Snapshot = snapshot;
             if (didRestartPlayback)
             {
@@ -1890,13 +1892,16 @@ public partial class MainWindow : Window
 
     private void ApplySnapshot(MediaSnapshot snapshot)
     {
+        // While a track change holds the outgoing cover, a new popup must not
+        // show it; the popup picks up the real cover once it settles.
+        var notificationArt = IsCoverArtLoadingVeiled ? null : snapshot.CoverArt;
         if (snapshot.HasSession && !string.IsNullOrWhiteSpace(snapshot.Title))
         {
             if (snapshot.Title != _lastNotificationTrackTitle || snapshot.Description != _lastNotificationTrackArtist)
             {
                 _lastNotificationTrackTitle = snapshot.Title;
                 _lastNotificationTrackArtist = snapshot.Description;
-                ShowNotification(snapshot.Title, snapshot.Description, snapshot.CoverArt);
+                ShowNotification(snapshot.Title, snapshot.Description, notificationArt);
             }
             else
             {
@@ -1906,7 +1911,7 @@ public partial class MainWindow : Window
                     if (popup.TrackTitleText.Text == snapshot.Title &&
                         popup.TrackArtistText.Text == snapshot.Description)
                     {
-                        popup.UpdateArtwork(snapshot.CoverArt);
+                        popup.UpdateArtwork(notificationArt);
                     }
                 }
             }
@@ -1929,11 +1934,12 @@ public partial class MainWindow : Window
         // later, so tearing down the video first leaves a one-frame gap.
         RefreshAnimatedArtworkForSnapshot(snapshot);
         SetImageSourceIfChanged(ArtImage, snapshot.CoverArt);
-        SetImageSourceIfChanged(BlurredArtImage, snapshot.CoverArt);
         SetImageSourceIfChanged(ExpandedArtImage, snapshot.CoverArt);
-        SetImageSourceIfChanged(LyricsArtImage, snapshot.CoverArt);
         SetImageSourceIfChanged(LyricsHeaderArtImage, snapshot.CoverArt);
-        SetImageSourceIfChanged(MusicInfoLyricsBackdropImage, snapshot.CoverArt);
+        var backdropSource = GetArtworkBackdropSource(snapshot.CoverArt);
+        SetImageSourceIfChanged(BlurredArtImage, backdropSource);
+        SetImageSourceIfChanged(LyricsArtImage, backdropSource);
+        SetImageSourceIfChanged(MusicInfoLyricsBackdropImage, backdropSource);
         _lastAppliedCoverArtFingerprint = snapshot.CoverArtFingerprint;
         ReleaseHeldArtworkWhenStaticCoverIsReady(snapshot);
         ArtImage.BeginAnimation(OpacityProperty, null);
@@ -2330,6 +2336,8 @@ public partial class MainWindow : Window
         {
             UpdateSyncedLyricsUi(playbackPosition, isFullscreen: true);
         }
+
+        UpdateKaraokeFill();
     }
 
     private void TimelineCompositionTarget_Rendering(object? sender, EventArgs e)
@@ -3296,7 +3304,8 @@ public partial class MainWindow : Window
                 15.5,
                 0.28,
                 new Thickness(0, 8, 0, 8),
-                Color.FromRgb(124, 132, 132));
+                Color.FromRgb(124, 132, 132),
+                line);
             ConfigureSyncedLyricBlock(block, line.Time);
         }
     }
@@ -3324,7 +3333,8 @@ public partial class MainWindow : Window
         double fontSize,
         double opacity,
         Thickness margin,
-        Color foreground)
+        Color foreground,
+        LyricLine? karaokeLine = null)
     {
         return AddHighlightedLyricBlock(
             MusicInfoLyricsStackPanel,
@@ -3334,7 +3344,8 @@ public partial class MainWindow : Window
             fontSize,
             opacity,
             margin,
-            foreground);
+            foreground,
+            karaokeLine);
     }
 
     private static TextBlock AddHighlightedLyricBlock(
@@ -3345,7 +3356,8 @@ public partial class MainWindow : Window
         double fontSize,
         double opacity,
         Thickness margin,
-        Color foreground)
+        Color foreground,
+        LyricLine? karaokeLine = null)
     {
         var row = new Grid
         {
@@ -3380,20 +3392,32 @@ public partial class MainWindow : Window
         row.Children.Add(topEdgeLayer);
         row.Children.Add(bottomEdgeLayer);
 
-        var block = AddLyricBlock(
-            row,
-            blocks,
-            text,
-            fontSize,
-            opacity,
-            new Thickness(6, margin.Top, 4, margin.Bottom),
-            foreground);
+        TextBlock block;
+        KaraokeRow? karaoke = null;
+        var contentMargin = new Thickness(6, margin.Top, 4, margin.Bottom);
+        if (karaokeLine is not null)
+        {
+            (var content, block, karaoke) = CreateKaraokeLyricContent(
+                karaokeLine,
+                fontSize,
+                opacity,
+                contentMargin,
+                foreground);
+            blocks.Add(block);
+            row.Children.Add(content);
+        }
+        else
+        {
+            block = AddLyricBlock(row, blocks, text, fontSize, opacity, contentMargin, foreground);
+        }
+
         targetPanel.Children.Add(row);
         visuals.Add(new LyricVisual(
             row,
             fillLayer,
             topEdgeLayer,
-            bottomEdgeLayer));
+            bottomEdgeLayer,
+            karaoke));
         return block;
     }
 
@@ -4007,8 +4031,11 @@ public partial class MainWindow : Window
             }
 
             block.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
-            AnimateDouble(block, OpacityProperty, targetOpacity, isFullscreen && isUserBrowsing ? 150 : 380);
+            var duration = isFullscreen && isUserBrowsing ? 150 : 380;
+            var hasKaraoke = i < visuals.Count && visuals[i].Karaoke is not null;
+            AnimateDouble(block, OpacityProperty, isActive && hasKaraoke ? KaraokeActiveUnsungOpacity : targetOpacity, duration);
             ApplyLyricHighlightVisualState(visuals, i, isActive);
+            ApplyKaraokeVisualState(visuals, i, isActive, targetOpacity, targetColor, duration);
         }
     }
 
@@ -4041,8 +4068,11 @@ public partial class MainWindow : Window
             }
 
             block.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
-            AnimateDouble(block, OpacityProperty, targetOpacity, _isUserBrowsingMusicInfoLyrics ? 150 : 320);
+            var duration = _isUserBrowsingMusicInfoLyrics ? 150 : 320;
+            var hasKaraoke = i < _musicInfoLyricVisuals.Count && _musicInfoLyricVisuals[i].Karaoke is not null;
+            AnimateDouble(block, OpacityProperty, isActive && hasKaraoke ? KaraokeActiveUnsungOpacity : targetOpacity, duration);
             ApplyLyricHighlightVisualState(_musicInfoLyricVisuals, i, isActive);
+            ApplyKaraokeVisualState(_musicInfoLyricVisuals, i, isActive, targetOpacity, targetColor, duration);
         }
     }
 
@@ -6059,7 +6089,8 @@ public partial class MainWindow : Window
                 isFullscreen ? 38 : 22,
                 isFullscreen ? 0.35 : 0.30,
                 isFullscreen ? new Thickness(0, 22, 0, 22) : new Thickness(0, 13, 0, 13),
-                isFullscreen ? Color.FromRgb(150, 158, 158) : Color.FromRgb(124, 132, 132));
+                isFullscreen ? Color.FromRgb(150, 158, 158) : Color.FromRgb(124, 132, 132),
+                line);
             ConfigureSyncedLyricBlock(block, line.Time);
         }
     }
@@ -8448,7 +8479,7 @@ public partial class MainWindow : Window
         FullscreenTitleText.Text = Snapshot.Title;
         FullscreenArtistText.Text = Snapshot.Description;
         SetImageSourceIfChanged(FullscreenArtImage, Snapshot.CoverArt);
-        SetImageSourceIfChanged(FullscreenBlurredArtImage, Snapshot.CoverArt);
+        SetImageSourceIfChanged(FullscreenBlurredArtImage, GetArtworkBackdropSource(Snapshot.CoverArt));
         FullscreenArtPlaceholder.Visibility = Snapshot.CoverArt is null ? Visibility.Visible : Visibility.Collapsed;
         
         ApplyArtworkTint(Snapshot.CoverArt);

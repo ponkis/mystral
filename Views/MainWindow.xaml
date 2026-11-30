@@ -794,6 +794,22 @@
                                    Stretch="UniformToFill"
                                    Opacity="0"
                                    IsHitTestVisible="False" />
+                            <!-- Track-change loading: the outgoing cover, grayed and dimmed, under the busy wheel. -->
+                            <Grid x:Name="ArtLoadingVeil"
+                                  Visibility="Collapsed"
+                                  Opacity="0"
+                                  IsHitTestVisible="False">
+                                <Image x:Name="ArtLoadingVeilImage"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Rectangle Fill="#80101418" />
+                                <Image x:Name="ArtLoadingSpinner"
+                                       Width="22"
+                                       Height="22"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
                             <Rectangle Height="30"
                                        VerticalAlignment="Top"
                                        Opacity="0.38">
@@ -1024,6 +1040,22 @@
                            Stretch="UniformToFill"
                            Opacity="0"
                            IsHitTestVisible="False" />
+                    <!-- Track-change loading: the outgoing cover, grayed and dimmed, under the busy wheel. -->
+                    <Grid x:Name="ExpandedArtLoadingVeil"
+                          Visibility="Collapsed"
+                          Opacity="0"
+                          IsHitTestVisible="False">
+                        <Image x:Name="ExpandedArtLoadingVeilImage"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Rectangle Fill="#80101418" />
+                        <Image x:Name="ExpandedArtLoadingSpinner"
+                               Width="32"
+                               Height="32"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Grid>
 
                     <Border Opacity="0.92">
                         <Border.Background>
@@ -1335,6 +1367,22 @@
                                            Stretch="UniformToFill"
                                            Opacity="0"
                                            IsHitTestVisible="False" />
+                                    <!-- Track-change loading: the outgoing cover, grayed and dimmed, under the busy wheel. -->
+                                    <Grid x:Name="LyricsHeaderArtLoadingVeil"
+                                          Visibility="Collapsed"
+                                          Opacity="0"
+                                          IsHitTestVisible="False">
+                                        <Image x:Name="LyricsHeaderArtLoadingVeilImage"
+                                               Stretch="UniformToFill"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <Rectangle Fill="#80101418" />
+                                        <Image x:Name="LyricsHeaderArtLoadingSpinner"
+                                               Width="20"
+                                               Height="20"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                    </Grid>
                                     <Rectangle Height="24"
                                                VerticalAlignment="Top"
                                                Opacity="0.30">
@@ -1657,6 +1705,22 @@
                                                 Stretch="UniformToFill"
                                                 Opacity="0"
                                                 IsHitTestVisible="False" />
+                                         <!-- Track-change loading: the outgoing cover, grayed and dimmed, under the busy wheel. -->
+                                         <Grid x:Name="FullscreenArtLoadingVeil"
+                                               Visibility="Collapsed"
+                                               Opacity="0"
+                                               IsHitTestVisible="False">
+                                             <Image x:Name="FullscreenArtLoadingVeilImage"
+                                                    Stretch="UniformToFill"
+                                                    RenderOptions.BitmapScalingMode="HighQuality" />
+                                             <Rectangle Fill="#80101418" />
+                                             <Image x:Name="FullscreenArtLoadingSpinner"
+                                                    Width="40"
+                                                    Height="40"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    RenderOptions.BitmapScalingMode="HighQuality" />
+                                         </Grid>
                                          
                                          <!-- Gloss Foreground Overlay Reflection -->
                                          <Rectangle Height="200"
