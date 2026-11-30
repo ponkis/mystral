@@ -197,7 +197,10 @@ immediately and are tried again automatically after a short pause while the
 information surface remains open. When an artist
 has a MusicBrainz image link, Mystral shows its validated Wikimedia Commons
 thumbnail without overlaying a caption; source details remain available on
-hover. Otherwise it keeps a simple initials tile.
+hover. While the next artist's photo loads, the previous artist picture stays,
+grayed and dimmed under a busy wheel, then fades to the new photo; the next song
+by the same artist keeps its photo as it is. An artist without a photo shows the
+regular profile placeholder image.
 
 ## Burn Editor
 

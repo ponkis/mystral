@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Services;
 
@@ -334,21 +335,7 @@ public partial class MainWindow
     /// </summary>
     private static ImageSource? CreateCoverLoadingImage(BitmapSource? cover)
     {
-        if (cover is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            var gray = new FormatConvertedBitmap(cover, PixelFormats.Gray8, null, 0);
-            gray.Freeze();
-            return gray;
-        }
-        catch (Exception)
-        {
-            return cover;
-        }
+        return LoadingVeilAssets.CreateGrayscale(cover);
     }
 
     /// <summary>The blurred backdrops follow the veil: grayed while a track's cover loads.</summary>
