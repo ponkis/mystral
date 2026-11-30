@@ -22,6 +22,8 @@ internal static class Program
         var tests = new (string Name, Action Test)[]
         {
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
+            ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
+            ("karaoke timing fills word by word only from real word timing", LrcParserTests.KaraokeTimingUsesOnlyRealWordTiming),
             ("metadata cleaner normalizes media snapshots and rejects non-songs", LastFmMetadataCleanerTests.CleansAndClassifiesTracks),
             ("settings service protects and migrates Last.fm credentials", AppSettingsServiceTests.ProtectsMigratesNormalizesAndFallsBack),
             ("DPAPI store protects current-user credentials at rest", DpapiCredentialStoreTests.ProtectsRoundTripsAndDeletes),
@@ -48,6 +50,7 @@ internal static class Program
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
+            ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
             ("CD artwork compositor masks and blends the Photoshop layer stack", CdArtworkComposerTests.ComposesMaskedLayerStack),
             ("artwork loader validates decoded image content instead of extensions", ImageArtworkLoaderTests.ValidatesDecodedImageContent),
             ("MusicBrainz maps the best recording, release, cover, and medium artwork", MusicBrainzServiceTests.MapsRecordingAndArtworkResponses),
@@ -277,6 +280,84 @@ static class LrcParserTests
         Check.Equal("First", lines[2].Text);
         Check.Equal(TimeSpan.FromSeconds(10.5), lines[3].Time);
         Check.Equal(TimeSpan.FromMinutes(1), lines[4].Time);
+        Check.Equal("First", lines[0].MainText);
+        Check.False(lines[0].HasBackground);
+        Check.Equal(0, lines[0].Words.Count);
+    }
+
+    public static void ParseSplitsBackgroundVocalsAndWordTiming()
+    {
+        var lines = LrcParser.Parse("""
+            [00:05.00]Si no estás perreando con ella, salte (Luny, medio millón de copias obligao)
+            [00:06.00]I (oh) want you (yeah)
+            [00:07.00](Ooh, ooh)
+            [00:10.00]<00:10.00>Hello <00:10.50>big <00:11.00>world<00:12.00>
+            [00:20.00]<00:20.00>Lead <00:21.00>line
+            [bg: <00:20.50>(echo)<00:21.50>]
+            [00:30.00]<00:30.00>Per<00:30.20>rean<00:30.50>do <00:31.00>con
+            """);
+
+        Check.Equal(6, lines.Count);
+        Check.Equal("Si no estás perreando con ella, salte (Luny, medio millón de copias obligao)", lines[0].Text);
+        Check.Equal("Si no estás perreando con ella, salte", lines[0].MainText);
+        Check.Equal("Luny, medio millón de copias obligao", lines[0].BackgroundText);
+
+        Check.Equal("I want you", lines[1].MainText);
+        Check.Equal("oh yeah", lines[1].BackgroundText);
+
+        Check.Equal("(Ooh, ooh)", lines[2].MainText);
+        Check.False(lines[2].HasBackground);
+
+        var hello = lines[3];
+        Check.Equal("Hello big world", hello.Text);
+        Check.Equal(TimeSpan.FromSeconds(12), hello.End);
+        Check.Equal(3, hello.Words.Count);
+        Check.Equal("Hello big world", string.Concat(hello.Words.Select(word => word.Text)));
+        Check.Equal(TimeSpan.FromSeconds(10.5), hello.Words[1].Start);
+        Check.Equal(TimeSpan.FromSeconds(11), hello.Words[1].End);
+        Check.Equal(TimeSpan.FromSeconds(12), hello.Words[2].End);
+
+        var lead = lines[4];
+        Check.Equal("Lead line", lead.MainText);
+        Check.Equal("echo", lead.BackgroundText);
+        Check.Equal(1, lead.BackgroundWords.Count);
+        Check.Equal(TimeSpan.FromSeconds(20.5), lead.BackgroundWords[0].Start);
+        Check.Equal(TimeSpan.FromSeconds(21.5), lead.BackgroundWords[0].End);
+
+        var syllables = lines[5];
+        Check.Equal("Perreando con", syllables.MainText);
+        Check.Equal(4, syllables.Words.Count);
+        Check.Equal("Per", syllables.Words[0].Text);
+        Check.Equal("do ", syllables.Words[2].Text);
+        Check.True(syllables.Words[3].End > syllables.Words[3].Start, "final word gets an estimated end");
+    }
+
+    public static void KaraokeTimingUsesOnlyRealWordTiming()
+    {
+        var lineTimed = new LyricLine(TimeSpan.FromSeconds(10), "aa bbbb (x)") { MainText = "aa bbbb", BackgroundText = "x" };
+        Check.Equal(0, LyricKaraokeTiming.BuildMain(lineTimed).Count);
+        Check.Equal(0, LyricKaraokeTiming.BuildBackground(lineTimed).Count);
+
+        var untimed = LyricKaraokeTiming.SplitUntimed("aa  bbbb");
+        Check.Equal(2, untimed.Count);
+        Check.Equal("aa ", untimed[0].Text);
+        Check.Equal("bbbb", untimed[1].Text);
+
+        var phraseTimed = new LyricLine(TimeSpan.FromSeconds(1), "go now")
+        {
+            Words = [new LyricWord("go now", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2))]
+        };
+        var split = LyricKaraokeTiming.BuildMain(phraseTimed);
+        Check.Equal(2, split.Count);
+        Check.Equal("go ", split[0].Text);
+        Check.Equal(TimeSpan.FromSeconds(1), split[0].Start);
+        Check.Equal(split[0].End, split[1].Start);
+        Check.Equal(TimeSpan.FromSeconds(2), split[1].End);
+
+        var word = new LyricWord("go", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2));
+        Check.Equal(0.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(0.5)));
+        Check.Equal(0.5, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(1.5)));
+        Check.Equal(1.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(3)));
     }
 }
 
@@ -2515,6 +2596,55 @@ static class ModelTests
         Check.Equal(LyricsStatus.Synced, LyricsResult.Synced(lines).Status);
         Check.Same(lines, LyricsResult.Synced(lines).SyncedLines);
         Check.Equal(LyricsStatus.Error, LyricsResult.Error("bad").Status);
+    }
+}
+
+static class ArtworkLoadingPolicyTests
+{
+    public static void WaitsForSettledCover()
+    {
+        static bool Accept(
+            double elapsedMs,
+            bool hasArt = true,
+            string fingerprint = "NEW",
+            bool online = false,
+            double stableMs = 1000,
+            bool pending = false,
+            bool sameAlbum = false) =>
+            ArtworkLoadingPolicy.ShouldAccept(
+                TimeSpan.FromMilliseconds(elapsedMs),
+                hasArt,
+                hasArt ? fingerprint : string.Empty,
+                online,
+                TimeSpan.FromMilliseconds(stableMs),
+                pending,
+                outgoingFingerprint: "OLD-ONLINE",
+                outgoingSessionFingerprint: "OLD",
+                isSameAlbum: sameAlbum);
+
+        // A distinct thumbnail shows once it has stayed unchanged; a stand-in that is
+        // replaced within the stable time (Chrome's app icon) never shows.
+        Check.True(Accept(500, stableMs: 450));
+        Check.False(Accept(300, stableMs: 300));
+        Check.True(Accept(100, online: true, stableMs: 0));
+
+        // The outgoing thumbnail (session or online) under the new title is stale.
+        Check.False(Accept(1000, fingerprint: "OLD"));
+        Check.False(Accept(1000, fingerprint: "OLD-ONLINE"));
+        Check.True(Accept(1600, fingerprint: "OLD"));
+        Check.True(Accept(100, fingerprint: "OLD", sameAlbum: true));
+
+        // A pending online lookup holds back the session thumbnail, but not forever.
+        Check.False(Accept(3000, pending: true));
+        Check.False(Accept(3000, fingerprint: "OLD", pending: true, sameAlbum: true));
+        Check.True(Accept(4100, pending: true));
+
+        // No cover settles on the placeholder after the delayed artwork refreshes.
+        Check.False(Accept(1000, hasArt: false));
+        Check.True(Accept(1600, hasArt: false));
+        Check.False(Accept(3000, hasArt: false, pending: true));
+        Check.True(Accept(6000, hasArt: false, pending: true));
+        Check.True(Accept(6000, fingerprint: "OLD", pending: true));
     }
 }
 

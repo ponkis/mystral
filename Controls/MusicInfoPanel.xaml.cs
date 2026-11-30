@@ -94,6 +94,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     internal Image FrozenArtworkOverlay => HeroArtFrozenFrameImage;
 
+    internal FrameworkElement ArtworkLoadingVeil => HeroArtLoadingVeil;
+
+    internal Image ArtworkLoadingVeilImage => HeroArtLoadingVeilImage;
+
+    internal Image ArtworkLoadingSpinner => HeroArtLoadingSpinner;
+
     internal Visual ShellMaterialVisual => InfoShellSurface;
 
     internal Brush ShellBorderBrush => InfoShell.BorderBrush;
@@ -1457,6 +1463,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
             UpdateArtistIdentity(artistName);
             ArtistIdentityPanel.Visibility = Visibility.Visible;
+            HeroArtLoadingHost.Visibility = Visibility.Collapsed;
             HeroArtworkPlaceholder.Visibility = Visibility.Collapsed;
             HeroArtworkImage.Visibility = Visibility.Collapsed;
             HeroArtworkImage.ToolTip = null;
@@ -1472,6 +1479,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private void ShowArtworkHero(BitmapSource? artwork, bool showAnimatedArtwork = true)
     {
         ArtistIdentityPanel.Visibility = Visibility.Collapsed;
+        HeroArtLoadingHost.Visibility = Visibility.Visible;
         HeroArtworkPlaceholder.Visibility = artwork is null ? Visibility.Visible : Visibility.Collapsed;
         HeroArtworkImage.Visibility = Visibility.Visible;
         HeroArtVideoImage.Visibility = showAnimatedArtwork ? Visibility.Visible : Visibility.Collapsed;
@@ -1484,6 +1492,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private void ShowArtistPhoto(ArtistHeroPhoto photo)
     {
         ArtistIdentityPanel.Visibility = Visibility.Collapsed;
+        HeroArtLoadingHost.Visibility = Visibility.Collapsed;
         HeroArtworkPlaceholder.Visibility = Visibility.Collapsed;
         HeroArtworkImage.Visibility = Visibility.Visible;
         HeroArtVideoImage.Visibility = Visibility.Collapsed;

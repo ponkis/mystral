@@ -457,6 +457,23 @@
                        Stretch="UniformToFill"
                        Opacity="0"
                        IsHitTestVisible="False" />
+                <!-- Shown only with the artwork hero; MainWindow drives the inner veil during a track change. -->
+                <Grid x:Name="HeroArtLoadingHost" IsHitTestVisible="False">
+                    <Grid x:Name="HeroArtLoadingVeil"
+                          Visibility="Collapsed"
+                          Opacity="0">
+                        <Image x:Name="HeroArtLoadingVeilImage"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Rectangle Fill="#80101418" />
+                        <Image x:Name="HeroArtLoadingSpinner"
+                               Width="32"
+                               Height="32"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Grid>
+                </Grid>
 
                 <Grid x:Name="ArtistIdentityPanel" Visibility="Collapsed">
                     <Border>

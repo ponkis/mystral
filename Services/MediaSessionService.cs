@@ -229,7 +229,8 @@ public sealed class MediaSessionService : IDisposable
         {
             TimelineUpdatedAt = timelineUpdatedAt,
             HasReliableTimelineUpdatedAt = hasReliableTimelineUpdatedAt,
-            CoverArtFingerprint = coverArt.Fingerprint
+            CoverArtFingerprint = coverArt.Fingerprint,
+            SessionCoverArtFingerprint = coverArt.Fingerprint
         };
 
         return ApplyOnlineCoverArt(snapshot);
@@ -274,7 +275,9 @@ public sealed class MediaSessionService : IDisposable
             }
         }
 
-        return snapshot;
+        // The player keeps showing the outgoing cover while this is set, so the
+        // fetch below refreshes on a miss too, not only on a hit.
+        return snapshot with { IsCoverArtPending = true };
     }
 
     private static string CreateOnlineCoverArtKey(MediaSnapshot snapshot)
@@ -337,7 +340,7 @@ public sealed class MediaSessionService : IDisposable
             }
         }
 
-        if (result.Image is not null && !cancellationToken.IsCancellationRequested)
+        if (!cancellationToken.IsCancellationRequested)
         {
             await RefreshAsync();
         }
