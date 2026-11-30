@@ -475,48 +475,29 @@
                     </Grid>
                 </Grid>
 
+                <!-- No artist photo: the bundled profile placeholder. -->
                 <Grid x:Name="ArtistIdentityPanel" Visibility="Collapsed">
-                    <Border>
-                        <Border.Background>
-                            <RadialGradientBrush Center="0.35,0.28"
-                                                 GradientOrigin="0.35,0.28"
-                                                 RadiusX="0.86"
-                                                 RadiusY="0.86">
-                                <GradientStop x:Name="ArtistIdentityGlowStop" Color="#D5AFDDE8" Offset="0" />
-                                <GradientStop x:Name="ArtistIdentityBaseStop" Color="#F02A3840" Offset="1" />
-                            </RadialGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <Image Width="92"
-                           Height="92"
-                           Margin="0,4,0,22"
+                    <Image x:Name="ArtistPlaceholderImage"
+                           Source="pack://siteoforigin:,,,/Resources/Images/placeholder_pfp.png"
+                           Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                </Grid>
+
+                <!-- Artist photo loading: the previous artist picture, grayed and dimmed, under the busy wheel. -->
+                <Grid x:Name="ArtistPictureLoadingVeil"
+                      Visibility="Collapsed"
+                      Opacity="0"
+                      IsHitTestVisible="False">
+                    <Image x:Name="ArtistPictureLoadingImage"
+                           Stretch="UniformToFill"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Rectangle Fill="#80101418" />
+                    <Image x:Name="ArtistPictureLoadingSpinner"
+                           Width="32"
+                           Height="32"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
-                           Source="pack://siteoforigin:,,,/Resources/user.ico"
-                           Opacity="0.24"
                            RenderOptions.BitmapScalingMode="HighQuality" />
-                    <TextBlock x:Name="ArtistInitialsText"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               Margin="0,0,0,14"
-                               Foreground="#FFFFFFFF"
-                               FontSize="42"
-                               FontWeight="Light"
-                               Effect="{StaticResource InfoTextShadow}"
-                               Text="?" />
-                    <Border Height="39"
-                            VerticalAlignment="Bottom"
-                            Background="#76000000">
-                        <TextBlock x:Name="ArtistIdentityNameText"
-                                   Margin="9,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="#F5F8F5"
-                                   FontSize="11.5"
-                                   FontWeight="SemiBold"
-                                   TextAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   Effect="{StaticResource InfoTextShadow}" />
-                    </Border>
                 </Grid>
 
                 <Rectangle Height="62"
