@@ -321,12 +321,22 @@ public partial class MainWindow : Window
         _mediaService.PreferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         MusicInfoPanel.TintChanged += MusicInfoPanel_TintChanged;
         _mediaService.SnapshotChanged += OnSnapshotChanged;
+        _volumeService.Changed += VolumeService_Changed;
         _settingsService.SettingsChanged += OnSettingsChanged;
         _globeConnectionService.LinkRevoked += GlobeConnectionService_LinkRevoked;
         _globeConnectionService.ServerUnavailable += GlobeConnectionService_ServerUnavailable;
 
         _mediaPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        _mediaPollTimer.Tick += async (_, _) => await _mediaService.RefreshAsync();
+        _mediaPollTimer.Tick += async (_, _) =>
+        {
+            // Picks up audio sessions the media app opened (or closed) since the last tick.
+            if (_volumeService.Refresh())
+            {
+                SyncVolumeControls();
+            }
+
+            await _mediaService.RefreshAsync();
+        };
 
         _fullscreenLyricsInactivityTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.0) };
         _fullscreenLyricsInactivityTimer.Tick += (_, _) =>
@@ -1980,6 +1990,8 @@ public partial class MainWindow : Window
         }
 
         UpdateTrackActionVisibility(snapshot);
+        _volumeService.SetTargetApp(snapshot.HasSession ? snapshot.SourceApp : null);
+        SyncVolumeControls();
 
         foreach (var button in PreviousButtons)
         {
@@ -2026,6 +2038,7 @@ public partial class MainWindow : Window
         }
 
         RefreshCompactBurnPresentation();
+        UpdateLyricPlaybackPresentation(snapshot);
         RefreshLyricsForSnapshot(snapshot);
         RefreshLastFmForSnapshot(snapshot);
         UpdateScrobblingForSnapshot(snapshot);
@@ -2044,17 +2057,13 @@ public partial class MainWindow : Window
 
     private void UpdateTrackActionVisibility(MediaSnapshot snapshot)
     {
-        var showVolume = snapshot.HasSession && _volumeService.IsAvailable;
-        var volumeVisibility = showVolume ? Visibility.Visible : Visibility.Collapsed;
+        var volumeVisibility = snapshot.HasSession ? Visibility.Visible : Visibility.Collapsed;
         foreach (var button in VolumeButtons)
         {
             button.Visibility = volumeVisibility;
         }
 
-        if (!showVolume)
-        {
-            ShowVolumeSliders(false);
-        }
+        UpdateVolumeAvailability();
 
         var lyricsVisibility = ShouldShowLyricsButton(snapshot) ? Visibility.Visible : Visibility.Collapsed;
         foreach (var button in LyricsButtons)
@@ -3326,6 +3335,8 @@ public partial class MainWindow : Window
         {
             block.FontWeight = FontWeights.SemiBold;
         }
+
+        ApplyPlainLyricPlaybackState(_musicInfoLyricBlocks, isFullscreen: false, animate: false);
     }
 
     private TextBlock AddMusicInfoLyricBlock(
@@ -3997,11 +4008,12 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => CenterActiveLyric(activeIndex), DispatcherPriority.Loaded);
     }
 
-    private void ApplyLyricBlockVisualState(int activeIndex, bool isFullscreen = false)
+    private void ApplyLyricBlockVisualState(int activeIndex, bool isFullscreen = false, int? milliseconds = null)
     {
         var blocks = isFullscreen ? _fullscreenLyricBlocks : _lyricBlocks;
         var visuals = isFullscreen ? _fullscreenLyricVisuals : _lyricVisuals;
         var isUserBrowsing = isFullscreen ? _isUserBrowsingFullscreenLyrics : _isUserBrowsingLyrics;
+        var isPaused = _isLyricPlaybackPaused;
 
         for (var i = 0; i < blocks.Count; i++)
         {
@@ -4020,6 +4032,7 @@ public partial class MainWindow : Window
                     : distance == 1
                         ? Color.FromRgb(150, 158, 158)
                         : Color.FromRgb(94, 101, 101);
+            (targetOpacity, targetColor) = LyricPlaybackDimming.ApplyToSyncedRow(isPaused, isActive, targetOpacity, targetColor);
 
             if (block.Foreground is SolidColorBrush existingBrush && !existingBrush.IsFrozen)
             {
@@ -4031,16 +4044,17 @@ public partial class MainWindow : Window
             }
 
             block.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
-            var duration = isFullscreen && isUserBrowsing ? 150 : 380;
+            var duration = milliseconds ?? (isFullscreen && isUserBrowsing ? 150 : 380);
             var hasKaraoke = i < visuals.Count && visuals[i].Karaoke is not null;
             AnimateDouble(block, OpacityProperty, isActive && hasKaraoke ? KaraokeActiveUnsungOpacity : targetOpacity, duration);
-            ApplyLyricHighlightVisualState(visuals, i, isActive);
+            ApplyLyricHighlightVisualState(visuals, i, isActive, isPaused, milliseconds ?? 220);
             ApplyKaraokeVisualState(visuals, i, isActive, targetOpacity, targetColor, duration);
         }
     }
 
-    private void ApplyMusicInfoLyricBlockVisualState(int activeIndex)
+    private void ApplyMusicInfoLyricBlockVisualState(int activeIndex, int? milliseconds = null)
     {
+        var isPaused = _isLyricPlaybackPaused;
         var shouldHidePreviousFinalLine = !_isUserBrowsingMusicInfoLyrics
             && activeIndex == _musicInfoLyricBlocks.Count - 1;
 
@@ -4057,6 +4071,7 @@ public partial class MainWindow : Window
                 : distance == 1
                     ? Color.FromRgb(150, 158, 158)
                     : Color.FromRgb(94, 101, 101);
+            (targetOpacity, targetColor) = LyricPlaybackDimming.ApplyToSyncedRow(isPaused, isActive, targetOpacity, targetColor);
 
             if (block.Foreground is SolidColorBrush existingBrush && !existingBrush.IsFrozen)
             {
@@ -4068,10 +4083,10 @@ public partial class MainWindow : Window
             }
 
             block.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
-            var duration = _isUserBrowsingMusicInfoLyrics ? 150 : 320;
+            var duration = milliseconds ?? (_isUserBrowsingMusicInfoLyrics ? 150 : 320);
             var hasKaraoke = i < _musicInfoLyricVisuals.Count && _musicInfoLyricVisuals[i].Karaoke is not null;
             AnimateDouble(block, OpacityProperty, isActive && hasKaraoke ? KaraokeActiveUnsungOpacity : targetOpacity, duration);
-            ApplyLyricHighlightVisualState(_musicInfoLyricVisuals, i, isActive);
+            ApplyLyricHighlightVisualState(_musicInfoLyricVisuals, i, isActive, isPaused, milliseconds ?? 220);
             ApplyKaraokeVisualState(_musicInfoLyricVisuals, i, isActive, targetOpacity, targetColor, duration);
         }
     }
@@ -4079,7 +4094,9 @@ public partial class MainWindow : Window
     private static void ApplyLyricHighlightVisualState(
         IReadOnlyList<LyricVisual> visuals,
         int index,
-        bool isActive)
+        bool isActive,
+        bool isPaused,
+        int milliseconds)
     {
         if (index < 0 || index >= visuals.Count)
         {
@@ -4087,9 +4104,83 @@ public partial class MainWindow : Window
         }
 
         var visual = visuals[index];
-        AnimateDouble(visual.FillLayer, OpacityProperty, isActive ? 0.42 : 0, 220);
-        AnimateDouble(visual.TopEdgeLayer, OpacityProperty, isActive ? 0.72 : 0, 220);
-        AnimateDouble(visual.BottomEdgeLayer, OpacityProperty, isActive ? 0.72 : 0, 220);
+        var fill = isActive ? LyricPlaybackDimming.ScaleHighlight(isPaused, 0.42) : 0;
+        var edge = isActive ? LyricPlaybackDimming.ScaleHighlight(isPaused, 0.72) : 0;
+        AnimateDouble(visual.FillLayer, OpacityProperty, fill, milliseconds);
+        AnimateDouble(visual.TopEdgeLayer, OpacityProperty, edge, milliseconds);
+        AnimateDouble(visual.BottomEdgeLayer, OpacityProperty, edge, milliseconds);
+    }
+
+    // ───── Paused lyrics ─────
+
+    private bool _isLyricPlaybackPaused;
+
+    /// <summary>Grays every lyric surface out while the session is paused and restores it on resume.</summary>
+    private void UpdateLyricPlaybackPresentation(MediaSnapshot snapshot)
+    {
+        var isPaused = LyricPlaybackDimming.IsPaused(snapshot);
+        if (isPaused == _isLyricPlaybackPaused)
+        {
+            return;
+        }
+
+        _isLyricPlaybackPaused = isPaused;
+        const int duration = LyricPlaybackDimming.TransitionMilliseconds;
+        if (Lyrics.Status == LyricsStatus.Synced)
+        {
+            if (_lyricBlocks.Count > 0)
+            {
+                ApplyLyricBlockVisualState(_activeLyricIndex, milliseconds: duration);
+            }
+
+            if (_fullscreenLyricBlocks.Count > 0)
+            {
+                ApplyLyricBlockVisualState(_activeFullscreenLyricIndex, isFullscreen: true, milliseconds: duration);
+            }
+
+            if (_musicInfoLyricBlocks.Count > 0)
+            {
+                ApplyMusicInfoLyricBlockVisualState(_activeMusicInfoLyricIndex, duration);
+            }
+
+            return;
+        }
+
+        if (Lyrics.Status == LyricsStatus.Plain)
+        {
+            ApplyPlainLyricPlaybackState(_lyricBlocks, isFullscreen: false, animate: true);
+            ApplyPlainLyricPlaybackState(_fullscreenLyricBlocks, isFullscreen: true, animate: true);
+            ApplyPlainLyricPlaybackState(_musicInfoLyricBlocks, isFullscreen: false, animate: true);
+        }
+    }
+
+    private void ApplyPlainLyricPlaybackState(IEnumerable<TextBlock> blocks, bool isFullscreen, bool animate)
+    {
+        // The playing values match RenderPlainLyrics, SetPlainLyricStyle and RenderPlainMusicInfoLyrics.
+        var (opacity, color) = LyricPlaybackDimming.ApplyToPlainLyrics(
+            _isLyricPlaybackPaused,
+            isFullscreen ? 0.70 : 0.72,
+            isFullscreen ? Color.FromRgb(150, 158, 158) : Color.FromRgb(221, 226, 226));
+        foreach (var block in blocks)
+        {
+            if (!animate)
+            {
+                block.BeginAnimation(OpacityProperty, null);
+                block.Opacity = opacity;
+                block.Foreground = new SolidColorBrush(color);
+                continue;
+            }
+
+            AnimateDouble(block, OpacityProperty, opacity, LyricPlaybackDimming.TransitionMilliseconds);
+            if (block.Foreground is SolidColorBrush brush && !brush.IsFrozen)
+            {
+                AnimateBrushColor(brush, color);
+            }
+            else
+            {
+                block.Foreground = new SolidColorBrush(color);
+            }
+        }
     }
 
     private void CenterActiveLyric(int activeIndex, bool isFullscreen = false)
@@ -6169,6 +6260,8 @@ public partial class MainWindow : Window
         {
             SetPlainLyricStyle(blocks);
         }
+
+        ApplyPlainLyricPlaybackState(blocks, isFullscreen, animate: false);
     }
 
     private static string FormatTime(TimeSpan time)
@@ -6185,21 +6278,76 @@ public partial class MainWindow : Window
 
     // ───── Volume Control ─────
 
+    // The controls adjust the playing app's own level (its Windows volume mixer
+    // entry), not the system output. With no audio session for that app they stay
+    // visible but disabled until one appears.
+
     private bool _volumeUpdating;
+    private bool? _lastVolumeAvailability;
 
     private void InitializeVolume()
     {
-        if (!_volumeService.IsAvailable) return;
-        _volumeUpdating = true;
-        var vol = GetDisplayedVolumeValue();
-        foreach (var slider in VolumeSliders)
+        SyncVolumeControls();
+    }
+
+    private void VolumeService_Changed(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
         {
-            slider.Value = vol;
+            _volumeService.RefreshIfStale();
+            SyncVolumeControls();
+        });
+    }
+
+    /// <summary>Reflects the app's current level, mute and availability in every volume control.</summary>
+    private void SyncVolumeControls()
+    {
+        UpdateVolumeAvailability();
+        if (!_volumeService.IsAvailable)
+        {
+            return;
         }
 
-        _volumeUpdating = false;
+        if (!_volumeSliderInteraction.IsPointerDown)
+        {
+            _volumeUpdating = true;
+            var vol = GetDisplayedVolumeValue();
+            foreach (var slider in VolumeSliders)
+            {
+                slider.Value = vol;
+            }
+
+            _volumeUpdating = false;
+        }
+
         UpdateVolumeIcon();
         RefreshAllVolumeToolTips();
+    }
+
+    private void UpdateVolumeAvailability()
+    {
+        var isAvailable = _volumeService.IsAvailable;
+        if (_lastVolumeAvailability == isAvailable)
+        {
+            return;
+        }
+
+        _lastVolumeAvailability = isAvailable;
+        foreach (var button in VolumeButtons)
+        {
+            SetControlDisabledState(button, isAvailable);
+            ToolTipService.SetShowOnDisabled(button, true);
+            button.ToolTip = isAvailable ? "Mute" : "Volume unavailable for this app";
+        }
+
+        if (!isAvailable)
+        {
+            ShowVolumeSliders(false);
+        }
+        else if (IsMouseOver)
+        {
+            ShowVolumeSliders(true);
+        }
     }
 
     private void VolumeButton_Click(object sender, RoutedEventArgs e)
@@ -8027,6 +8175,7 @@ public partial class MainWindow : Window
         }
         _trayContextMenu?.SetCurrentValue(ContextMenu.IsOpenProperty, false);
         _trayContextMenu = null;
+        _volumeService.Changed -= VolumeService_Changed;
         _volumeService.Dispose();
         _lastFmService.Dispose();
         _musicBrainzService.Dispose();
@@ -8509,16 +8658,7 @@ public partial class MainWindow : Window
             slider.Maximum = Math.Max(1, Snapshot.Duration.TotalSeconds);
         }
         
-        if (_volumeService.IsAvailable)
-        {
-            _volumeUpdating = true;
-            foreach (var slider in VolumeSliders)
-            {
-                slider.Value = GetDisplayedVolumeValue();
-            }
-            _volumeUpdating = false;
-            UpdateVolumeIcon();
-        }
+        SyncVolumeControls();
     }
 
     private void RenderFullscreenLyricsState()

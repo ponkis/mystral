@@ -103,6 +103,14 @@ continuously; progress previews the target and commits the seek on release. The
 tooltip remains anchored to the slider handle as playback advances and when a
 bar moves between player layouts.
 
+The volume controls and their mute adjust the playing app's own volume (its
+entry in the Windows volume mixer), not the system output volume. Apps that play
+through several processes or streams, such as Chrome or Apple Music, have all of
+their sessions adjusted together. The controls follow the media session when it
+moves to another app and reflect changes made in the Windows volume mixer. While
+the playing app has no sound session on the default output device, the volume
+button is shown disabled.
+
 For Apple Music's Windows media session, lyric lookup separates a combined
 `Artist — Album` value when the session omits its album field, and uses the
 session's album artist when its primary artist field is empty.
@@ -133,6 +141,10 @@ with it, or on their own word timing when they have it. Wrapped active lines sta
 regular lyrics header instead of clipping against the top of the viewport.
 During automatic following, completed lines leave the regular lyrics viewport;
 scrolling restores them for browsing.
+While playback is paused or stopped, lyrics in all three views gray out: the
+active line loses its white glow and highlight and the other lines dim, then
+everything eases back when playback resumes. Paused lines can still be clicked
+to seek.
 When a looping track restarts after
 reaching its end, lyric browsing resets in all three views. Lyrics mode sits on the player's translucent glass surface and
 uses one cover-derived backdrop plus its header artwork, while a fixed custom
@@ -242,11 +254,12 @@ The test suite covers the vital headless app logic:
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
+- matching the playing app to its audio sessions for per-app volume, and how paused lyrics dim
 - MusicBrainz recording, artist/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, artist/release artwork security bounds, outcomes, and failure handling
 - burn metadata validation, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
 
-Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, system volume controls, notifications, and installer output.
+Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
 
 ## Settings Storage
 
