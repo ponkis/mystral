@@ -9,7 +9,7 @@ namespace Mystral.Controls;
 /// <summary>
 /// Artist-tab hero while the selected artist's photo loads: the previous artist
 /// picture stays, grayed and dimmed under the busy wheel, then fades to the new
-/// photo. An artist without a photo shows the bundled profile placeholder.
+/// photo. An artist without a photo shows the composed initials tile.
 /// </summary>
 public partial class MusicInfoPanel
 {
@@ -115,7 +115,7 @@ public partial class MusicInfoPanel
     {
         if (!isLoading)
         {
-            // Nothing more is coming; the placeholder is now what the hero shows.
+            // Nothing more is coming; the initials tile is now what the hero shows.
             _lastArtistPicture = null;
             _lastArtistPictureArtistId = string.Empty;
             _lastArtistPictureArtistName = string.Empty;

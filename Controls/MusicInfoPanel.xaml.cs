@@ -944,6 +944,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         AddDetail(ArtistDetailsPanel, "Aliases", JoinValues(info.Aliases));
         AddDetail(ArtistDetailsPanel, "Genres", JoinValues(info.Genres));
         AddDetail(ArtistDetailsPanel, "About", info.Annotation);
+        UpdateArtistIdentity(info.Name);
     }
 
     private void PopulateAlbumDetails(MusicBrainzAlbumInfo info)
@@ -1461,6 +1462,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         {
             var selectedCredit = ArtistSelector.SelectedItem as MusicBrainzArtistCredit
                 ?? _trackInfo?.ArtistCredits.FirstOrDefault();
+            var artistName = selectedCredit?.Name
+                ?? _snapshot.Artist;
             if (!string.IsNullOrWhiteSpace(selectedCredit?.ArtistId)
                 && _artistPhotoCache.TryGetValue(selectedCredit.ArtistId, out var photo))
             {
@@ -1487,8 +1490,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 return;
             }
 
-            // No picture to hold: the bundled placeholder shows, under the busy
-            // wheel while a photo may still come.
+            // No picture to hold: the composed initials tile shows, under the
+            // busy wheel while a photo may still come.
+            UpdateArtistIdentity(artistName);
             SetArtistPictureLoading(isPending);
             ArtistIdentityPanel.Visibility = Visibility.Visible;
             HeroArtLoadingHost.Visibility = Visibility.Collapsed;
@@ -1546,6 +1550,19 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         return tooltip.Length > 0 ? tooltip : null;
     }
 
+    private void UpdateArtistIdentity(string? artistName)
+    {
+        artistName = artistName?.Trim() ?? string.Empty;
+        ArtistIdentityNameText.Text = artistName.Length > 0 ? artistName : "Artist";
+        var words = artistName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        ArtistInitialsText.Text = words.Length switch
+        {
+            0 => "?",
+            1 => words[0][..1].ToUpperInvariant(),
+            _ => string.Concat(words[0][..1], words[^1][..1]).ToUpperInvariant()
+        };
+    }
+
     private void SetBackdropArtwork(BitmapSource? artwork)
     {
         BlurredCoverImage.Source = artwork;
@@ -1561,6 +1578,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         AnimateColor(ShellLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.48), 0xA8));
         AnimateColor(ShellBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.68), 0xB5));
         AnimateColor(ShellGlowStop, WithAlpha(Blend(tint, Colors.White, 0.58), 0x70));
+        AnimateColor(ArtistIdentityGlowStop, WithAlpha(Blend(tint, Colors.White, 0.38), 0xD5));
+        AnimateColor(ArtistIdentityBaseStop, WithAlpha(Blend(tint, Colors.Black, 0.42), 0xF0));
         var shellBorder = WithAlpha(Blend(tint, Colors.White, 0.60), 0x9B);
         AnimateBrushColor(InfoShell.BorderBrush, shellBorder);
         AnimateBrushColor(InfoShellTopBorder.Background, shellBorder);
