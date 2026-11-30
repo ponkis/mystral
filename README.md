@@ -199,8 +199,8 @@ has a MusicBrainz image link, Mystral shows its validated Wikimedia Commons
 thumbnail without overlaying a caption; source details remain available on
 hover. While the next artist's photo loads, the previous artist picture stays,
 grayed and dimmed under a busy wheel, then fades to the new photo; the next song
-by the same artist keeps its photo as it is. An artist without a photo shows the
-regular profile placeholder image.
+by the same artist keeps its photo as it is. An artist without a photo keeps a
+simple initials tile with the artist name.
 
 ## Burn Editor
 
@@ -289,7 +289,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.3.8</VersionPrefix>
+<VersionPrefix>2.3.9</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
