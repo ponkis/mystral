@@ -94,6 +94,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     internal Image FrozenArtworkOverlay => HeroArtFrozenFrameImage;
 
+    internal FrameworkElement ArtworkLoadingVeil => HeroArtLoadingVeil;
+
+    internal Image ArtworkLoadingVeilImage => HeroArtLoadingVeilImage;
+
+    internal Image ArtworkLoadingSpinner => HeroArtLoadingSpinner;
+
     internal Visual ShellMaterialVisual => InfoShellSurface;
 
     internal Brush ShellBorderBrush => InfoShell.BorderBrush;
@@ -182,6 +188,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     internal void Deactivate()
     {
         _isActive = false;
+        HideArtistPictureLoading(immediately: true);
         _isHeroTransitioning = false;
         ResetHeroTransform();
         CancelLookups();
@@ -462,6 +469,11 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             if (ReferenceEquals(_trackLookupCts, cancellation))
             {
                 _trackLookupInFlightKey = string.Empty;
+                // A lookup that ended without a match leaves the artist hero's loading state.
+                if (_trackInfo is null)
+                {
+                    UpdateHeroForSelectedPage();
+                }
             }
         }
     }
@@ -500,6 +512,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 "Artist details are not available for this recording.",
                 isLoading: false,
                 canRetry: false);
+            UpdateHeroForSelectedPage();
             return;
         }
 
@@ -582,6 +595,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             var failure = ClassifyLookupFailure(ex);
             _artistLookupErrors[artistId] = CacheLookupFailure(failure);
             SetArtistStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
+            UpdateHeroForSelectedPage();
         }
         finally
         {
@@ -671,6 +685,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             if (details is null)
             {
                 DeferArtistPhotoRetry(artistId);
+                UpdateHeroForSelectedPage();
                 return;
             }
 
@@ -704,6 +719,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             if (IsCurrentArtistLookup(cancellation, generation, trackGeneration, artistId))
             {
                 DeferArtistPhotoRetry(artistId);
+                UpdateHeroForSelectedPage();
             }
         }
     }
@@ -1455,8 +1471,31 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 return;
             }
 
+            var isPending = IsArtistPicturePending(selectedCredit);
+            if (isPending && _lastArtistPicture is not null)
+            {
+                // The previous artist picture stays on screen. For the same artist
+                // it stays as it is; for another artist it grays under the busy
+                // wheel until the new photo fades in.
+                ShowHeldArtistPicture();
+                if (IsSameArtistAsLastPicture(selectedCredit))
+                {
+                    HideArtistPictureLoading(immediately: false);
+                }
+                else
+                {
+                    SetArtistPictureLoading(true);
+                }
+
+                return;
+            }
+
+            // No picture to hold: the composed initials tile shows, under the
+            // busy wheel while a photo may still come.
             UpdateArtistIdentity(artistName);
+            SetArtistPictureLoading(isPending);
             ArtistIdentityPanel.Visibility = Visibility.Visible;
+            HeroArtLoadingHost.Visibility = Visibility.Collapsed;
             HeroArtworkPlaceholder.Visibility = Visibility.Collapsed;
             HeroArtworkImage.Visibility = Visibility.Collapsed;
             HeroArtworkImage.ToolTip = null;
@@ -1471,7 +1510,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     private void ShowArtworkHero(BitmapSource? artwork, bool showAnimatedArtwork = true)
     {
+        HideArtistPictureLoading(immediately: true);
         ArtistIdentityPanel.Visibility = Visibility.Collapsed;
+        HeroArtLoadingHost.Visibility = Visibility.Visible;
         HeroArtworkPlaceholder.Visibility = artwork is null ? Visibility.Visible : Visibility.Collapsed;
         HeroArtworkImage.Visibility = Visibility.Visible;
         HeroArtVideoImage.Visibility = showAnimatedArtwork ? Visibility.Visible : Visibility.Collapsed;
@@ -1483,7 +1524,11 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     private void ShowArtistPhoto(ArtistHeroPhoto photo)
     {
+        _lastArtistPicture = photo.Artwork;
+        _lastArtistPictureArtistId = ArtistIdForPhoto(photo);
+        HideArtistPictureLoading(immediately: false);
         ArtistIdentityPanel.Visibility = Visibility.Collapsed;
+        HeroArtLoadingHost.Visibility = Visibility.Collapsed;
         HeroArtworkPlaceholder.Visibility = Visibility.Collapsed;
         HeroArtworkImage.Visibility = Visibility.Visible;
         HeroArtVideoImage.Visibility = Visibility.Collapsed;
@@ -1505,12 +1550,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         return tooltip.Length > 0 ? tooltip : null;
     }
 
-    private void SetBackdropArtwork(BitmapSource? artwork)
-    {
-        BlurredCoverImage.Source = artwork;
-        ApplyArtworkTint(artwork);
-    }
-
     private void UpdateArtistIdentity(string? artistName)
     {
         artistName = artistName?.Trim() ?? string.Empty;
@@ -1522,6 +1561,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             1 => words[0][..1].ToUpperInvariant(),
             _ => string.Concat(words[0][..1], words[^1][..1]).ToUpperInvariant()
         };
+    }
+
+    private void SetBackdropArtwork(BitmapSource? artwork)
+    {
+        BlurredCoverImage.Source = artwork;
+        ApplyArtworkTint(artwork);
     }
 
     private void ApplyArtworkTint(BitmapSource? cover)
