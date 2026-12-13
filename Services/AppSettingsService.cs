@@ -285,11 +285,23 @@ public sealed class AppSettingsService
         settings.Appearance ??= new AppearanceSettings();
         settings.Social ??= new SocialSettings();
         settings.ListenBrainz ??= new ListenBrainzSettings();
+        settings.DiscordRichPresence ??= new DiscordRichPresenceSettings();
+        settings.DiscordRichPresence.ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(
+            settings.DiscordRichPresence.ApplicationId);
+        settings.MediaSource ??= new MediaSourceSettings();
+        settings.MediaSource.AllowedApps = MediaSourceSettings.NormalizeAllowedApps(
+            settings.MediaSource.AllowedApps);
+        if (settings.MediaSource.LockToSelectedApps && settings.MediaSource.AllowedApps.Count == 0)
+        {
+            settings.MediaSource.LockToSelectedApps = false;
+        }
         settings.LastFm.ApiKey = settings.LastFm.ApiKey.Trim();
         settings.LastFm.ApiSecret = settings.LastFm.ApiSecret.Trim();
         settings.LastFm.Username = settings.LastFm.Username.Trim();
         settings.Appearance.PlayerThemeColor = AppearanceSettings.NormalizePlayerThemeColor(
             settings.Appearance.PlayerThemeColor);
+        settings.Appearance.GlassTransparency = AppearanceSettings.NormalizeGlassTransparency(
+            settings.Appearance.GlassTransparency);
         if (!Enum.IsDefined(settings.Behavior.BurnLyricsProvider))
         {
             settings.Behavior.BurnLyricsProvider = BurnLyricsProvider.MusicBrainzAssisted;

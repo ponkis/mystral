@@ -50,9 +50,15 @@ internal static class Program
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
+            ("glass transparency scales backing, scrims, overlays, and MusicInfoPanel brushes safely", GlassTransparencyTests.ScalesLayersAndUpdatesPanelBrushes),
             ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
             ("app volume matches every audio session of the media session's app", AppAudioSessionMatcherTests.MatchesSessionsOfTheSameApp),
+            ("media source lock persists, normalizes, and compares selected apps cleanly", MediaSourceFilterTests.PersistsNormalizesAndComparesSettings),
+            ("media source lock matches app rules and selects the best open session", MediaSourceFilterTests.MatchesRulesAndSelectsBestSession),
+            ("media app discovery merges media sessions, audio apps, and saved rules", MediaSourceFilterTests.MergesAndRanksDiscoveredApps),
             ("paused lyrics gray the active row and dim the rest", LyricPlaybackDimmingTests.GraysOnlyWhilePaused),
+            ("marquee scroll policy plans continuous loop motion, edge fades, and smooth returns", MarqueeScrollPolicyTests.PlansLoopMotionFadeAndReturns),
+            ("marquee text measures truncation, inherits typography, loops, returns, and resets cleanly", MarqueeScrollPolicyTests.ControlTracksTruncationLoopAndReset),
             ("CD artwork compositor masks and blends the Photoshop layer stack", CdArtworkComposerTests.ComposesMaskedLayerStack),
             ("artwork loader validates decoded image content instead of extensions", ImageArtworkLoaderTests.ValidatesDecodedImageContent),
             ("MusicBrainz maps the best recording, release, cover, and medium artwork", MusicBrainzServiceTests.MapsRecordingAndArtworkResponses),
@@ -62,10 +68,15 @@ internal static class Program
             ("MusicBrainz finds historical credits after an artist rename", MusicBrainzServiceTests.FindsHistoricalCreditAfterArtistRename),
             ("MusicBrainz rejects mismatched titles and checks lower-ranked candidates", MusicBrainzServiceTests.ChoosesConfidentRecordingCandidate),
             ("MusicBrainz maps artist details by MBID", MusicBrainzServiceTests.MapsArtistInformation),
+            ("MusicBrainz maps recording credits, works, artist relations, discography, and curated links", MusicBrainzServiceTests.MapsRecordingDetailsAndArtistRelations),
             ("artist artwork resolves trusted Commons photos and caches them", ArtistArtworkServiceTests.ResolvesTrustedCommonsArtwork),
             ("artist artwork rejects unsafe URLs and invalid responses", ArtistArtworkServiceTests.RejectsUnsafeAndInvalidResponses),
             ("artist artwork falls back to the Wikidata P18 image", ArtistArtworkServiceTests.FallsBackToWikidataImage),
             ("artist artwork parses Wikidata IDs and P18 claims safely", ArtistArtworkServiceTests.ParsesWikidataInputsSafely),
+            ("artist artwork resolves photo galleries, filters category noise, and fetches large previews", ArtistArtworkServiceTests.ResolvesGalleryAndFiltersCategoryPhotos),
+            ("Wikimedia summary service fetches Wikipedia and Wikidata metadata safely", WikimediaSummaryServiceTests.FetchesWikipediaAndWikidataSummariesSafely),
+            ("music info links validate HTTPS addresses and link descriptions safely", MusicInfoLinksTests.ValidatesUrlsAndLinksDescriptionEntitiesSafely),
+            ("Last.fm optional enrichments parse stats, bios, similar artists, and honor configuration", LastFmEnrichmentTests.FetchesOptionalEnrichmentsSafely),
             ("MusicBrainz maps release details, tracks, labels, genres, and cover art", MusicBrainzServiceTests.MapsAlbumInformation),
             ("MusicBrainz retries transient API and transport failures", MusicBrainzServiceTests.RetriesTransientApiFailures),
             ("music information failures keep accurate retry states", MusicBrainzServiceTests.ClassifiesLookupFailures),
@@ -77,7 +88,13 @@ internal static class Program
             ("update downloads reject interrupted files and preserve useful failure causes", UpdateDownloadTests.ValidatesInterruptedDownloadsAndFailureMessages),
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
-            ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource)
+            ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource),
+            ("Discord Rich Presence settings validate application IDs and persist cleanly", DiscordRichPresenceTests.PersistsAndValidatesSettings),
+            ("MusicBrainz online cover art captures final redirected HTTPS URLs", DiscordRichPresenceTests.ResolvesMusicBrainzFinalOnlineCoverUrls),
+            ("iTunes cover art matches strictly, upgrades URLs, downloads bytes, and caches", ItunesCoverArtServiceTests.MatchesUpgradesDownloadsAndCaches),
+            ("classical composer resolver substitutes composer only for classical tracks", ClassicalComposerResolverTests.ResolvesComposerOnlyForClassicalTracks),
+            ("Discord IPC client handles handshake, pings, SET_ACTIVITY, clear, and errors", DiscordRichPresenceTests.IpcClientHandlesHandshakeActivityPingAndErrors),
+            ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments)
         };
 
         var failures = new List<string>();
@@ -423,7 +440,9 @@ static class AppSettingsServiceTests
             },
             Appearance = new AppearanceSettings
             {
-                PlayerThemeColor = "  #a1b2c3  "
+                PlayerThemeColor = "  #a1b2c3  ",
+                GlassTransparency = 78,
+                CompactSideActionButtons = true
             },
             Social = new SocialSettings
             {
@@ -440,6 +459,8 @@ static class AppSettingsServiceTests
         Check.False(service.Settings.Behavior.AlwaysOnTop);
         Check.Equal(BurnLyricsProvider.Lrclib, service.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", service.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(78, service.Settings.Appearance.GlassTransparency);
+        Check.True(service.Settings.Appearance.CompactSideActionButtons);
         Check.True(service.Settings.Social.IsAccountLinked);
         Check.True(service.Settings.Social.AutomaticallyShareBurns);
 
@@ -456,6 +477,8 @@ static class AppSettingsServiceTests
         Check.False(reloaded.Settings.Behavior.AlwaysOnTop);
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(78, reloaded.Settings.Appearance.GlassTransparency);
+        Check.True(reloaded.Settings.Appearance.CompactSideActionButtons);
         Check.False(reloaded.Settings.Social.IsAccountLinked);
         Check.True(reloaded.Settings.Social.AutomaticallyShareBurns);
 
@@ -471,6 +494,8 @@ static class AppSettingsServiceTests
         Check.NotNull(nullNested.Settings.Behavior);
         Check.NotNull(nullNested.Settings.Appearance);
         Check.Equal(string.Empty, nullNested.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(AppearanceSettings.DefaultGlassTransparency, nullNested.Settings.Appearance.GlassTransparency);
+        Check.False(nullNested.Settings.Appearance.CompactSideActionButtons);
         Check.NotNull(nullNested.Settings.Social);
         Check.Equal(
             BurnLyricsProvider.MusicBrainzAssisted,
@@ -479,7 +504,7 @@ static class AppSettingsServiceTests
         var invalidProviderPath = Path.Combine(temp.Path, "invalid-provider-settings.json");
         File.WriteAllText(
             invalidProviderPath,
-            """{"Behavior":{"BurnLyricsProvider":999},"Appearance":{"PlayerThemeColor":"#12345678"}}""");
+            """{"Behavior":{"BurnLyricsProvider":999},"Appearance":{"PlayerThemeColor":"#12345678","GlassTransparency":250}}""");
         var invalidProvider = new AppSettingsService(
             invalidProviderPath,
             new MemorySecureCredentialStore());
@@ -489,6 +514,30 @@ static class AppSettingsServiceTests
         // Settings saved before the option existed keep the online-cover default.
         Check.True(invalidProvider.Settings.Behavior.PreferOnlineCoverArt);
         Check.Equal(string.Empty, invalidProvider.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(AppearanceSettings.MaximumGlassTransparency, invalidProvider.Settings.Appearance.GlassTransparency);
+        Check.False(invalidProvider.Settings.Appearance.CompactSideActionButtons);
+
+        var negativeTransparencyPath = Path.Combine(temp.Path, "negative-transparency-settings.json");
+        File.WriteAllText(
+            negativeTransparencyPath,
+            """{"Appearance":{"GlassTransparency":-40}}""");
+        var negativeTransparency = new AppSettingsService(
+            negativeTransparencyPath,
+            new MemorySecureCredentialStore());
+        Check.Equal(
+            AppearanceSettings.MinimumGlassTransparency,
+            negativeTransparency.Settings.Appearance.GlassTransparency);
+
+        var missingTransparencyPath = Path.Combine(temp.Path, "missing-transparency-settings.json");
+        File.WriteAllText(
+            missingTransparencyPath,
+            """{"Appearance":{"PlayerThemeColor":"#112233"}}""");
+        var missingTransparency = new AppSettingsService(
+            missingTransparencyPath,
+            new MemorySecureCredentialStore());
+        Check.Equal(
+            AppearanceSettings.DefaultGlassTransparency,
+            missingTransparency.Settings.Appearance.GlassTransparency);
 
         var legacyPath = Path.Combine(temp.Path, "legacy-settings.json");
         var legacyStore = new MemorySecureCredentialStore();
@@ -2556,6 +2605,14 @@ static class ModelTests
             new BehaviorSettings().BurnLyricsProvider);
         Check.Equal("#4A5258", AppearanceSettings.DefaultPlayerThemeColor);
         Check.Equal(string.Empty, new AppearanceSettings().PlayerThemeColor);
+        Check.Equal(0, AppearanceSettings.MinimumGlassTransparency);
+        Check.Equal(50, AppearanceSettings.DefaultGlassTransparency);
+        Check.Equal(100, AppearanceSettings.MaximumGlassTransparency);
+        Check.Equal(50, new AppearanceSettings().GlassTransparency);
+        Check.Equal(0, AppearanceSettings.NormalizeGlassTransparency(-15));
+        Check.Equal(65, AppearanceSettings.NormalizeGlassTransparency(65));
+        Check.Equal(100, AppearanceSettings.NormalizeGlassTransparency(150));
+        Check.False(new AppearanceSettings().CompactSideActionButtons);
         Check.Equal(
             "#0A7FFF",
             AppearanceSettings.FormatPlayerThemeColor(0x0A, 0x7F, 0xFF));
@@ -2703,6 +2760,339 @@ static class AppAudioSessionMatcherTests
     }
 }
 
+static class MediaSourceFilterTests
+{
+    public static void PersistsNormalizesAndComparesSettings()
+    {
+        using var temp = TempDir.Create();
+        var path = Path.Combine(temp.Path, "settings.json");
+        var service = new AppSettingsService(path, new MemorySecureCredentialStore());
+
+        // Global by default.
+        Check.False(service.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(0, service.Settings.MediaSource.AllowedApps.Count);
+        Check.True(service.Settings.MediaSource.IsValid);
+
+        service.Save(new AppSettings
+        {
+            MediaSource = new MediaSourceSettings
+            {
+                LockToSelectedApps = true,
+                AllowedApps =
+                [
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.Executable,
+                        Value = @" C:\Users\me\AppData\Roaming\Spotify\Spotify.exe ",
+                        DisplayName = " Spotify "
+                    },
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.Executable,
+                        Value = "SPOTIFY.EXE",
+                        DisplayName = "Duplicate Spotify"
+                    },
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.PackageFamily,
+                        Value = " AppleInc.AppleMusicWin_nzyj5cx40ttqa ",
+                        DisplayName = "Apple Music"
+                    },
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.Executable,
+                        Value = "   ",
+                        DisplayName = "Blank"
+                    }
+                ]
+            }
+        });
+
+        Check.True(service.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(2, service.Settings.MediaSource.AllowedApps.Count);
+        Check.Equal("Spotify.exe", service.Settings.MediaSource.AllowedApps[0].Value);
+        Check.Equal("Spotify", service.Settings.MediaSource.AllowedApps[0].DisplayName);
+        Check.Equal("AppleInc.AppleMusicWin_nzyj5cx40ttqa", service.Settings.MediaSource.AllowedApps[1].Value);
+
+        var reloaded = new AppSettingsService(path, new MemorySecureCredentialStore());
+        Check.True(reloaded.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(2, reloaded.Settings.MediaSource.AllowedApps.Count);
+
+        // Order-insensitive and display-name-tolerant equality keeps Settings dirty checks accurate.
+        var reordered = new MediaSourceSettings
+        {
+            LockToSelectedApps = true,
+            AllowedApps =
+            [
+                new MediaAppRule
+                {
+                    Kind = MediaAppMatchKind.PackageFamily,
+                    Value = "appleinc.applemusicwin_nzyj5cx40ttqa",
+                    DisplayName = "Apple Music (Updated)"
+                },
+                new MediaAppRule
+                {
+                    Kind = MediaAppMatchKind.Executable,
+                    Value = "spotify.exe",
+                    DisplayName = "Spotify"
+                }
+            ]
+        };
+        Check.Equal(reloaded.Settings.MediaSource, reordered);
+        Check.Equal(reloaded.Settings.MediaSource.GetHashCode(), reordered.GetHashCode());
+
+        // Locked mode with zero apps is invalid for UI Save and falls back to unlocked on corrupt load.
+        var emptyLocked = new MediaSourceSettings { LockToSelectedApps = true };
+        Check.False(emptyLocked.IsValid);
+        var invalidJsonPath = Path.Combine(temp.Path, "empty-locked.json");
+        File.WriteAllText(
+            invalidJsonPath,
+            """{"MediaSource":{"LockToSelectedApps":true,"AllowedApps":[]}}""");
+        var recovered = new AppSettingsService(invalidJsonPath, new MemorySecureCredentialStore());
+        Check.False(recovered.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(0, recovered.Settings.MediaSource.AllowedApps.Count);
+
+        // Switching back to global keeps previously chosen apps saved for later.
+        service.Save(new AppSettings
+        {
+            MediaSource = new MediaSourceSettings
+            {
+                LockToSelectedApps = false,
+                AllowedApps = reloaded.Settings.MediaSource.AllowedApps
+            }
+        });
+        var unlockedReload = new AppSettingsService(path, new MemorySecureCredentialStore());
+        Check.False(unlockedReload.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(2, unlockedReload.Settings.MediaSource.AllowedApps.Count);
+    }
+
+    public static void MatchesRulesAndSelectsBestSession()
+    {
+        var spotifyRule = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Apps\Spotify.exe", "Spotify")!;
+        var appleRule = MediaSourceFilter.CreateRuleFromMediaSession(
+            "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+            displayName: "Apple Music")!;
+        var firefoxRule = MediaSourceFilter.CreateRuleFromMediaSession(
+            "308046B0AF4A39CB",
+            @"C:\Program Files\Mozilla Firefox\firefox.exe",
+            "Firefox")!;
+        var chromeRule = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Chrome\chrome.exe", "Google Chrome")!;
+        var customRule = MediaSourceFilter.CreateRuleFromMediaSession(
+            "com.github.th-ch.youtube-music",
+            displayName: "YouTube Music")!;
+
+        Check.Equal(MediaAppMatchKind.PackageFamily, appleRule.Kind);
+        Check.Equal("AppleInc.AppleMusicWin_nzyj5cx40ttqa", appleRule.Value);
+        Check.Equal(MediaAppMatchKind.Executable, firefoxRule.Kind);
+        Check.Equal("firefox.exe", firefoxRule.Value);
+        Check.Equal(MediaAppMatchKind.AppUserModelId, customRule.Kind);
+
+        // Rule matching covers Store packages, desktop exes, browser profiles, Start-menu hashes, and custom IDs.
+        Check.True(MediaSourceFilter.MatchesRule(appleRule, "appleinc.applemusicwin_nzyj5cx40ttqa!App"));
+        Check.False(MediaSourceFilter.MatchesRule(spotifyRule, "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
+        Check.True(MediaSourceFilter.MatchesRule(spotifyRule, "Spotify.exe"));
+        Check.True(MediaSourceFilter.MatchesRule(chromeRule, "Chrome"));
+        Check.True(MediaSourceFilter.MatchesRule(chromeRule, "Chrome.UserData.Profile1"));
+        Check.False(MediaSourceFilter.MatchesRule(chromeRule, "MSEdge"));
+        Check.True(MediaSourceFilter.MatchesRule(firefoxRule, "308046B0AF4A39CB", @"C:\Program Files\Mozilla Firefox\firefox.exe"));
+        Check.False(MediaSourceFilter.MatchesRule(firefoxRule, "308046B0AF4A39CB"));
+        Check.True(MediaSourceFilter.MatchesRule(customRule, "com.github.th-ch.youtube-music"));
+
+        // Global mode always follows Windows' current session.
+        var globalSettings = new MediaSourceSettings
+        {
+            LockToSelectedApps = false,
+            AllowedApps = [spotifyRule]
+        };
+        var candidates = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("chrome-session", MediaSourceFilter.SelectSession(globalSettings, candidates));
+
+        // Locked to Spotify: keeps background Spotify even when Chrome takes Windows' current session.
+        var spotifyOnly = new MediaSourceSettings
+        {
+            LockToSelectedApps = true,
+            AllowedApps = [spotifyRule]
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyOnly, candidates));
+
+        // Locked to Spotify while Spotify is paused and Chrome plays: still stays on Spotify.
+        var spotifyPausedCandidates = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Paused, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyOnly, spotifyPausedCandidates));
+
+        // Locked to Spotify when only Chrome is open: drops to idle (null).
+        var chromeOnly = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false)
+        };
+        Check.Equal(null, MediaSourceFilter.SelectSession(spotifyOnly, chromeOnly));
+
+        // Locked to multiple apps: prefers playing current, then playing attached (no flapping), then paused.
+        var spotifyAndApple = new MediaSourceSettings
+        {
+            LockToSelectedApps = true,
+            AllowedApps = [spotifyRule, appleRule]
+        };
+        var switchToPlayingCurrent = new MediaSessionCandidate<string>[]
+        {
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("apple-session", "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", null, MediaSessionPlaybackKind.Paused, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyAndApple, switchToPlayingCurrent));
+
+        var bothPlayingChromeCurrent = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: false, IsCurrentlyAttached: false),
+            new("apple-session", "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("apple-session", MediaSourceFilter.SelectSession(spotifyAndApple, bothPlayingChromeCurrent));
+
+        var nonePlayingPreferPaused = new MediaSessionCandidate<string>[]
+        {
+            new("apple-session", "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", null, MediaSessionPlaybackKind.Stopped, IsCurrentWindowsSession: false, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Paused, IsCurrentWindowsSession: false, IsCurrentlyAttached: false)
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyAndApple, nonePlayingPreferPaused));
+
+        // Locked with no allowed apps fails closed (allows nothing).
+        var emptyLocked = new MediaSourceSettings { LockToSelectedApps = true };
+        Check.False(MediaSourceFilter.IsAllowed(emptyLocked, "Spotify.exe"));
+        Check.Equal(null, MediaSourceFilter.SelectSession(emptyLocked, candidates));
+
+        // Idle descriptions guide the user clearly in every lock state.
+        Check.Equal("Start playback in any media app", MediaSourceFilter.CreateIdleDescription(globalSettings));
+        Check.Equal("Start playback in Spotify", MediaSourceFilter.CreateIdleDescription(spotifyOnly));
+        Check.Equal("Start playback in Spotify or Apple Music", MediaSourceFilter.CreateIdleDescription(spotifyAndApple));
+        Check.Equal(
+            "Start playback in one of 3 selected apps",
+            MediaSourceFilter.CreateIdleDescription(new MediaSourceSettings
+            {
+                LockToSelectedApps = true,
+                AllowedApps = [spotifyRule, appleRule, firefoxRule]
+            }));
+        Check.Equal("Select an app in Settings to start listening", MediaSourceFilter.CreateIdleDescription(emptyLocked));
+    }
+
+    public static void MergesAndRanksDiscoveredApps()
+    {
+        var savedChrome = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Chrome\chrome.exe", "Google Chrome")!;
+        var savedClosedSpotify = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Spotify\Spotify.exe", "Spotify")!;
+
+        var mediaSessions = new ActiveMediaSessionInfo[]
+        {
+            new(
+                "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+                string.Empty,
+                "Apple Music",
+                MediaSessionPlaybackKind.Playing),
+            new(
+                "Chrome.UserData.Profile1",
+                string.Empty,
+                string.Empty,
+                MediaSessionPlaybackKind.Paused)
+        };
+
+        var audioApps = new ActiveAudioAppInfo[]
+        {
+            // Apple Music's helper process must merge into the Apple Music media session.
+            new(
+                new AudioSessionOwner(
+                    @"C:\Program Files\WindowsApps\AppleInc.AppleMusicWin_1.0_x64__nzyj5cx40ttqa\AMPLibraryAgent.exe",
+                    "AppleInc.AppleMusicWin_nzyj5cx40ttqa"),
+                "Apple Music",
+                "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+                IsActiveAudio: true),
+            // Chrome audio merges with Chrome.UserData.Profile1 media session and resolves chrome.exe.
+            new(
+                new AudioSessionOwner(@"C:\Program Files\Google\Chrome\Application\chrome.exe", string.Empty),
+                "Google Chrome",
+                string.Empty,
+                IsActiveAudio: true),
+            // Duplicate VLC audio streams collapse into one active audio entry.
+            new(
+                new AudioSessionOwner(@"C:\Program Files\VideoLAN\VLC\vlc.exe", string.Empty),
+                "VLC media player",
+                string.Empty,
+                IsActiveAudio: false),
+            new(
+                new AudioSessionOwner(@"C:\Program Files\VideoLAN\VLC\vlc.exe", string.Empty),
+                "VLC media player",
+                string.Empty,
+                IsActiveAudio: true),
+            // Inactive audio-only app ranks after active audio.
+            new(
+                new AudioSessionOwner(@"C:\Apps\Discord.exe", string.Empty),
+                "Discord",
+                string.Empty,
+                IsActiveAudio: false)
+        };
+
+        var discovered = MediaAppDiscoveryService.MergeCandidates(
+            mediaSessions,
+            audioApps,
+            selectedRules: [savedChrome, savedClosedSpotify]);
+
+        Check.Equal(5, discovered.Count);
+        Check.Equal("Apple Music", discovered[0].DisplayName);
+        Check.Equal("Playing", discovered[0].StatusText);
+        Check.Equal(MediaAppMatchKind.PackageFamily, discovered[0].Rule.Kind);
+        Check.False(discovered[0].IsSelected);
+
+        Check.Equal("Google Chrome", discovered[1].DisplayName);
+        Check.Equal("Paused", discovered[1].StatusText);
+        Check.Equal(MediaAppMatchKind.Executable, discovered[1].Rule.Kind);
+        Check.Equal("chrome.exe", discovered[1].Rule.Value);
+        Check.True(discovered[1].IsSelected);
+
+        Check.Equal("VLC media player", discovered[2].DisplayName);
+        Check.Equal("Playing audio", discovered[2].StatusText);
+        Check.False(discovered[2].IsSelected);
+
+        Check.Equal("Discord", discovered[3].DisplayName);
+        Check.Equal("Audio app", discovered[3].StatusText);
+        Check.False(discovered[3].IsSelected);
+
+        Check.Equal("Spotify", discovered[4].DisplayName);
+        Check.Equal("Not running", discovered[4].StatusText);
+        Check.True(discovered[4].IsSelected);
+
+        // A saved executable rule also matches an unresolved profile media session without Audio sessions.
+        var unresolvedProfileOnly = MediaAppDiscoveryService.MergeCandidates(
+            [new ActiveMediaSessionInfo("Chrome.UserData.Profile1", string.Empty, "Chrome", MediaSessionPlaybackKind.Playing)],
+            [],
+            selectedRules: [savedChrome]);
+        Check.Equal(1, unresolvedProfileOnly.Count);
+        Check.True(unresolvedProfileOnly[0].IsSelected);
+        Check.Equal(savedChrome.CanonicalKey, unresolvedProfileOnly[0].Rule.CanonicalKey);
+        Check.Equal("Playing", unresolvedProfileOnly[0].StatusText);
+
+        // Package family names split cleanly for targeted single-family WinRT lookups.
+        Check.True(MediaAppDiscoveryService.TrySplitPackageFamilyName(
+            "AppleInc.AppleMusicWin_nzyj5cx40ttqa",
+            out var pkgName,
+            out var pubId));
+        Check.Equal("AppleInc.AppleMusicWin", pkgName);
+        Check.Equal("nzyj5cx40ttqa", pubId);
+        Check.True(MediaAppDiscoveryService.TrySplitPackageFamilyName(
+            "Vendor.App_Name_1234567890abc",
+            out var underscorePkg,
+            out var underscorePub));
+        Check.Equal("Vendor.App_Name", underscorePkg);
+        Check.Equal("1234567890abc", underscorePub);
+        Check.False(MediaAppDiscoveryService.TrySplitPackageFamilyName("NoPublisher", out _, out _));
+        Check.False(MediaAppDiscoveryService.TrySplitPackageFamilyName("_onlypub", out _, out _));
+        Check.False(MediaAppDiscoveryService.TrySplitPackageFamilyName("onlyname_", out _, out _));
+    }
+}
+
 static class LyricPlaybackDimmingTests
 {
     public static void GraysOnlyWhilePaused()
@@ -2711,9 +3101,19 @@ static class LyricPlaybackDimmingTests
         Check.False(LyricPlaybackDimming.IsPaused(playing));
         Check.True(LyricPlaybackDimming.IsPaused(playing with { IsPlaying = false }));
         Check.False(LyricPlaybackDimming.IsPaused(MediaSnapshot.Empty));
+        Check.False(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: false, isScrollLit: false));
+        Check.False(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: false, isScrollLit: true));
+        Check.True(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: true, isScrollLit: false));
+        Check.False(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: true, isScrollLit: true));
+        Check.True(LyricPlaybackDimming.ScrollLitDurationMilliseconds > 0);
 
         var white = Color.FromRgb(246, 249, 244);
         var gray = Color.FromRgb(150, 158, 158);
+        var scrollLitDimmed = LyricPlaybackDimming.ShouldDim(isPlaybackPaused: true, isScrollLit: true);
+        Check.Equal((1.0, white), LyricPlaybackDimming.ApplyToSyncedRow(scrollLitDimmed, true, 1.0, white));
+        Check.Equal((0.48, gray), LyricPlaybackDimming.ApplyToSyncedRow(scrollLitDimmed, false, 0.48, gray));
+        Check.Equal(1.0, LyricPlaybackDimming.ScaleLitOverlay(scrollLitDimmed, 1.0));
+        Check.Equal(0.42, LyricPlaybackDimming.ScaleHighlight(scrollLitDimmed, 0.42));
         Check.Equal((1.0, white), LyricPlaybackDimming.ApplyToSyncedRow(false, true, 1.0, white));
         Check.Equal((0.48, gray), LyricPlaybackDimming.ApplyToSyncedRow(false, false, 0.48, gray));
 
@@ -2734,6 +3134,7 @@ static class LyricPlaybackDimmingTests
 
         var plainColor = Color.FromRgb(221, 226, 226);
         Check.Equal((0.72, plainColor), LyricPlaybackDimming.ApplyToPlainLyrics(false, 0.72, plainColor));
+        Check.Equal((0.72, plainColor), LyricPlaybackDimming.ApplyToPlainLyrics(scrollLitDimmed, 0.72, plainColor));
         var (plainOpacity, pausedPlainColor) = LyricPlaybackDimming.ApplyToPlainLyrics(true, 0.72, plainColor);
         Check.Equal(LyricPlaybackDimming.PausedPlainColor, pausedPlainColor);
         Check.True(plainOpacity < 0.72);
@@ -2776,6 +3177,79 @@ static class ArtworkTintTests
         Check.False(MainWindow.ShouldShowPlayerArtworkBackdrops("#123456"));
         Check.True(MainWindow.ShouldShowPlayerArtworkBackdrops(string.Empty));
         Check.True(MainWindow.ShouldShowPlayerArtworkBackdrops("not-a-color"));
+    }
+}
+
+static class GlassTransparencyTests
+{
+    public static void ScalesLayersAndUpdatesPanelBrushes()
+    {
+        // Default (50%) preserves every existing alpha and opacity exactly.
+        Check.Equal((byte)0x90, GlassTransparency.ScaleBackingAlpha(0x90, 50));
+        Check.Equal((byte)0x82, GlassTransparency.ScaleBackingAlpha(0x82, 50));
+        Check.Equal((byte)0xA8, GlassTransparency.ScalePillBackingAlpha(0xA8, 50));
+        Check.Equal((byte)0x30, GlassTransparency.ScaleOverlayScrimAlpha(0x30, 50));
+        Check.Equal((byte)0xC6, GlassTransparency.ScaleOverlayScrimAlpha(0xC6, 50));
+        Check.Equal((byte)0x58, GlassTransparency.ScaleContentWellAlpha(0x58, 50));
+        Check.Equal((byte)0x76, GlassTransparency.ScaleGlowAlpha(0x76, 50));
+        Check.Equal((byte)0xA5, GlassTransparency.ScaleBorderAlpha(0xA5, 50));
+        Check.True(Math.Abs(GlassTransparency.ScaleBackdropOpacity(0.24, 50) - 0.24) < 0.0001);
+        Check.True(Math.Abs(GlassTransparency.ScaleGlowOpacity(0.20, 50) - 0.20) < 0.0001);
+        Check.True(Math.Abs(GlassTransparency.ScaleGlossOpacity(0.55, 50) - 0.55) < 0.0001);
+
+        // 0% (solid) reaches opaque backing while keeping internal contrast layers intact.
+        Check.Equal((byte)0xFF, GlassTransparency.ScaleBackingAlpha(0x90, 0));
+        Check.Equal((byte)0xFF, GlassTransparency.ScaleBackingAlpha(0x76, 0));
+        Check.Equal((byte)0xFF, GlassTransparency.ScalePillBackingAlpha(0x7A, 0));
+        Check.Equal((byte)0x30, GlassTransparency.ScaleOverlayScrimAlpha(0x30, 0));
+        Check.Equal((byte)0x58, GlassTransparency.ScaleContentWellAlpha(0x58, 0));
+        Check.Equal((byte)0x76, GlassTransparency.ScaleGlowAlpha(0x76, 0));
+        Check.True(GlassTransparency.ScaleBorderAlpha(0xA5, 0) > 0xA5);
+        Check.True(Math.Abs(GlassTransparency.ScaleBackdropOpacity(0.24, 0) - 0.24) < 0.0001);
+        Check.True(Math.Abs(GlassTransparency.ScaleGlossOpacity(0.55, 0) - 0.55) < 0.0001);
+
+        // 100% (most transparent) clears backing and overlays while keeping non-zero hit-test floors.
+        var clearBacking = GlassTransparency.ScaleBackingAlpha(0x90, 100);
+        var clearPill = GlassTransparency.ScalePillBackingAlpha(0xA8, 100);
+        var clearScrim = GlassTransparency.ScaleOverlayScrimAlpha(0x30, 100);
+        var clearWell = GlassTransparency.ScaleContentWellAlpha(0x58, 100);
+        var clearBorder = GlassTransparency.ScaleBorderAlpha(0xA5, 100);
+        Check.True(clearBacking >= 8 && clearBacking < 0x20);
+        Check.True(clearPill >= 12 && clearPill < 0x24);
+        Check.True(clearScrim >= 3 && clearScrim < 0x10);
+        Check.True(clearWell >= 10 && clearWell < 0x24);
+        Check.True(clearBorder >= 0x50 && clearBorder < 0xA5);
+        Check.True(GlassTransparency.ScaleBackdropOpacity(0.24, 100) < 0.05);
+        Check.True(GlassTransparency.ScaleGlowOpacity(0.20, 100) < 0.06);
+        Check.True(GlassTransparency.ScaleGlossOpacity(0.55, 100) < 0.20);
+
+        // Out-of-range inputs clamp to [0, 100].
+        Check.Equal(GlassTransparency.ScaleBackingAlpha(0x90, 0), GlassTransparency.ScaleBackingAlpha(0x90, -25));
+        Check.Equal(GlassTransparency.ScaleBackingAlpha(0x90, 100), GlassTransparency.ScaleBackingAlpha(0x90, 250));
+
+        // Backing alpha decreases monotonically from 0% (solid) to 100% (most transparent).
+        var previous = GlassTransparency.ScaleBackingAlpha(0x90, 0);
+        for (var level = 1; level <= 100; level++)
+        {
+            var current = GlassTransparency.ScaleBackingAlpha(0x90, level);
+            Check.True(current <= previous);
+            previous = current;
+        }
+
+        // MusicInfoPanel updates DynamicResource tab/content-well brushes without frozen-brush errors.
+        _ = System.Windows.Application.Current;
+        using var panel = new MusicInfoPanel();
+        panel.SetGlassTransparency(0, immediate: true);
+        var solidWell = (SolidColorBrush)panel.Resources["InfoContentWellBrush"];
+        Check.Equal((byte)0x58, solidWell.Color.A);
+
+        panel.SetGlassTransparency(50, immediate: true);
+        var defaultWell = (SolidColorBrush)panel.Resources["InfoContentWellBrush"];
+        Check.Equal((byte)0x58, defaultWell.Color.A);
+
+        panel.SetGlassTransparency(100, immediate: true);
+        var clearPanelWell = (SolidColorBrush)panel.Resources["InfoContentWellBrush"];
+        Check.True(clearPanelWell.Color.A < 0x24 && clearPanelWell.Color.A >= 10);
     }
 }
 
@@ -3633,6 +4107,166 @@ static class MusicBrainzServiceTests
         Check.Throws<ArgumentException>(() =>
             service.FetchArtistInfoAsync(" ").GetAwaiter().GetResult());
         Check.Equal(1, handler.Count);
+    }
+
+    public static void MapsRecordingDetailsAndArtistRelations()
+    {
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            if (uri.AbsolutePath.Equals("/ws/2/recording/rec-1", StringComparison.Ordinal))
+            {
+                Check.Contains("artist-rels", uri.Query);
+                Check.Contains("work-rels+work-level-rels", uri.Query);
+                Check.Contains("ratings", uri.Query);
+                return JsonText("""
+                    {
+                      "id": "rec-1",
+                      "title": "Digital Love",
+                      "annotation": "Recorded in Paris. [https://musicbrainz.org/release/rel-1|Discovery]",
+                      "rating": { "value": 4.6, "votes-count": 32 },
+                      "releases": [
+                        { "id": "rel-1", "title": "Discovery", "status": "Official", "date": "2001-03-12", "release-group": { "id": "rg-1", "primary-type": "Album" } },
+                        { "id": "rel-2", "title": "Discovery", "status": "Official", "date": "2001-03-13", "release-group": { "id": "rg-1", "primary-type": "Album" } },
+                        { "id": "rel-3", "title": "Alive 2007", "status": "Official", "date": "2007-11-19", "release-group": { "id": "rg-2", "primary-type": "Album" } },
+                        { "id": "rel-boot", "title": "Unofficial Tape", "status": "Bootleg", "date": "2002" }
+                      ],
+                      "relations": [
+                        {
+                          "type": "producer",
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" },
+                          "attributes": ["co-producer"]
+                        },
+                        {
+                          "type": "instrument",
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" },
+                          "attributes": ["synthesizer"]
+                        },
+                        {
+                          "type": "instrument",
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" },
+                          "attributes": ["keyboard"]
+                        },
+                        {
+                          "type": "work",
+                          "work": {
+                            "id": "work-1",
+                            "title": "Digital Love",
+                            "type": "Song",
+                            "languages": ["eng"],
+                            "iswcs": ["T-000.000.001-0"],
+                            "relations": [
+                              { "type": "composer", "artist": { "id": "artist-gm", "name": "Guy-Manuel de Homem-Christo" } },
+                              { "type": "wikipedia", "ended": false, "url": { "resource": "https://en.wikipedia.org/wiki/Digital_Love_(Daft_Punk_song)" } },
+                              { "type": "wikidata", "ended": false, "url": { "resource": "https://www.wikidata.org/wiki/Q23456" } }
+                            ]
+                          }
+                        },
+                        {
+                          "type": "discogs",
+                          "ended": false,
+                          "url": { "resource": "https://www.discogs.com/release/123" }
+                        },
+                        {
+                          "type": "official homepage",
+                          "ended": false,
+                          "url": { "resource": "http://insecure.example/" }
+                        }
+                      ]
+                    }
+                    """);
+            }
+
+            if (uri.AbsolutePath.Equals("/ws/2/artist/artist-dp", StringComparison.Ordinal))
+            {
+                Check.Contains("artist-rels+release-groups+ratings", uri.Query);
+                return JsonText("""
+                    {
+                      "id": "artist-dp",
+                      "name": "Daft Punk",
+                      "type": "Group",
+                      "country": "FR",
+                      "rating": { "value": 4.8, "votes-count": 120 },
+                      "relations": [
+                        { "type": "image", "ended": false, "url": { "resource": "https://commons.wikimedia.org/wiki/File:Daft_1.jpg" } },
+                        { "type": "image", "ended": false, "url": { "resource": "https://commons.wikimedia.org/wiki/File:Daft_2.jpg" } },
+                        { "type": "wikipedia", "ended": false, "url": { "resource": "https://fr.wikipedia.org/wiki/Daft_Punk" } },
+                        { "type": "wikipedia", "ended": false, "url": { "resource": "https://en.wikipedia.org/wiki/Daft_Punk" } },
+                        { "type": "official homepage", "ended": false, "url": { "resource": "https://daftpunk.com/" } },
+                        { "type": "streaming", "ended": false, "url": { "resource": "https://open.spotify.com/artist/4tZwfgrHOc3mvqYlEYSvVi" } },
+                        {
+                          "type": "member of band",
+                          "direction": "backward",
+                          "begin": "1993",
+                          "end": "2021",
+                          "ended": true,
+                          "attributes": ["synthesizer"],
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" }
+                        },
+                        {
+                          "type": "member of band",
+                          "direction": "backward",
+                          "begin": "1993",
+                          "end": "2021",
+                          "ended": true,
+                          "attributes": ["vocals"],
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" }
+                        }
+                      ],
+                      "release-groups": [
+                        { "id": "rg-single", "title": "Get Lucky", "primary-type": "Single", "first-release-date": "2013-04-19" },
+                        { "id": "rg-ram", "title": "Random Access Memories", "primary-type": "Album", "first-release-date": "2013-05-17" },
+                        { "id": "rg-disc", "title": "Discovery", "primary-type": "Album", "first-release-date": "2001-03-12" }
+                      ]
+                    }
+                    """);
+            }
+
+            throw new InvalidOperationException("Unexpected URI: " + uri);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new MusicBrainzService(client);
+
+        var trackDetails = service.FetchTrackDetailsAsync("rec-1").GetAwaiter().GetResult();
+        Check.Equal("rec-1", trackDetails.RecordingId);
+        Check.NotNull(trackDetails.Rating);
+        Check.Equal(32, trackDetails.Rating!.VotesCount);
+        Check.Equal(2, trackDetails.Credits.Count);
+        Check.Equal("Producer", trackDetails.Credits[0].Role);
+        Check.Equal("Instruments", trackDetails.Credits[1].Role);
+        Check.Sequence(new[] { "synthesizer", "keyboard" }, trackDetails.Credits[1].Attributes);
+        Check.Equal(1, trackDetails.Works.Count);
+        Check.Equal("Composer", trackDetails.Works[0].Credits[0].Role);
+        Check.Equal("https://en.wikipedia.org/wiki/Digital_Love_(Daft_Punk_song)", trackDetails.WikipediaUrl);
+        Check.Equal("https://www.wikidata.org/wiki/Q23456", trackDetails.WikidataUrl);
+        Check.Equal(2, trackDetails.Releases.Count);
+        Check.Equal("Discovery", trackDetails.Releases[0].Title);
+        Check.Equal("Alive 2007", trackDetails.Releases[1].Title);
+        Check.True(trackDetails.ExternalLinks.Any(link => link.Label == "Discogs"));
+        Check.False(trackDetails.ExternalLinks.Any(link => link.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)));
+
+        var artist = service.FetchArtistInfoAsync("artist-dp").GetAwaiter().GetResult();
+        Check.Equal("https://commons.wikimedia.org/wiki/File:Daft_1.jpg", artist.ImagePageUrl);
+        Check.Sequence(new[] { "https://commons.wikimedia.org/wiki/File:Daft_2.jpg" }, artist.AdditionalImagePageUrls!);
+        Check.Equal("https://en.wikipedia.org/wiki/Daft_Punk", artist.WikipediaUrl);
+        Check.NotNull(artist.Rating);
+        Check.Equal(1, artist.ArtistRelations!.Count);
+        Check.False(artist.ArtistRelations[0].IsMemberOfTarget);
+        Check.Sequence(new[] { "synthesizer", "vocals" }, artist.ArtistRelations[0].Attributes);
+        Check.Equal(3, artist.ReleaseGroups!.Count);
+        Check.Equal("Random Access Memories", artist.ReleaseGroups[0].Title);
+        Check.Equal("Discovery", artist.ReleaseGroups[1].Title);
+        Check.Equal("Get Lucky", artist.ReleaseGroups[2].Title);
+        Check.True(artist.ExternalLinks!.Any(link => link.Label == "Official website"));
+        Check.True(artist.ExternalLinks!.Any(link => link.Label == "Spotify"));
+        Check.Equal(1, artist.ExternalLinks!.Count(link => link.Label == "Wikipedia"));
+
+        Check.Equal("https://musicbrainz.org/recording/rec-1", MusicBrainzService.BuildRecordingUrl("rec-1"));
+        Check.Equal("https://musicbrainz.org/artist/artist-dp", MusicBrainzService.BuildArtistUrl("artist-dp"));
+        Check.Equal("https://musicbrainz.org/release/rel-1", MusicBrainzService.BuildReleaseUrl("rel-1"));
+        Check.Equal("https://musicbrainz.org/release-group/rg-ram", MusicBrainzService.BuildReleaseGroupUrl("rg-ram"));
+        Check.Equal("https://musicbrainz.org/label/lbl-1", MusicBrainzService.BuildLabelUrl("lbl-1"));
     }
 
     public static void MapsAlbumInformation()
@@ -4959,6 +5593,372 @@ static class ArtistArtworkServiceTests
             }
         });
     }
+
+    public static void ResolvesGalleryAndFiltersCategoryPhotos()
+    {
+        Check.True(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Artist_live_2023.jpg", "image/jpeg", 512, 340));
+        Check.True(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Concert_wide.jpg", "image/jpeg", 512, 224));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Artist_logo.svg", "image/svg+xml", 512, 512));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Artist_logo.png", "image/png", 512, 512));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Signature.jpg", "image/jpeg", 512, 300));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Tiny_icon.png", "image/png", 64, 64));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Wide_banner.jpg", "image/jpeg", 512, 120));
+
+        var png1 = Png(2, 2, [10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255]);
+        var png2 = Png(2, 2, [40, 50, 60, 255, 40, 50, 60, 255, 40, 50, 60, 255, 40, 50, 60, 255]);
+        var pngLarge = Png(3, 2, [90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255]);
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            var query = Uri.UnescapeDataString(uri.Query);
+            if (uri.Host.Equals("commons.wikimedia.org", StringComparison.OrdinalIgnoreCase))
+            {
+                if (query.Contains("generator=categorymembers", StringComparison.Ordinal))
+                {
+                    return Json(new
+                    {
+                        query = new
+                        {
+                            pages = new object[]
+                            {
+                                new
+                                {
+                                    title = "File:Band_Logo.svg",
+                                    imageinfo = new[]
+                                    {
+                                        new
+                                        {
+                                            thumburl = "https://upload.wikimedia.org/logo.png",
+                                            thumbwidth = 512,
+                                            thumbheight = 512,
+                                            mime = "image/svg+xml",
+                                            thumbmime = "image/png"
+                                        }
+                                    }
+                                },
+                                new
+                                {
+                                    title = "File:Artist_Concert_2022.png",
+                                    imageinfo = new[]
+                                    {
+                                        new
+                                        {
+                                            thumburl = "https://upload.wikimedia.org/concert.png",
+                                            thumbwidth = 512,
+                                            thumbheight = 384,
+                                            mime = "image/png",
+                                            thumbmime = "image/png",
+                                            extmetadata = new Dictionary<string, object>
+                                            {
+                                                ["Artist"] = new { value = "Photographer B" },
+                                                ["LicenseShortName"] = new { value = "CC BY 4.0" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+
+                if (query.Contains("iiurlwidth=1024", StringComparison.Ordinal))
+                {
+                    return CommonsMetadata("https://thumb.wikimedia.org/large.png");
+                }
+
+                return CommonsMetadata("https://upload.wikimedia.org/primary.png");
+            }
+
+            byte[] bytes = uri.AbsolutePath switch
+            {
+                "/primary.png" => png1,
+                "/concert.png" => png2,
+                "/large.png" => pngLarge,
+                _ => throw new InvalidOperationException("Unexpected image URI: " + uri)
+            };
+            var response = Bytes(bytes);
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return response;
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new ArtistArtworkService(client);
+
+        var gallery = service.FetchGalleryAsync(
+                "artist-gal",
+                ["https://commons.wikimedia.org/wiki/File:Primary.png"],
+                string.Empty,
+                commonsCategory: "Example Band",
+                maxPhotos: 4)
+            .GetAwaiter()
+            .GetResult();
+
+        Check.Equal(2, gallery.Count);
+        Check.Equal("https://commons.wikimedia.org/wiki/File:Primary.png", gallery[0].SourcePageUrl);
+        Check.Equal("https://commons.wikimedia.org/wiki/File:Artist_Concert_2022.png", gallery[1].SourcePageUrl);
+        Check.Equal("Photographer B", gallery[1].Attribution);
+
+        // Cached gallery returns without extra HTTP requests.
+        var countBefore = handler.Count;
+        var cachedGallery = service.FetchGalleryAsync(
+                "artist-gal",
+                ["https://commons.wikimedia.org/wiki/File:Primary.png"],
+                string.Empty,
+                commonsCategory: "Example Band",
+                maxPhotos: 4)
+            .GetAwaiter()
+            .GetResult();
+        Check.Equal(2, cachedGallery.Count);
+        Check.Equal(countBefore, handler.Count);
+
+        var large = service.FetchLargePreviewAsync("https://commons.wikimedia.org/wiki/File:Primary.png")
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(large);
+        Check.Sequence(pngLarge, large!);
+        Check.Null(service.FetchLargePreviewAsync("https://evil.example/wiki/File:Primary.png").GetAwaiter().GetResult());
+    }
+}
+
+static class WikimediaSummaryServiceTests
+{
+    public static void FetchesWikipediaAndWikidataSummariesSafely()
+    {
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            if (uri.Host.Equals("www.wikidata.org", StringComparison.OrdinalIgnoreCase))
+            {
+                Check.Contains("action=wbgetentities", uri.Query);
+                return JsonText("""
+                    {
+                      "entities": {
+                        "Q185828": {
+                          "labels": { "en": { "value": "Daft Punk" } },
+                          "descriptions": { "en": { "value": "French electronic music duo" } },
+                          "sitelinks": { "enwiki": { "title": "Daft Punk" } },
+                          "claims": {
+                            "P18": [
+                              { "rank": "preferred", "mainsnak": { "snaktype": "value", "datavalue": { "value": "Daft Punk.jpg" } } }
+                            ],
+                            "P373": [
+                              { "rank": "normal", "mainsnak": { "snaktype": "value", "datavalue": { "value": "Daft Punk" } } }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            if (uri.Host.Equals("en.wikipedia.org", StringComparison.OrdinalIgnoreCase))
+            {
+                Check.Equal("/api/rest_v1/page/summary/Daft_Punk", uri.AbsolutePath);
+                return JsonText("""
+                    {
+                      "type": "standard",
+                      "title": "Daft Punk",
+                      "description": "French electronic music duo",
+                      "extract": "Daft Punk were a French electronic music duo formed in 1993 in Paris.",
+                      "content_urls": {
+                        "desktop": { "page": "https://en.wikipedia.org/wiki/Daft_Punk" }
+                      }
+                    }
+                    """);
+            }
+
+            throw new InvalidOperationException("Unexpected URI: " + uri);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new WikimediaSummaryService(client);
+        var summary = service.FetchSummaryAsync(string.Empty, "https://www.wikidata.org/wiki/Q185828")
+            .GetAwaiter()
+            .GetResult();
+
+        Check.NotNull(summary);
+        Check.Equal("Daft Punk", summary!.Title);
+        Check.Equal("Wikipedia", summary.SourceName);
+        Check.Contains("French electronic music duo", summary.Extract);
+        Check.Equal("https://en.wikipedia.org/wiki/Daft_Punk", summary.PageUrl);
+        Check.Equal("Daft Punk", summary.CommonsCategory);
+        Check.Sequence(new[] { "https://commons.wikimedia.org/wiki/File:Daft_Punk.jpg" }, summary.WikidataImagePageUrls!);
+        Check.Equal(2, handler.Count);
+
+        // Cached on repeat calls.
+        var cached = service.FetchSummaryAsync(string.Empty, "https://www.wikidata.org/wiki/Q185828")
+            .GetAwaiter()
+            .GetResult();
+        Check.Same(summary, cached);
+        Check.Equal(2, handler.Count);
+
+        // Disambiguation pages are skipped, and untrusted hosts never issue requests.
+        var disambigHandler = new FakeHttpMessageHandler(_ => JsonText("""
+            { "type": "disambiguation", "title": "Closer", "extract": "Closer may refer to:" }
+            """));
+        using var disambigClient = new HttpClient(disambigHandler);
+        using var disambigService = new WikimediaSummaryService(disambigClient);
+        Check.Null(disambigService.FetchSummaryAsync("https://en.wikipedia.org/wiki/Closer", string.Empty).GetAwaiter().GetResult());
+        Check.Null(disambigService.FetchSummaryAsync("https://evil.example/wiki/Closer", "http://www.wikidata.org/wiki/Q1").GetAwaiter().GetResult());
+        Check.Equal(1, disambigHandler.Count);
+    }
+}
+
+static class MusicInfoLinksTests
+{
+    public static void ValidatesUrlsAndLinksDescriptionEntitiesSafely()
+    {
+        Check.True(MusicInfoLinks.TryNormalizeExternalUri("https://musicbrainz.org/release/abc", out var valid));
+        Check.Equal("https://musicbrainz.org/release/abc", valid.AbsoluteUri);
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("http://musicbrainz.org/release/abc", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("javascript:alert(1)", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("file:///C:/Windows/win.ini", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("https://user@musicbrainz.org/release/abc", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("https://musicbrainz.org:8443/release/abc", out _));
+
+        // Explicit MusicBrainz markup and bare HTTPS URLs.
+        var markupSegments = MusicInfoLinks.ParseDescriptionSegments(
+            "From [https://musicbrainz.org/release/rel-1|Discovery], see https://daftpunk.com/news.");
+        Check.Equal(5, markupSegments.Count);
+        Check.Equal("From ", markupSegments[0].Text);
+        Check.Equal("Discovery", markupSegments[1].Text);
+        Check.Equal("https://musicbrainz.org/release/rel-1", markupSegments[1].Url);
+        Check.Equal(", see ", markupSegments[2].Text);
+        Check.Equal("daftpunk.com", markupSegments[3].Text);
+        Check.Equal("https://daftpunk.com/news", markupSegments[3].Url);
+        Check.Equal(".", markupSegments[4].Text);
+
+        // Known entity linking (album mention in bio, whole-word guard, once per URL, short/common word guard).
+        var entities = new[]
+        {
+            new MusicInfoLinkedEntity("Random Access Memories", "https://musicbrainz.org/release/ram", "Open album"),
+            new MusicInfoLinkedEntity("Live", "https://musicbrainz.org/release/live", "Ambiguous common word"),
+            new MusicInfoLinkedEntity("In", "https://musicbrainz.org/release/in", "Too short")
+        };
+        var bioSegments = MusicInfoLinks.ParseDescriptionSegments(
+            "Their fourth album Random Access Memories won Album of the Year. Random Access Memories was recorded live in Paris, and \"Live\" was also released.",
+            entities);
+        var linked = bioSegments.Where(segment => !string.IsNullOrEmpty(segment.Url)).ToArray();
+        Check.Equal(2, linked.Length);
+        Check.Equal("Random Access Memories", linked[0].Text);
+        Check.Equal("https://musicbrainz.org/release/ram", linked[0].Url);
+        // Unquoted "live" is skipped; quoted "Live" is safely linked.
+        Check.Equal("Live", linked[1].Text);
+        Check.Equal("https://musicbrainz.org/release/live", linked[1].Url);
+    }
+}
+
+static class LastFmEnrichmentTests
+{
+    public static void FetchesOptionalEnrichmentsSafely()
+    {
+        using var temp = TempDir.Create();
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var settingsService = new AppSettingsService(settingsPath);
+
+        // Unconfigured Last.fm must issue zero network requests.
+        var untouchedHandler = new FakeHttpMessageHandler(_ =>
+            throw new InvalidOperationException("Unconfigured Last.fm must not send requests."));
+        using (var unconfiguredClient = new HttpClient(untouchedHandler))
+        using (var unconfiguredService = new LastFmService(settingsService, unconfiguredClient))
+        {
+            Check.Null(unconfiguredService.GetTrackEnrichmentAsync("Daft Punk", "Digital Love").GetAwaiter().GetResult());
+            Check.Null(unconfiguredService.GetArtistEnrichmentAsync("Daft Punk").GetAwaiter().GetResult());
+            Check.Null(unconfiguredService.GetAlbumEnrichmentAsync("Daft Punk", "Discovery").GetAwaiter().GetResult());
+            Check.Equal(0, untouchedHandler.Count);
+        }
+
+        settingsService.Save(new AppSettings
+        {
+            LastFm = new LastFmCredentials
+            {
+                Enabled = true,
+                ApiKey = "valid-key",
+                Username = "listener"
+            }
+        });
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            if (query.Contains("method=track.getInfo", StringComparison.Ordinal))
+            {
+                return JsonText("""
+                    {
+                      "track": {
+                        "name": "Digital Love",
+                        "url": "https://www.last.fm/music/Daft+Punk/_/Digital+Love",
+                        "listeners": "950000",
+                        "playcount": "8200000",
+                        "userplaycount": "42",
+                        "artist": { "name": "Daft Punk" },
+                        "toptags": { "tag": [{ "name": "electronic" }, { "name": "french house" }] },
+                        "wiki": { "summary": "A track from Discovery. <a href=\"https://www.last.fm/music/Daft+Punk/_/Digital+Love\">Read more on Last.fm</a>." }
+                      }
+                    }
+                    """);
+            }
+
+            if (query.Contains("method=artist.getInfo", StringComparison.Ordinal))
+            {
+                return JsonText("""
+                    {
+                      "artist": {
+                        "name": "Daft Punk",
+                        "url": "https://www.last.fm/music/Daft+Punk",
+                        "stats": { "listeners": "4100000", "playcount": "250000000", "userplaycount": "300" },
+                        "similar": {
+                          "artist": [
+                            { "name": "Justice", "url": "https://www.last.fm/music/Justice" }
+                          ]
+                        },
+                        "tags": { "tag": [{ "name": "electronic" }] },
+                        "bio": { "summary": "French duo. <a href=\"https://www.last.fm/music/Daft+Punk\">Read more on Last.fm</a>" }
+                      }
+                    }
+                    """);
+            }
+
+            return JsonText("""
+                {
+                  "album": {
+                    "name": "Discovery",
+                    "artist": "Daft Punk",
+                    "url": "https://www.last.fm/music/Daft+Punk/Discovery",
+                    "listeners": "2100000",
+                    "playcount": "65000000",
+                    "userplaycount": "120",
+                    "tags": { "tag": [{ "name": "house" }] },
+                    "wiki": { "summary": "Second studio album." }
+                  }
+                }
+                """);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new LastFmService(settingsService, client);
+
+        var track = service.GetTrackEnrichmentAsync("Daft Punk", "Digital Love").GetAwaiter().GetResult();
+        Check.NotNull(track);
+        Check.Equal(950000L, track!.Listeners);
+        Check.Equal(8200000L, track.PlayCount);
+        Check.Equal(42L, track.UserPlayCount!.Value);
+        Check.Equal("A track from Discovery.", track.Summary);
+        Check.Sequence(new[] { "electronic", "french house" }, track.Tags);
+
+        var artist = service.GetArtistEnrichmentAsync("Daft Punk").GetAwaiter().GetResult();
+        Check.NotNull(artist);
+        Check.Equal(4100000L, artist!.Listeners);
+        Check.Equal("French duo.", artist.Summary);
+        Check.Equal(1, artist.SimilarArtists.Count);
+        Check.Equal("Justice", artist.SimilarArtists[0].Name);
+
+        var album = service.GetAlbumEnrichmentAsync("Daft Punk", "Discovery").GetAwaiter().GetResult();
+        Check.NotNull(album);
+        Check.Equal(2100000L, album!.Listeners);
+        Check.Equal("Second studio album.", album.Summary);
+        Check.Equal(3, handler.Count);
+    }
 }
 
 static class ArtworkDiagnosticsTests
@@ -5403,6 +6403,146 @@ static class AudioTagServiceTests
     }
 }
 
+static class MarqueeScrollPolicyTests
+{
+    public static void PlansLoopMotionFadeAndReturns()
+    {
+        Check.False(MarqueeScrollPolicy.IsTruncated(0, 200));
+        Check.False(MarqueeScrollPolicy.IsTruncated(200, 0));
+        Check.False(MarqueeScrollPolicy.IsTruncated(double.NaN, 200));
+        Check.False(MarqueeScrollPolicy.IsTruncated(200.4, 200));
+        Check.True(MarqueeScrollPolicy.IsTruncated(201.0, 200));
+
+        var notTruncatedPlan = MarqueeScrollPolicy.CreatePlan(180, 200, 16);
+        Check.False(notTruncatedPlan.IsScrollable);
+        Check.Equal(0.0, MarqueeScrollPolicy.EvaluateLoopOffset(notTruncatedPlan, 2.0));
+
+        var plan = MarqueeScrollPolicy.CreatePlan(340, 220, 16);
+        Check.True(plan.IsScrollable);
+        Check.Equal(40.0, plan.LoopGap);
+        Check.Equal(380.0, plan.CycleDistance);
+        Check.True(plan.ScrollDurationSeconds > 5.0);
+        Check.True(plan.FadeFraction is > 0.0 and <= MarqueeScrollPolicy.MaxSingleEdgeFadeRatio);
+
+        // Monotonic loop progression from 0 to CycleDistance with smooth ramp ends.
+        Check.Equal(0.0, MarqueeScrollPolicy.EvaluateLoopOffset(plan, 0));
+        Check.Equal(plan.CycleDistance, MarqueeScrollPolicy.EvaluateLoopOffset(plan, plan.ScrollDurationSeconds));
+        var previous = -1.0;
+        for (var i = 0; i <= 40; i++)
+        {
+            var elapsed = plan.ScrollDurationSeconds * i / 40.0;
+            var offset = MarqueeScrollPolicy.EvaluateLoopOffset(plan, elapsed);
+            Check.True(offset >= previous, $"Offset moved backward at step {i}.");
+            previous = offset;
+        }
+
+        // Edge fade: left edge is opaque at start and end, transparent once scrolled past fade width.
+        var atStart = MarqueeScrollPolicy.EvaluateEdgeFade(plan, 0);
+        Check.Equal(1.0, atStart.LeftEdgeAlpha);
+        Check.Equal(0.0, atStart.RightEdgeAlpha);
+
+        var midScroll = MarqueeScrollPolicy.EvaluateEdgeFade(plan, plan.FadeWidth + 10);
+        Check.Equal(0.0, midScroll.LeftEdgeAlpha);
+        Check.Equal(0.0, midScroll.RightEdgeAlpha);
+
+        var atEnd = MarqueeScrollPolicy.EvaluateEdgeFade(plan, plan.CycleDistance);
+        Check.Equal(1.0, atEnd.LeftEdgeAlpha);
+
+        // Narrow viewport still clamps edge fade fraction cleanly.
+        var narrowPlan = MarqueeScrollPolicy.CreatePlan(120, 30, 12);
+        Check.True(narrowPlan.FadeFraction <= MarqueeScrollPolicy.MaxSingleEdgeFadeRatio + 0.0001);
+
+        // Return plan eases back when near start, wraps forward when closer to cycle completion, and snaps if settled.
+        var settledReturn = MarqueeScrollPolicy.CreateReturnPlan(plan, 0.2);
+        Check.Equal(0.0, settledReturn.DurationSeconds);
+
+        var rewindReturn = MarqueeScrollPolicy.CreateReturnPlan(plan, 80);
+        Check.Equal(0.0, rewindReturn.TargetOffset);
+        Check.True(rewindReturn.DurationSeconds >= MarqueeScrollPolicy.MinReturnDurationSeconds);
+        Check.True(MarqueeScrollPolicy.EvaluateReturnOffset(rewindReturn, rewindReturn.DurationSeconds * 0.5) < 40);
+        Check.Equal(0.0, MarqueeScrollPolicy.EvaluateReturnOffset(rewindReturn, rewindReturn.DurationSeconds));
+
+        var forwardReturn = MarqueeScrollPolicy.CreateReturnPlan(plan, 320);
+        Check.Equal(plan.CycleDistance, forwardReturn.TargetOffset);
+        Check.True(MarqueeScrollPolicy.EvaluateReturnOffset(forwardReturn, forwardReturn.DurationSeconds * 0.5) > 350);
+        Check.Equal(plan.CycleDistance, MarqueeScrollPolicy.EvaluateReturnOffset(forwardReturn, forwardReturn.DurationSeconds));
+    }
+
+    public static void ControlTracksTruncationLoopAndReset()
+    {
+        var foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xFC, 0xF7));
+        var control = new MarqueeText
+        {
+            FontFamily = new FontFamily("Segoe UI"),
+            FontSize = 16,
+            FontWeight = System.Windows.FontWeights.Bold,
+            Foreground = foreground,
+            TextAlignment = System.Windows.TextAlignment.Center,
+            Text = "Short"
+        };
+
+        // Short text fits inside 180 DIPs and cannot start scrolling.
+        control.Measure(new System.Windows.Size(180, 40));
+        control.Arrange(new System.Windows.Rect(0, 0, control.DesiredSize.Width, control.DesiredSize.Height));
+        Check.False(control.IsTruncated);
+        Check.True(control.DesiredSize.Width < 180);
+        Check.False(control.StartScrollForTest());
+        Check.False(control.IsScrollingActive);
+
+        // Typography and alignment flow to internal TextBlocks.
+        Check.Same(foreground, control.RestingTextBlockForTest.Foreground);
+        Check.Same(foreground, control.PrimaryScrollTextBlockForTest.Foreground);
+        Check.Equal(16.0, control.RestingTextBlockForTest.FontSize);
+        Check.Equal(System.Windows.FontWeights.Bold, control.PrimaryScrollTextBlockForTest.FontWeight);
+        Check.Equal(System.Windows.TextAlignment.Center, control.RestingTextBlockForTest.TextAlignment);
+
+        // Long text truncates, claims the full constrained width, and scrolls smoothly.
+        const string longTitle = "A Very Long Track Title That Definitely Exceeds One Hundred Eighty Pixels";
+        control.Text = longTitle;
+        control.Measure(new System.Windows.Size(180, 40));
+        control.Arrange(new System.Windows.Rect(0, 0, 180, control.DesiredSize.Height));
+        Check.True(control.IsTruncated);
+        Check.Equal(180.0, control.DesiredSize.Width);
+        Check.True(control.StartScrollForTest());
+        Check.True(control.IsScrollingActive);
+
+        control.AdvanceFrameForTest(1.0, simulateHovered: true);
+        var offsetAfterOneSecond = control.CurrentScrollOffset;
+        Check.True(offsetAfterOneSecond > 10.0, $"Expected positive scroll offset, got {offsetAfterOneSecond}.");
+
+        // Reassigning identical text (as media polling does) must not interrupt active scrolling.
+        control.Text = longTitle;
+        Check.True(control.IsScrollingActive);
+        Check.Equal(offsetAfterOneSecond, control.CurrentScrollOffset);
+
+        // Advancing through the full cycle while hovered settles at offset 0 in LoopPause.
+        control.AdvanceFrameForTest(30.0, simulateHovered: true);
+        Check.True(control.IsInLoopPause);
+        Check.Equal(0.0, control.CurrentScrollOffset);
+
+        // Returning on pointer leave eases smoothly back to idle.
+        Check.True(control.StartScrollForTest());
+        control.AdvanceFrameForTest(1.2, simulateHovered: true);
+        Check.True(control.CurrentScrollOffset > 0);
+        control.BeginReturnForTest();
+        Check.True(control.IsScrollingActive);
+        control.AdvanceFrameForTest(1.0, simulateHovered: false);
+        Check.False(control.IsScrollingActive);
+        Check.Equal(0.0, control.CurrentScrollOffset);
+
+        // Switching to short or empty text resets truncation and scroll state.
+        Check.True(control.StartScrollForTest());
+        control.Text = "Ok";
+        control.Measure(new System.Windows.Size(180, 40));
+        control.Arrange(new System.Windows.Rect(0, 0, control.DesiredSize.Width, control.DesiredSize.Height));
+        Check.False(control.IsTruncated);
+        Check.False(control.IsScrollingActive);
+
+        control.SetValue(MarqueeText.TextProperty, null);
+        Check.Equal(string.Empty, control.Text);
+    }
+}
+
 static class Samples
 {
     public static MediaSnapshot Snapshot(
@@ -5573,6 +6713,930 @@ sealed class MemorySecureCredentialStore : ISecureCredentialStore
         lock (_values)
         {
             _values.Remove(key);
+        }
+    }
+}
+
+static class ItunesCoverArtServiceTests
+{
+    public static void MatchesUpgradesDownloadsAndCaches()
+    {
+        Check.True(ItunesCoverArtService.TryBuildHighResArtworkUrl(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/aa/bb/cc/source/100x100bb.jpg",
+            enforceTrustedHosts: true,
+            out var upgraded));
+        Check.Equal(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/aa/bb/cc/source/600x600bb.jpg",
+            upgraded);
+
+        Check.False(ItunesCoverArtService.TryBuildHighResArtworkUrl(
+            "https://untrusted.example/cover/100x100bb.jpg",
+            enforceTrustedHosts: true,
+            out _));
+        Check.False(ItunesCoverArtService.TryBuildHighResArtworkUrl(
+            "https://user:pass@is1-ssl.mzstatic.com/cover/100x100bb.jpg",
+            enforceTrustedHosts: true,
+            out _));
+
+        var searchCalls = 0;
+        var imageCalls = 0;
+        var coverPng = Png(2, 2, new byte[16]);
+        using var handler = new FakeHttpMessageHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.StartsWith("https://itunes.apple.com/search", StringComparison.OrdinalIgnoreCase))
+            {
+                searchCalls++;
+                var json = """
+                    {
+                      "resultCount": 4,
+                      "results": [
+                        {
+                          "wrapperType": "audiobook",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream (Deluxe Edition)",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/bad/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream (Deluxe Edition)",
+                          "trackName": "Last Friday Night (T.G.I.F.) (Remix)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/remix/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Various Artists",
+                          "collectionName": "Now That's What I Call Music",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/comp/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream: The Complete Confection",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/good/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/exact/100x100bb.jpg"
+                        }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg")
+            {
+                imageCalls++;
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(coverPng)
+                };
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return response;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new ItunesCoverArtService(httpClient, ownsHttpClient: false, enforceTrustedHosts: true);
+
+        // Edition suffix on requested album matches the base album and rejects remix/audiobook/compilation.
+        var url1 = service.FetchTrackCoverArtworkUrlAsync(
+            "Last Friday Night (T.G.I.F.)",
+            "Katy Perry",
+            "Teenage Dream (Deluxe Edition)",
+            TimeSpan.FromSeconds(231)).GetAwaiter().GetResult();
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", url1);
+        Check.Equal(1, searchCalls);
+
+        // Cached URL avoids repeating the iTunes search while downloading bytes on demand.
+        var withBytes = service.FetchTrackCoverArtworkWithUrlAsync(
+            "Last Friday Night (T.G.I.F.)",
+            "Katy Perry",
+            "Teenage Dream (Deluxe Edition)",
+            TimeSpan.FromSeconds(231)).GetAwaiter().GetResult();
+        Check.NotNull(withBytes);
+        Check.Equal(1, searchCalls);
+        Check.Equal(1, imageCalls);
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", withBytes!.ImageUrl);
+        Check.Equal("iTunes", withBytes.Source);
+        Check.True(withBytes.HasImageBytes);
+    }
+}
+
+static class ClassicalComposerResolverTests
+{
+    public static void ResolvesComposerOnlyForClassicalTracks()
+    {
+        Check.True(ClassicalComposerResolver.IsClassicalGenre("Classical"));
+        Check.True(ClassicalComposerResolver.IsClassicalGenre("Baroque"));
+        Check.True(ClassicalComposerResolver.IsClassicalGenre("Contemporary Classical"));
+        Check.False(ClassicalComposerResolver.IsClassicalGenre("Classic Rock"));
+        Check.False(ClassicalComposerResolver.IsClassicalGenre("Classic Pop"));
+        Check.False(ClassicalComposerResolver.IsClassicalGenre("Pop"));
+        Check.True(ClassicalComposerResolver.IsClassicalWorkType("Symphony"));
+        Check.False(ClassicalComposerResolver.IsClassicalWorkType("Song"));
+
+        var detailsCalls = 0;
+        var resolver = new ClassicalComposerResolver(
+            fetchTrackInfo: (title, artist, album, duration, ct) =>
+            {
+                if (title.Contains("Symphony No. 9", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult<MusicBrainzTrackInfo?>(new MusicBrainzTrackInfo(
+                        RecordingId: "rec-beethoven-9",
+                        Title: title,
+                        Artist: artist,
+                        ArtistCredits: [],
+                        Duration: duration,
+                        FirstReleaseDate: "1963",
+                        Isrcs: [],
+                        Genres: [],
+                        Disambiguation: string.Empty,
+                        ReleaseId: string.Empty,
+                        ReleaseGroupId: string.Empty,
+                        Album: album,
+                        TrackNumber: string.Empty,
+                        TrackTotal: string.Empty));
+                }
+
+                if (title.Contains("Last Friday Night", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult<MusicBrainzTrackInfo?>(new MusicBrainzTrackInfo(
+                        RecordingId: "rec-pop",
+                        Title: title,
+                        Artist: "Katy Perry",
+                        ArtistCredits: [],
+                        Duration: duration,
+                        FirstReleaseDate: "2010",
+                        Isrcs: [],
+                        Genres: ["pop"],
+                        Disambiguation: string.Empty,
+                        ReleaseId: string.Empty,
+                        ReleaseGroupId: string.Empty,
+                        Album: album,
+                        TrackNumber: string.Empty,
+                        TrackTotal: string.Empty));
+                }
+
+                return Task.FromResult<MusicBrainzTrackInfo?>(new MusicBrainzTrackInfo(
+                    RecordingId: "rec-duet",
+                    Title: title,
+                    Artist: artist,
+                    ArtistCredits: [],
+                    Duration: duration,
+                    FirstReleaseDate: "1800",
+                    Isrcs: [],
+                    Genres: ["Classical"],
+                    Disambiguation: string.Empty,
+                    ReleaseId: string.Empty,
+                    ReleaseGroupId: string.Empty,
+                    Album: album,
+                    TrackNumber: string.Empty,
+                    TrackTotal: string.Empty));
+            },
+            fetchTrackDetails: (recordingId, ct) =>
+            {
+                detailsCalls++;
+                if (recordingId == "rec-beethoven-9")
+                {
+                    return Task.FromResult<MusicBrainzTrackDetails?>(new MusicBrainzTrackDetails(
+                        RecordingId: recordingId,
+                        Annotation: string.Empty,
+                        Rating: null,
+                        Credits: [new MusicBrainzCreditEntry("Conductor", "art-k", "Herbert von Karajan", [])],
+                        Works:
+                        [
+                            new MusicBrainzWorkSummary(
+                                WorkId: "work-9",
+                                Title: "Symphony No. 9 in D minor, Op. 125",
+                                Type: "Symphony",
+                                Languages: [],
+                                Iswcs: [],
+                                Credits: [new MusicBrainzCreditEntry("Composer", "art-b", "Ludwig van Beethoven", [])])
+                        ],
+                        Releases: [],
+                        ExternalLinks: [],
+                        WikipediaUrl: string.Empty,
+                        WikidataUrl: string.Empty));
+                }
+
+                if (recordingId == "rec-duet")
+                {
+                    return Task.FromResult<MusicBrainzTrackDetails?>(new MusicBrainzTrackDetails(
+                        RecordingId: recordingId,
+                        Annotation: string.Empty,
+                        Rating: null,
+                        Credits: [],
+                        Works:
+                        [
+                            new MusicBrainzWorkSummary(
+                                WorkId: "work-d",
+                                Title: "Requiem",
+                                Type: "Mass",
+                                Languages: [],
+                                Iswcs: [],
+                                Credits:
+                                [
+                                    new MusicBrainzCreditEntry("Composer", "art-m", "Wolfgang Amadeus Mozart", []),
+                                    new MusicBrainzCreditEntry("Composer", "art-s", "Franz Xaver Süssmayr", [])
+                                ])
+                        ],
+                        Releases: [],
+                        ExternalLinks: [],
+                        WikipediaUrl: string.Empty,
+                        WikidataUrl: string.Empty));
+                }
+
+                return Task.FromResult<MusicBrainzTrackDetails?>(new MusicBrainzTrackDetails(
+                    RecordingId: recordingId,
+                    Annotation: string.Empty,
+                    Rating: null,
+                    Credits: [],
+                    Works:
+                    [
+                        new MusicBrainzWorkSummary(
+                            WorkId: "work-pop",
+                            Title: "Last Friday Night",
+                            Type: "Song",
+                            Languages: [],
+                            Iswcs: [],
+                            Credits: [new MusicBrainzCreditEntry("Composer", "art-mm", "Max Martin", [])])
+                    ],
+                    Releases: [],
+                    ExternalLinks: [],
+                    WikipediaUrl: string.Empty,
+                    WikidataUrl: string.Empty));
+            });
+
+        // 1. Pop song never triggers FetchTrackDetailsAsync and never replaces Katy Perry with Max Martin.
+        var popSnapshot = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Last Friday Night (T.G.I.F.)",
+            Artist = "Katy Perry",
+            Album = "Teenage Dream",
+            Genres = ["Pop"]
+        };
+        Check.Null(resolver.ResolveComposerAsync(popSnapshot).GetAwaiter().GetResult());
+        Check.Equal(0, detailsCalls);
+
+        // 2. Classical work detected via catalog/form cues + Symphony work type even without genres.
+        var classicalSnapshot = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Symphony No. 9 in D minor, Op. 125: IV. Presto",
+            Artist = "Berliner Philharmoniker & Herbert von Karajan",
+            Album = "Beethoven: 9 Symphonien"
+        };
+        var composer = resolver.ResolveComposerAsync(classicalSnapshot).GetAwaiter().GetResult();
+        Check.Equal("Ludwig van Beethoven", composer);
+        Check.Equal(1, detailsCalls);
+
+        // Second lookup is served from cache.
+        var cachedComposer = resolver.ResolveComposerAsync(classicalSnapshot).GetAwaiter().GetResult();
+        Check.Equal("Ludwig van Beethoven", cachedComposer);
+        Check.Equal(1, detailsCalls);
+
+        // 3. Multiple composers are joined cleanly.
+        var requiemSnapshot = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Lacrimosa",
+            Artist = "Wiener Philharmoniker",
+            Album = "Mozart: Requiem",
+            Genres = ["Classical"]
+        };
+        var duetComposers = resolver.ResolveComposerAsync(requiemSnapshot).GetAwaiter().GetResult();
+        Check.Equal("Wolfgang Amadeus Mozart, Franz Xaver Süssmayr", duetComposers);
+    }
+}
+
+static class DiscordRichPresenceTests
+{
+    private const string SyntheticAppId = "123456789012345678";
+    private const string AlternateSyntheticAppId = "987654321098765432";
+
+    public static void PersistsAndValidatesSettings()
+    {
+        var defaults = new DiscordRichPresenceSettings();
+        Check.False(defaults.Enabled);
+        Check.Equal(string.Empty, defaults.ApplicationId);
+        Check.False(defaults.TreatComposerAsArtist);
+        Check.False(defaults.HasValidApplicationId);
+        Check.True(defaults.IsValid);
+
+        Check.True(DiscordRichPresenceSettings.IsValidApplicationId(SyntheticAppId));
+        Check.True(DiscordRichPresenceSettings.IsValidApplicationId($"  {SyntheticAppId}  "));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId(""));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId("12345"));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId("12345678901234567a"));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId("123456789012345678901"));
+
+        var enabledInvalid = new DiscordRichPresenceSettings
+        {
+            Enabled = true,
+            ApplicationId = "not-an-id"
+        };
+        Check.False(enabledInvalid.IsValid);
+
+        using var temp = TempDir.Create();
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var store = new MemorySecureCredentialStore();
+        var service = new AppSettingsService(settingsPath, store);
+        service.Save(new AppSettings
+        {
+            DiscordRichPresence = new DiscordRichPresenceSettings
+            {
+                Enabled = true,
+                ApplicationId = $"  {SyntheticAppId}  ",
+                TreatComposerAsArtist = true
+            }
+        });
+
+        var reloaded = new AppSettingsService(settingsPath, store);
+        Check.True(reloaded.Settings.DiscordRichPresence.Enabled);
+        Check.Equal(SyntheticAppId, reloaded.Settings.DiscordRichPresence.ApplicationId);
+        Check.True(reloaded.Settings.DiscordRichPresence.TreatComposerAsArtist);
+        Check.True(reloaded.Settings.DiscordRichPresence.IsValid);
+    }
+
+    public static void ResolvesMusicBrainzFinalOnlineCoverUrls()
+    {
+        var coverPng = Png(2, 2, new byte[16]);
+        var headCalls = 0;
+        var getImageCalls = 0;
+        var finalArchiveUrl = "https://ia801503.us.archive.org/23/items/mbid-rel-url-1/mbid-rel-url-1-500.jpg";
+
+        using var handler = new FakeHttpMessageHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.StartsWith("https://musicbrainz.org/ws/2/recording/", StringComparison.OrdinalIgnoreCase))
+            {
+                var json = """
+                    {
+                      "recordings": [
+                        {
+                          "id": "rec-url-1",
+                          "score": 100,
+                          "title": "Teenage Dream",
+                          "length": 227000,
+                          "artist-credit": [{ "name": "Katy Perry", "artist": { "id": "art-kp", "name": "Katy Perry" } }],
+                          "releases": [
+                            {
+                              "id": "rel-url-1",
+                              "title": "Teenage Dream",
+                              "status": "Official",
+                              "release-group": { "id": "rg-url-1", "primary-type": "Album" }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://coverartarchive.org/release/rel-url-1/")
+            {
+                var json = """
+                    {
+                      "images": [
+                        {
+                          "approved": true,
+                          "front": true,
+                          "types": ["Front"],
+                          "image": "http://coverartarchive.org/release/rel-url-1/original.jpg",
+                          "thumbnails": {
+                            "500": "http://coverartarchive.org/release/rel-url-1/thumb-500.jpg"
+                          }
+                        }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://coverartarchive.org/release/rel-url-1/thumb-500.jpg")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
+                redirect.Headers.Location = new Uri(finalArchiveUrl);
+                return redirect;
+            }
+
+            if (url == finalArchiveUrl)
+            {
+                if (request.Method == HttpMethod.Head)
+                {
+                    headCalls++;
+                    var headResponse = new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent([])
+                    };
+                    headResponse.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+                    return headResponse;
+                }
+
+                getImageCalls++;
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(coverPng)
+                };
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return response;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new MusicBrainzService(httpClient, ownsHttpClient: false, enforceTrustedArtworkHosts: true);
+
+        var urlOnly = service.FetchTrackCoverArtworkUrlAsync(
+            "Teenage Dream",
+            "Katy Perry",
+            "Teenage Dream",
+            TimeSpan.FromSeconds(227)).GetAwaiter().GetResult();
+        Check.Equal(finalArchiveUrl, urlOnly);
+        Check.Equal(1, headCalls);
+        Check.Equal(0, getImageCalls);
+
+        var withBytes = service.FetchTrackCoverArtworkWithUrlAsync(
+            "Teenage Dream",
+            "Katy Perry",
+            "Teenage Dream",
+            TimeSpan.FromSeconds(227)).GetAwaiter().GetResult();
+        Check.NotNull(withBytes);
+        Check.Equal(finalArchiveUrl, withBytes!.ImageUrl);
+        Check.Equal("MusicBrainz", withBytes.Source);
+        Check.True(withBytes.HasImageBytes);
+        Check.Equal(1, getImageCalls);
+    }
+
+    public static void IpcClientHandlesHandshakeActivityPingAndErrors()
+    {
+        var transport = new FakeDiscordIpcTransport(readyUsername: "ListenerUser", sendPingBeforeReady: true);
+        using var client = new DiscordIpcClient(() => transport, processId: 4242);
+
+        var username = client.ConnectAsync(SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal("ListenerUser", username);
+        Check.True(client.IsConnected);
+        Check.True(transport.PongCount >= 1, "Expected PONG reply to interleaved PING.");
+
+        var handshake = transport.SentFrames.First(f => f.Opcode == DiscordIpcClient.OpcodeHandshake);
+        using (var doc = JsonDocument.Parse(handshake.Json))
+        {
+            Check.Equal(1, doc.RootElement.GetProperty("v").GetInt32());
+            Check.Equal(SyntheticAppId, doc.RootElement.GetProperty("client_id").GetString());
+        }
+
+        var activity = new DiscordActivity(
+            Type: DiscordRichPresenceService.ActivityTypeListening,
+            StatusDisplayType: DiscordRichPresenceService.StatusDisplayTypeState,
+            Details: "Last Friday Night (T.G.I.F.)",
+            State: "Katy Perry",
+            Timestamps: new DiscordActivityTimestamps(1700000000, 1700000231),
+            Assets: new DiscordActivityAssets(
+                "https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg",
+                "Teenage Dream (Deluxe Edition)"));
+        client.SetActivityAsync(activity).GetAwaiter().GetResult();
+
+        var setFrame = transport.SentFrames.Last(f => f.Opcode == DiscordIpcClient.OpcodeFrame);
+        using (var doc = JsonDocument.Parse(setFrame.Json))
+        {
+            Check.Equal("SET_ACTIVITY", doc.RootElement.GetProperty("cmd").GetString());
+            var args = doc.RootElement.GetProperty("args");
+            Check.Equal(4242, args.GetProperty("pid").GetInt32());
+            var act = args.GetProperty("activity");
+            Check.Equal(2, act.GetProperty("type").GetInt32());
+            Check.Equal(1, act.GetProperty("status_display_type").GetInt32());
+            Check.Equal("Last Friday Night (T.G.I.F.)", act.GetProperty("details").GetString());
+            Check.Equal("Katy Perry", act.GetProperty("state").GetString());
+            Check.Equal(1700000000L, act.GetProperty("timestamps").GetProperty("start").GetInt64());
+            Check.Equal(1700000231L, act.GetProperty("timestamps").GetProperty("end").GetInt64());
+            Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", act.GetProperty("assets").GetProperty("large_image").GetString());
+            Check.Equal("Teenage Dream (Deluxe Edition)", act.GetProperty("assets").GetProperty("large_text").GetString());
+        }
+
+        // Clearing presence writes explicit null activity.
+        client.SetActivityAsync(null).GetAwaiter().GetResult();
+        var clearFrame = transport.SentFrames.Last(f => f.Opcode == DiscordIpcClient.OpcodeFrame);
+        using (var doc = JsonDocument.Parse(clearFrame.Json))
+        {
+            Check.Equal("SET_ACTIVITY", doc.RootElement.GetProperty("cmd").GetString());
+            Check.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("args").GetProperty("activity").ValueKind);
+        }
+
+        client.DisconnectAsync().GetAwaiter().GetResult();
+        Check.False(client.IsConnected);
+
+        // Close frame on handshake surfaces DiscordIpcException.
+        var rejectedTransport = new FakeDiscordIpcTransport(rejectHandshakeWithCloseMessage: "Invalid Client ID");
+        using var rejectedClient = new DiscordIpcClient(() => rejectedTransport, processId: 4242);
+        Check.Throws<DiscordIpcException>(() => rejectedClient.ConnectAsync(SyntheticAppId).GetAwaiter().GetResult());
+    }
+
+    public static void ServiceBroadcastsClearsOnPauseAndResolvesEnrichments()
+    {
+        // Text clamping & filtering helpers.
+        Check.Equal("X ", DiscordRichPresenceService.FormatDiscordText("X"));
+        var longText = new string('a', 150);
+        var clamped = DiscordRichPresenceService.FormatDiscordText(longText)!;
+        Check.Equal(128, clamped.Length);
+        Check.True(clamped.EndsWith('\u2026'));
+        Check.Null(DiscordRichPresenceService.NormalizeDiscordImageUrl("http://insecure.example/cover.jpg"));
+        Check.NotNull(DiscordRichPresenceService.NormalizeDiscordImageUrl("https://is1-ssl.mzstatic.com/cover.jpg"));
+
+        // Short tracks (<30s, e.g., classical preludes) broadcast, while ads do not.
+        var shortPrelude = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Prelude in A major, Op. 28 No. 7",
+            Artist = "Maurizio Pollini",
+            Album = "Chopin: Préludes",
+            Duration = TimeSpan.FromSeconds(22)
+        };
+        Check.True(DiscordRichPresenceService.IsBroadcastableTrack(shortPrelude, out _));
+        var adSnapshot = shortPrelude with { Title = "Advertisement" };
+        Check.False(DiscordRichPresenceService.IsBroadcastableTrack(adSnapshot, out _));
+
+        // Durationless tracks omit end timestamp (elapsed timer fallback).
+        var liveNow = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var durationless = DiscordRichPresenceService.BuildActivity(
+            new DiscordRichPresenceService.BroadcastTrackMetadata("Live Set", "Artist", ""),
+            composerOverride: null,
+            onlineCoverArtUrl: null,
+            position: TimeSpan.FromSeconds(141),
+            duration: TimeSpan.Zero,
+            now: liveNow);
+        Check.Equal((liveNow - TimeSpan.FromSeconds(141)).ToUnixTimeSeconds(), durationless.Timestamps!.StartUnixSeconds);
+        Check.Null(durationless.Timestamps.EndUnixSeconds);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeState, durationless.StatusDisplayType);
+
+        // Without an artist, status_display_type falls back to Name (0).
+        var artistless = DiscordRichPresenceService.BuildActivity(
+            new DiscordRichPresenceService.BroadcastTrackMetadata("Solo Track", "", ""),
+            composerOverride: null,
+            onlineCoverArtUrl: null,
+            position: TimeSpan.Zero,
+            duration: TimeSpan.FromSeconds(60),
+            now: liveNow);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeName, artistless.StatusDisplayType);
+
+        // Full service lifecycle with mock transport, online cover URL fallback, composer override, seek, pause clear, and App ID swap.
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var transports = new List<FakeDiscordIpcTransport>();
+        var coverLookups = 0;
+        var composerLookups = 0;
+
+        using var service = new DiscordRichPresenceService(
+            new DiscordRichPresenceSettings
+            {
+                Enabled = true,
+                ApplicationId = SyntheticAppId,
+                TreatComposerAsArtist = true
+            },
+            onlineCoverArtUrlProvider: (snapshot, ct) =>
+            {
+                Interlocked.Increment(ref coverLookups);
+                return Task.FromResult<string?>("https://is1-ssl.mzstatic.com/image/thumb/classical/600x600bb.jpg");
+            },
+            classicalComposerResolver: (snapshot, ct) =>
+            {
+                Interlocked.Increment(ref composerLookups);
+                return Task.FromResult<string?>("Ludwig van Beethoven");
+            },
+            transportFactory: () =>
+            {
+                var t = new FakeDiscordIpcTransport(readyUsername: "TestUser");
+                lock (transports)
+                {
+                    transports.Add(t);
+                }
+                return t;
+            },
+            clock: () => now,
+            enrichmentSettleDelay: TimeSpan.Zero,
+            reconnectInitialDelay: TimeSpan.FromMilliseconds(50),
+            processId: 9001);
+
+        var classicalTrack = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Symphony No. 9 in D minor, Op. 125",
+            Artist = "Berliner Philharmoniker",
+            Album = "Beethoven: 9 Symphonien",
+            Duration = TimeSpan.FromSeconds(240),
+            Genres = ["Classical"],
+            OnlineCoverArtResolved = false
+        };
+
+        service.UpdatePlayback(classicalTrack, TimeSpan.FromSeconds(30), now);
+
+        WaitUntil(() =>
+        {
+            lock (transports)
+            {
+                return transports.Count > 0
+                    && transports[0].GetSetActivities().Any(a =>
+                        a is not null
+                        && a.State == "Ludwig van Beethoven"
+                        && a.Assets?.LargeImage == "https://is1-ssl.mzstatic.com/image/thumb/classical/600x600bb.jpg");
+            }
+        });
+
+        var firstTransport = transports[0];
+        var enrichedActivity = firstTransport.GetSetActivities().Last(a => a is not null)!;
+        Check.Equal(2, enrichedActivity.Type);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeState, enrichedActivity.StatusDisplayType);
+        Check.Equal("Symphony No. 9 in D minor, Op. 125", enrichedActivity.Details);
+        Check.Equal("Ludwig van Beethoven", enrichedActivity.State);
+        Check.Equal("Beethoven: 9 Symphonien", enrichedActivity.Assets!.LargeText);
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/classical/600x600bb.jpg", enrichedActivity.Assets.LargeImage);
+        Check.Equal((now - TimeSpan.FromSeconds(30)).ToUnixTimeSeconds(), enrichedActivity.Timestamps!.StartUnixSeconds);
+        Check.Equal((now + TimeSpan.FromSeconds(210)).ToUnixTimeSeconds(), enrichedActivity.Timestamps.EndUnixSeconds);
+        Check.Equal(1, coverLookups);
+        Check.Equal(1, composerLookups);
+
+        // Minor 1-second polling jitter must not trigger a redundant SET_ACTIVITY.
+        var countBeforeJitter = firstTransport.SetActivityCount;
+        now = now.AddSeconds(2);
+        service.UpdatePlayback(classicalTrack, TimeSpan.FromSeconds(32.5), now);
+        Thread.Sleep(80);
+        Check.Equal(countBeforeJitter, firstTransport.SetActivityCount);
+
+        // Seeking by 40 seconds pushes updated timestamps immediately.
+        service.UpdatePlayback(classicalTrack, TimeSpan.FromSeconds(72), now);
+        WaitUntil(() => firstTransport.SetActivityCount > countBeforeJitter);
+        var seekedActivity = firstTransport.GetSetActivities().Last(a => a is not null)!;
+        Check.Equal((now - TimeSpan.FromSeconds(72)).ToUnixTimeSeconds(), seekedActivity.Timestamps!.StartUnixSeconds);
+
+        // Pausing immediately sends SET_ACTIVITY with null activity so Rich Presence disappears.
+        var countBeforePause = firstTransport.SetActivityCount;
+        service.UpdatePlayback(classicalTrack with { IsPlaying = false }, TimeSpan.FromSeconds(72), now);
+        WaitUntil(() => firstTransport.SetActivityCount > countBeforePause
+            && firstTransport.GetSetActivities().Last() is null);
+        Check.False(service.State.IsActivityActive);
+
+        // Resuming with a track whose online cover was already resolved by MediaSessionService does NOT call cover provider again.
+        var resolvedTrack = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Last Friday Night (T.G.I.F.)",
+            Artist = "Katy Perry",
+            Album = "Teenage Dream (Deluxe Edition)",
+            Duration = TimeSpan.FromSeconds(231),
+            OnlineCoverArtUrl = "https://ia801503.us.archive.org/23/items/mbid-1/cover.jpg",
+            OnlineCoverArtResolved = true
+        };
+        service.UpdateSettings(new DiscordRichPresenceSettings
+        {
+            Enabled = true,
+            ApplicationId = AlternateSyntheticAppId,
+            TreatComposerAsArtist = false
+        });
+        service.UpdatePlayback(resolvedTrack, TimeSpan.FromSeconds(10), now);
+
+        WaitUntil(() =>
+        {
+            lock (transports)
+            {
+                return transports.Count >= 2
+                    && transports[1].GetSetActivities().Any(a =>
+                        a is not null
+                        && a.Details == "Last Friday Night (T.G.I.F.)"
+                        && a.Assets?.LargeImage == "https://ia801503.us.archive.org/23/items/mbid-1/cover.jpg");
+            }
+        });
+
+        Check.Equal(1, coverLookups);
+        var secondHandshake = transports[1].SentFrames.First(f => f.Opcode == DiscordIpcClient.OpcodeHandshake);
+        Check.Contains(AlternateSyntheticAppId, secondHandshake.Json);
+    }
+
+    private static void WaitUntil(Func<bool> condition, int timeoutMilliseconds = 3000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            Thread.Sleep(15);
+        }
+
+        throw new TimeoutException("Timed out waiting for Discord Rich Presence assertion.");
+    }
+
+    private sealed class FakeDiscordIpcTransport : IDiscordIpcTransport
+    {
+        private readonly string _readyUsername;
+        private readonly bool _sendPingBeforeReady;
+        private readonly string? _rejectHandshakeWithCloseMessage;
+        private readonly object _sync = new();
+        private readonly Queue<byte[]> _incomingChunks = new();
+        private readonly List<(uint Opcode, string Json)> _sentFrames = [];
+        private readonly List<DiscordActivity?> _setActivities = [];
+        private byte[] _currentChunk = [];
+        private int _currentOffset;
+        private bool _connected;
+
+        public FakeDiscordIpcTransport(
+            string readyUsername = "User",
+            bool sendPingBeforeReady = false,
+            string? rejectHandshakeWithCloseMessage = null)
+        {
+            _readyUsername = readyUsername;
+            _sendPingBeforeReady = sendPingBeforeReady;
+            _rejectHandshakeWithCloseMessage = rejectHandshakeWithCloseMessage;
+        }
+
+        public bool IsConnected => _connected;
+        public int PongCount { get; private set; }
+        public int SetActivityCount { get { lock (_sync) { return _setActivities.Count; } } }
+        public IReadOnlyList<(uint Opcode, string Json)> SentFrames { get { lock (_sync) { return _sentFrames.ToArray(); } } }
+
+        public IReadOnlyList<DiscordActivity?> GetSetActivities()
+        {
+            lock (_sync)
+            {
+                return _setActivities.ToArray();
+            }
+        }
+
+        public Task ConnectAsync(CancellationToken cancellationToken)
+        {
+            _connected = true;
+            return Task.CompletedTask;
+        }
+
+        public Task WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)
+        {
+            var span = buffer.Span;
+            var opcode = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(span[..4]);
+            var length = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(4, 4));
+            var json = Encoding.UTF8.GetString(span.Slice(8, length));
+
+            lock (_sync)
+            {
+                _sentFrames.Add((opcode, json));
+                if (opcode == DiscordIpcClient.OpcodePong)
+                {
+                    PongCount++;
+                    return Task.CompletedTask;
+                }
+
+                if (opcode == DiscordIpcClient.OpcodeHandshake)
+                {
+                    if (_sendPingBeforeReady)
+                    {
+                        EnqueueResponse(DiscordIpcClient.OpcodePing, "{}");
+                    }
+
+                    if (!string.IsNullOrEmpty(_rejectHandshakeWithCloseMessage))
+                    {
+                        EnqueueResponse(
+                            DiscordIpcClient.OpcodeClose,
+                            JsonSerializer.Serialize(new { code = 4000, message = _rejectHandshakeWithCloseMessage }));
+                    }
+                    else
+                    {
+                        EnqueueResponse(
+                            DiscordIpcClient.OpcodeFrame,
+                            JsonSerializer.Serialize(new
+                            {
+                                cmd = "DISPATCH",
+                                evt = "READY",
+                                data = new
+                                {
+                                    v = 1,
+                                    user = new { id = "1", username = _readyUsername, global_name = _readyUsername }
+                                }
+                            }));
+                    }
+                }
+                else if (opcode == DiscordIpcClient.OpcodeFrame)
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    var cmd = doc.RootElement.GetProperty("cmd").GetString();
+                    var nonce = doc.RootElement.GetProperty("nonce").GetString();
+                    if (cmd == "SET_ACTIVITY")
+                    {
+                        var actEl = doc.RootElement.GetProperty("args").GetProperty("activity");
+                        _setActivities.Add(ParseActivity(actEl));
+                    }
+
+                    EnqueueResponse(
+                        DiscordIpcClient.OpcodeFrame,
+                        JsonSerializer.Serialize(new { cmd, data = new { }, evt = (string?)null, nonce }));
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            lock (_sync)
+            {
+                while (_currentOffset >= _currentChunk.Length)
+                {
+                    if (_incomingChunks.Count == 0)
+                    {
+                        return Task.FromResult(0);
+                    }
+
+                    _currentChunk = _incomingChunks.Dequeue();
+                    _currentOffset = 0;
+                }
+
+                var toCopy = Math.Min(buffer.Length, _currentChunk.Length - _currentOffset);
+                _currentChunk.AsSpan(_currentOffset, toCopy).CopyTo(buffer.Span);
+                _currentOffset += toCopy;
+                return Task.FromResult(toCopy);
+            }
+        }
+
+        public void Close()
+        {
+            _connected = false;
+        }
+
+        public void Dispose()
+        {
+            Close();
+        }
+
+        private void EnqueueResponse(uint opcode, string json)
+        {
+            var payload = Encoding.UTF8.GetBytes(json);
+            _incomingChunks.Enqueue(DiscordIpcClient.EncodeFrame(opcode, payload));
+        }
+
+        private static DiscordActivity? ParseActivity(JsonElement el)
+        {
+            if (el.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            var type = el.GetProperty("type").GetInt32();
+            var statusDisplayType = el.TryGetProperty("status_display_type", out var sdt) ? sdt.GetInt32() : 0;
+            var details = el.GetProperty("details").GetString() ?? string.Empty;
+            var state = el.TryGetProperty("state", out var st) ? st.GetString() : null;
+            DiscordActivityTimestamps? timestamps = null;
+            if (el.TryGetProperty("timestamps", out var ts) && ts.ValueKind == JsonValueKind.Object)
+            {
+                var start = ts.GetProperty("start").GetInt64();
+                long? end = ts.TryGetProperty("end", out var endEl) ? endEl.GetInt64() : null;
+                timestamps = new DiscordActivityTimestamps(start, end);
+            }
+
+            DiscordActivityAssets? assets = null;
+            if (el.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Object)
+            {
+                var largeImage = assetsEl.TryGetProperty("large_image", out var li) ? li.GetString() : null;
+                var largeText = assetsEl.TryGetProperty("large_text", out var lt) ? lt.GetString() : null;
+                assets = new DiscordActivityAssets(largeImage, largeText);
+            }
+
+            return new DiscordActivity(type, statusDisplayType, details, state, timestamps, assets);
         }
     }
 }

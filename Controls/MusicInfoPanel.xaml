@@ -1,6 +1,7 @@
 <UserControl x:Class="Mystral.Controls.MusicInfoPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Mystral.Controls"
              Width="720"
              Height="520"
              Background="Transparent"
@@ -31,6 +32,9 @@
                               Opacity="0.48"
                               Color="#000000" />
 
+            <SolidColorBrush x:Key="InfoContentWellBrush" Color="#58101619" />
+            <SolidColorBrush x:Key="InfoInactiveTabBrush" Color="#26000000" />
+
             <Style x:Key="InfoTabItemStyle" TargetType="TabItem">
                 <Setter Property="Width" Value="86" />
                 <Setter Property="Height" Value="32" />
@@ -47,7 +51,7 @@
                             <Border x:Name="TabChrome"
                                     Padding="{TemplateBinding Padding}"
                                     CornerRadius="0"
-                                    Background="#26000000"
+                                    Background="{DynamicResource InfoInactiveTabBrush}"
                                     BorderBrush="#62DDEBF0"
                                     BorderThickness="1,1,0,1"
                                     Cursor="Hand">
@@ -61,7 +65,7 @@
                                     <Setter Property="Foreground" Value="#FFFFFFFF" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="TabChrome" Property="Background" Value="#58101619" />
+                                    <Setter TargetName="TabChrome" Property="Background" Value="{DynamicResource InfoContentWellBrush}" />
                                     <Setter TargetName="TabChrome" Property="BorderBrush" Value="#62DDEBF0" />
                                     <Setter TargetName="TabChrome" Property="BorderThickness" Value="1,1,0,0" />
                                     <Setter Property="Foreground" Value="#FFFFFFFF" />
@@ -119,7 +123,7 @@
                                         CornerRadius="0,0,7,7"
                                         BorderBrush="#62DDEBF0"
                                         BorderThickness="1,0,1,1"
-                                        Background="#58101619"
+                                        Background="{DynamicResource InfoContentWellBrush}"
                                         Cursor="Arrow"
                                         ClipToBounds="True">
                                     <ContentPresenter x:Name="PART_SelectedContentHost"
@@ -165,94 +169,103 @@
                 CornerRadius="9"
                 BorderBrush="#9BCFE2E8"
                 BorderThickness="1,0,1,1"
-                Background="#20232B30"
                 Effect="{StaticResource InfoShellShadow}"
                 Opacity="0"
                 RenderTransformOrigin="0.5,0.5">
+            <Border.Background>
+                <SolidColorBrush x:Name="InfoShellBaseBrush" Color="#20232B30" />
+            </Border.Background>
             <Border.RenderTransform>
                 <ScaleTransform x:Name="InfoShellScale" ScaleX="0.985" ScaleY="0.985" />
             </Border.RenderTransform>
             <Grid x:Name="InfoShellSurface"
                   ClipToBounds="True"
                   SizeChanged="RoundedSurface_SizeChanged">
-                <Grid.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop x:Name="ShellTopStop" Color="#A835434A" Offset="0" />
-                        <GradientStop x:Name="ShellUpperStop" Color="#98263035" Offset="0.30" />
-                        <GradientStop x:Name="ShellLowerStop" Color="#A8151B1F" Offset="0.67" />
-                        <GradientStop x:Name="ShellBottomStop" Color="#B50C1114" Offset="1" />
-                    </LinearGradientBrush>
-                </Grid.Background>
-
-                <Border x:Name="InfoShellTopBorder"
-                        Width="329"
-                        Height="1"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        Background="#9BCFE2E8"
-                        IsHitTestVisible="False" />
-                <Border x:Name="InfoShellTopRightBorder"
-                        Width="11"
-                        Height="1"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Top"
-                        Background="#9BCFE2E8"
-                        IsHitTestVisible="False" />
-
-                <Image x:Name="BlurredCoverImage"
-                       Stretch="UniformToFill"
-                       Opacity="0.16"
-                       IsHitTestVisible="False"
-                       RenderOptions.BitmapScalingMode="LowQuality">
-                    <Image.Effect>
-                        <BlurEffect Radius="28" KernelType="Gaussian" />
-                    </Image.Effect>
-                </Image>
-
-                <Border Opacity="0.42" IsHitTestVisible="False">
-                    <Border.Background>
-                        <RadialGradientBrush Center="0.10,0.05"
-                                             GradientOrigin="0.10,0.05"
-                                             RadiusX="0.92"
-                                             RadiusY="0.88">
-                            <GradientStop x:Name="ShellGlowStop" Color="#70EAF7FA" Offset="0" />
-                            <GradientStop Color="#00000000" Offset="0.72" />
-                        </RadialGradientBrush>
-                    </Border.Background>
-                </Border>
-
-                <Rectangle Height="66"
-                           VerticalAlignment="Top"
-                           Opacity="0.32"
-                           IsHitTestVisible="False">
-                    <Rectangle.Fill>
+                <!-- Isolated glass backdrop sampled by InfoTitleBarChrome's VisualBrush so tab scrolling never double-renders tab content. -->
+                <Grid x:Name="InfoShellMaterial"
+                      IsHitTestVisible="False">
+                    <Grid.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#C9FFFFFF" Offset="0" />
-                            <GradientStop Color="#24FFFFFF" Offset="0.58" />
-                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                            <GradientStop x:Name="ShellTopStop" Color="#A835434A" Offset="0" />
+                            <GradientStop x:Name="ShellUpperStop" Color="#98263035" Offset="0.30" />
+                            <GradientStop x:Name="ShellLowerStop" Color="#A8151B1F" Offset="0.67" />
+                            <GradientStop x:Name="ShellBottomStop" Color="#B50C1114" Offset="1" />
                         </LinearGradientBrush>
-                    </Rectangle.Fill>
-                </Rectangle>
+                    </Grid.Background>
 
-                <Border Margin="1"
-                        CornerRadius="8"
-                        BorderBrush="#30FFFFFF"
-                        BorderThickness="1,0,1,1"
-                        IsHitTestVisible="False" />
-                <Border Width="328"
-                        Height="1"
-                        Margin="1,1,0,0"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        Background="#30FFFFFF"
-                        IsHitTestVisible="False" />
-                <Border Width="10"
-                        Height="1"
-                        Margin="0,1,1,0"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Top"
-                        Background="#30FFFFFF"
-                        IsHitTestVisible="False" />
+                    <Border x:Name="InfoShellTopBorder"
+                            Width="329"
+                            Height="1"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Background="#9BCFE2E8"
+                            IsHitTestVisible="False" />
+                    <Border x:Name="InfoShellTopRightBorder"
+                            Width="11"
+                            Height="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Background="#9BCFE2E8"
+                            IsHitTestVisible="False" />
+
+                    <Image x:Name="BlurredCoverImage"
+                           Stretch="UniformToFill"
+                           Opacity="0.16"
+                           IsHitTestVisible="False"
+                           RenderOptions.BitmapScalingMode="LowQuality">
+                        <Image.Effect>
+                            <BlurEffect Radius="28" KernelType="Gaussian" />
+                        </Image.Effect>
+                    </Image>
+
+                    <Border x:Name="ShellGlowOverlay"
+                            Opacity="0.42"
+                            IsHitTestVisible="False">
+                        <Border.Background>
+                            <RadialGradientBrush Center="0.10,0.05"
+                                                 GradientOrigin="0.10,0.05"
+                                                 RadiusX="0.92"
+                                                 RadiusY="0.88">
+                                <GradientStop x:Name="ShellGlowStop" Color="#70EAF7FA" Offset="0" />
+                                <GradientStop Color="#00000000" Offset="0.72" />
+                            </RadialGradientBrush>
+                        </Border.Background>
+                    </Border>
+
+                    <Rectangle x:Name="ShellGlossOverlay"
+                               Height="66"
+                               VerticalAlignment="Top"
+                               Opacity="0.32"
+                               IsHitTestVisible="False">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#C9FFFFFF" Offset="0" />
+                                <GradientStop Color="#24FFFFFF" Offset="0.58" />
+                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+
+                    <Border Margin="1"
+                            CornerRadius="8"
+                            BorderBrush="#30FFFFFF"
+                            BorderThickness="1,0,1,1"
+                            IsHitTestVisible="False" />
+                    <Border Width="328"
+                            Height="1"
+                            Margin="1,1,0,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Background="#30FFFFFF"
+                            IsHitTestVisible="False" />
+                    <Border Width="10"
+                            Height="1"
+                            Margin="0,1,1,0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Background="#30FFFFFF"
+                            IsHitTestVisible="False" />
+                </Grid>
 
                 <Grid>
                     <Grid.RowDefinitions>
@@ -270,22 +283,20 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="HeaderTitleText"
-                                   Foreground="#FCFEFC"
-                                   FontSize="18"
-                                   FontWeight="Bold"
-                                   TextTrimming="CharacterEllipsis"
-                                   Effect="{StaticResource InfoTextShadow}"
-                                   Text="Music information" />
+                        <controls:MarqueeText x:Name="HeaderTitleText"
+                                              Foreground="#FCFEFC"
+                                              FontSize="18"
+                                              FontWeight="Bold"
+                                              Effect="{StaticResource InfoTextShadow}"
+                                              Text="Music information" />
                         <StackPanel Grid.Row="1" Orientation="Horizontal">
-                            <TextBlock x:Name="HeaderArtistText"
-                                       MaxWidth="170"
-                                       Margin="0,1,0,0"
-                                       Foreground="#D3DFDB"
-                                       FontSize="12.5"
-                                       FontWeight="SemiBold"
-                                       TextTrimming="CharacterEllipsis"
-                                       Effect="{StaticResource InfoTextShadow}" />
+                            <controls:MarqueeText x:Name="HeaderArtistText"
+                                                  MaxWidth="170"
+                                                  Margin="0,1,0,0"
+                                                  Foreground="#D3DFDB"
+                                                  FontSize="12.5"
+                                                  FontWeight="SemiBold"
+                                                  Effect="{StaticResource InfoTextShadow}" />
                         </StackPanel>
                     </Grid>
 
@@ -448,7 +459,9 @@
                        RenderOptions.BitmapScalingMode="HighQuality" />
                 <Image x:Name="HeroArtworkImage"
                        Stretch="UniformToFill"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       MouseLeftButtonDown="HeroArtworkImage_MouseLeftButtonDown"
+                       MouseLeftButtonUp="HeroArtworkImage_MouseLeftButtonUp" />
                 <Image x:Name="HeroArtVideoImage"
                        Stretch="UniformToFill"
                        Opacity="0"
@@ -508,15 +521,14 @@
                     <Border Height="39"
                             VerticalAlignment="Bottom"
                             Background="#76000000">
-                        <TextBlock x:Name="ArtistIdentityNameText"
-                                   Margin="9,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="#F5F8F5"
-                                   FontSize="11.5"
-                                   FontWeight="SemiBold"
-                                   TextAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"
-                                   Effect="{StaticResource InfoTextShadow}" />
+                        <controls:MarqueeText x:Name="ArtistIdentityNameText"
+                                              Margin="9,0"
+                                              VerticalAlignment="Center"
+                                              Foreground="#F5F8F5"
+                                              FontSize="11.5"
+                                              FontWeight="SemiBold"
+                                              TextAlignment="Center"
+                                              Effect="{StaticResource InfoTextShadow}" />
                     </Border>
                 </Grid>
 

@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Mystral.Configuration;
+using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Services;
 
@@ -26,6 +27,11 @@ public partial class SettingsWindow : Window
     private readonly LastFmService _lastFmService;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly ListenBrainzConnectionService _listenBrainzService;
+    private readonly DiscordRichPresenceService _discordRichPresenceService;
+    private readonly MediaSessionService _mediaSessionService;
+    private readonly MediaAppDiscoveryService _mediaAppDiscoveryService = new();
+    private readonly Dictionary<string, MediaAppRule> _selectedSourceRules = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MediaAppRule> _knownSourceRules = new(StringComparer.Ordinal);
     private bool _isLoadingSettings;
     private bool _isUpdatingThemeControls;
     private bool _hasUnsavedChanges;
@@ -43,8 +49,10 @@ public partial class SettingsWindow : Window
     private CancellationTokenSource? _socialSignInCancellation;
     private GlobeProfile? _socialProfile;
     private ImageSource? _socialProfileImage;
-    private bool _isSocialFrameOnline;
+    private SocialProfilePresence _socialFramePresence;
     private int _socialAvatarGeneration;
+    private int _mediaSourcesRefreshGeneration;
+    private bool _isWindowClosed;
     private Color _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
 
     internal event EventHandler? CloseRequestCanceled;
@@ -53,12 +61,16 @@ public partial class SettingsWindow : Window
         AppSettingsService settingsService,
         LastFmService lastFmService,
         GlobeConnectionService globeConnectionService,
-        ListenBrainzConnectionService listenBrainzService)
+        ListenBrainzConnectionService listenBrainzService,
+        DiscordRichPresenceService discordRichPresenceService,
+        MediaSessionService mediaSessionService)
     {
         _settingsService = settingsService;
         _lastFmService = lastFmService;
         _globeConnectionService = globeConnectionService;
         _listenBrainzService = listenBrainzService;
+        _discordRichPresenceService = discordRichPresenceService;
+        _mediaSessionService = mediaSessionService;
 
         InitializeComponent();
 #if DEBUG
@@ -68,8 +80,11 @@ public partial class SettingsWindow : Window
 #endif
         SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
         StatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        SourcesStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        DiscordStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         _globeConnectionService.StateChanged += GlobeConnectionService_StateChanged;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
+        _discordRichPresenceService.StateChanged += DiscordRichPresenceService_StateChanged;
         _settingsService.SettingsChanged += SettingsService_SettingsChanged;
         LoadSettings();
         CategoriesListBox.SelectedItem = LastFmCategoryItem;
@@ -77,11 +92,15 @@ public partial class SettingsWindow : Window
         LocalScrobbleCacheService.Instance.ScrobbleAdded += LocalScrobbleCache_ScrobbleAdded;
         Closed += (s, e) =>
         {
+            _isWindowClosed = true;
+            _mediaSourcesRefreshGeneration++;
             CancelSocialSignIn(restoreProfile: false);
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            ApplyGlassTransparencyPreview(null);
             _globeConnectionService.StateChanged -= GlobeConnectionService_StateChanged;
             _listenBrainzService.StateChanged -= ListenBrainzService_StateChanged;
+            _discordRichPresenceService.StateChanged -= DiscordRichPresenceService_StateChanged;
             StopScrobblingConnectingAnimation();
             _settingsService.SettingsChanged -= SettingsService_SettingsChanged;
             LocalScrobbleCacheService.Instance.ScrobbleAdded -= LocalScrobbleCache_ScrobbleAdded;
@@ -163,6 +182,11 @@ public partial class SettingsWindow : Window
             PlayerThemeComboBox.SelectedIndex = 0;
         }
         UpdatePlayerThemeControls();
+        var glassTransparency = AppearanceSettings.NormalizeGlassTransparency(
+            settings.Appearance.GlassTransparency);
+        GlassTransparencySlider.Value = glassTransparency;
+        UpdateGlassTransparencyControls(glassTransparency);
+        SideActionButtonsCheckBox.IsChecked = settings.Appearance.CompactSideActionButtons;
         var globeState = _globeConnectionService.State;
         _isSocialAccountLinked = globeState.IsLinked;
         _isSocialSharingAvailable = globeState.CanShare;
@@ -174,6 +198,19 @@ public partial class SettingsWindow : Window
         SendPlaysToServerCheckBox.IsChecked = settings.ListenBrainz.SendPlays;
         ScrobblingServerBox.Text = _listenBrainzService.LastServerText;
         UpdateScrobblingPanel(animate: false);
+        EnableDiscordRichPresenceCheckBox.IsChecked = settings.DiscordRichPresence.Enabled;
+        DiscordApplicationIdBox.Text = settings.DiscordRichPresence.ApplicationId;
+        DiscordTreatComposerAsArtistCheckBox.IsChecked = settings.DiscordRichPresence.TreatComposerAsArtist;
+        ListenToAllAppsRadio.IsChecked = !settings.MediaSource.LockToSelectedApps;
+        LockToSelectedAppsRadio.IsChecked = settings.MediaSource.LockToSelectedApps;
+        _selectedSourceRules.Clear();
+        _knownSourceRules.Clear();
+        foreach (var rule in MediaSourceSettings.NormalizeAllowedApps(settings.MediaSource.AllowedApps))
+        {
+            _selectedSourceRules[rule.CanonicalKey] = rule;
+            _knownSourceRules[rule.CanonicalKey] = rule;
+        }
+        UpdateSelectedSourcesCount();
         _ = LoadScrobblingAvatarAsync();
         if (_socialProfile is not null)
         {
@@ -184,6 +221,8 @@ public partial class SettingsWindow : Window
         _hasUnsavedChanges = false;
         UpdateLastFmFieldStates();
         UpdateLastFmStatus();
+        UpdateDiscordStatus();
+        UpdateMediaSourcesStatus();
         UpdateDirtyStatus();
     }
 
@@ -203,6 +242,8 @@ public partial class SettingsWindow : Window
         
         LastFmPanel.Visibility = selectedItem == LastFmCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         ScrobblingPanel.Visibility = selectedItem == ScrobblingCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        DiscordPanel.Visibility = selectedItem == DiscordCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        SourcesPanel.Visibility = selectedItem == SourcesCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         BehaviorPanel.Visibility = selectedItem == BehaviorCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         AppearancePanel.Visibility = selectedItem == AppearanceCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         SocialPanel.Visibility = selectedItem == SocialCategoryItem ? Visibility.Visible : Visibility.Collapsed;
@@ -219,6 +260,18 @@ public partial class SettingsWindow : Window
         {
             SettingsTitleText.Text = "Scrobbling";
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/instrumental.ico", 16);
+        }
+        else if (selectedItem == DiscordCategoryItem)
+        {
+            SettingsTitleText.Text = "Discord";
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/user.ico", 16);
+            UpdateDiscordStatus();
+        }
+        else if (selectedItem == SourcesCategoryItem)
+        {
+            SettingsTitleText.Text = "Sources";
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/ico.ico", 16);
+            _ = RefreshMediaSourcesListAsync();
         }
         else if (selectedItem == BehaviorCategoryItem)
         {
@@ -253,6 +306,18 @@ public partial class SettingsWindow : Window
         RefreshDirtyState();
     }
 
+    private void SendPlaysToGlobeCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateSocialProfileFrame(animate: true);
+        RefreshDirtyState();
+    }
+
+    private void SendPlaysToServerCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateScrobblingProfileFrame(animate: true);
+        RefreshDirtyState();
+    }
+
     private void PlayerThemeComboBox_SelectionChanged(
         object sender,
         SelectionChangedEventArgs e)
@@ -275,6 +340,7 @@ public partial class SettingsWindow : Window
             _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            ApplyGlassTransparencyPreview(null);
         }
 
         UpdatePlayerThemeControls();
@@ -359,6 +425,44 @@ public partial class SettingsWindow : Window
         (Application.Current.MainWindow as MainWindow)?.PreviewPlayerThemeColor(color);
     }
 
+    private void GlassTransparencySlider_ValueChanged(
+        object sender,
+        RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized || _isLoadingSettings)
+        {
+            return;
+        }
+
+        var transparency = GetSelectedGlassTransparency();
+        UpdateGlassTransparencyControls(transparency);
+        ApplyGlassTransparencyPreview(transparency);
+        RefreshDirtyState();
+    }
+
+    private void ResetGlassTransparencyLink_Click(object sender, RoutedEventArgs e)
+    {
+        GlassTransparencySlider.Value = AppearanceSettings.DefaultGlassTransparency;
+    }
+
+    private int GetSelectedGlassTransparency()
+    {
+        return AppearanceSettings.NormalizeGlassTransparency(
+            (int)Math.Round(GlassTransparencySlider.Value));
+    }
+
+    private void UpdateGlassTransparencyControls(int transparency)
+    {
+        GlassTransparencyValueText.Text = $"{transparency}%";
+        ResetGlassTransparencyLink.IsEnabled =
+            transparency != AppearanceSettings.DefaultGlassTransparency;
+    }
+
+    private void ApplyGlassTransparencyPreview(int? transparency)
+    {
+        (Application.Current.MainWindow as MainWindow)?.PreviewGlassTransparency(transparency);
+    }
+
     private void RefreshDirtyState()
     {
         if (_isLoadingSettings)
@@ -369,6 +473,8 @@ public partial class SettingsWindow : Window
         var current = CreateSettingsFromFields();
         _hasUnsavedChanges = current != _settingsService.Settings;
         UpdateLastFmStatus();
+        UpdateDiscordStatus();
+        UpdateMediaSourcesStatus();
         UpdateDirtyStatus();
     }
 
@@ -384,7 +490,17 @@ public partial class SettingsWindow : Window
         if (!CanSave(settings))
         {
             UpdateLastFmStatus();
+            UpdateDiscordStatus();
+            UpdateMediaSourcesStatus();
             UpdateDirtyStatus();
+            if (!settings.DiscordRichPresence.IsValid)
+            {
+                CategoriesListBox.SelectedItem = DiscordCategoryItem;
+            }
+            else if (!settings.MediaSource.IsValid)
+            {
+                CategoriesListBox.SelectedItem = SourcesCategoryItem;
+            }
             return false;
         }
 
@@ -416,8 +532,20 @@ public partial class SettingsWindow : Window
             // temporary preview so they are the single source of truth.
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            ApplyGlassTransparencyPreview(null);
+            _knownSourceRules.Clear();
+            foreach (var rule in _settingsService.Settings.MediaSource.AllowedApps)
+            {
+                _knownSourceRules[rule.CanonicalKey] = rule;
+            }
             _hasUnsavedChanges = false;
             UpdateLastFmStatus();
+            UpdateDiscordStatus();
+            UpdateMediaSourcesStatus();
+            if (CategoriesListBox.SelectedItem == SourcesCategoryItem)
+            {
+                _ = RefreshMediaSourcesListAsync();
+            }
             UpdateDirtyStatus();
             if (showSuccess)
             {
@@ -475,7 +603,9 @@ public partial class SettingsWindow : Window
                         _selectedPlayerThemeColor.R,
                         _selectedPlayerThemeColor.G,
                         _selectedPlayerThemeColor.B)
-                    : string.Empty
+                    : string.Empty,
+                GlassTransparency = GetSelectedGlassTransparency(),
+                CompactSideActionButtons = SideActionButtonsCheckBox.IsChecked == true
             },
             Social = new SocialSettings
             {
@@ -489,8 +619,279 @@ public partial class SettingsWindow : Window
             {
                 // Like globe's, a choice that outlasts the connection.
                 SendPlays = SendPlaysToServerCheckBox.IsChecked == true
+            },
+            DiscordRichPresence = new DiscordRichPresenceSettings
+            {
+                Enabled = EnableDiscordRichPresenceCheckBox.IsChecked == true,
+                ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(DiscordApplicationIdBox.Text),
+                TreatComposerAsArtist = DiscordTreatComposerAsArtistCheckBox.IsChecked == true
+            },
+            MediaSource = new MediaSourceSettings
+            {
+                LockToSelectedApps = LockToSelectedAppsRadio.IsChecked == true,
+                AllowedApps = _selectedSourceRules.Values
+                    .Select(MediaAppRule.Normalize)
+                    .ToList()
             }
         };
+    }
+
+    // ───── Sources: global or locked to selected apps ─────
+
+    private void MediaSourceMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings)
+        {
+            return;
+        }
+
+        UpdateMediaSourcesStatus();
+        RefreshDirtyState();
+    }
+
+    private void RefreshSourcesButton_Click(object sender, RoutedEventArgs e)
+    {
+        _ = RefreshMediaSourcesListAsync();
+    }
+
+    private void AddSourceAppButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Add app",
+            Filter = "Applications (*.exe)|*.exe",
+            CheckFileExists = true,
+            Multiselect = true
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var selfExecutableName = Path.GetFileName(Environment.ProcessPath ?? string.Empty);
+        var addedAny = false;
+        var skippedSelf = false;
+        foreach (var filePath in dialog.FileNames)
+        {
+            var rule = _mediaAppDiscoveryService.CreateRuleFromBrowsedExecutable(filePath);
+            if (rule is null)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(selfExecutableName)
+                && string.Equals(rule.Value, selfExecutableName, StringComparison.OrdinalIgnoreCase))
+            {
+                skippedSelf = true;
+                continue;
+            }
+
+            _selectedSourceRules[rule.CanonicalKey] = rule;
+            _knownSourceRules[rule.CanonicalKey] = rule;
+            addedAny = true;
+        }
+
+        if (skippedSelf && !addedAny)
+        {
+            AppDialogWindow.ShowWarning(
+                this,
+                "Choose a media app",
+                "Mystral does not play media itself. Choose a media player or browser instead.");
+            return;
+        }
+
+        if (addedAny)
+        {
+            _ = RefreshMediaSourcesListAsync();
+            RefreshDirtyState();
+        }
+    }
+
+    private void SourceAppCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings || sender is not CheckBox { DataContext: MediaSourceRowItem item })
+        {
+            return;
+        }
+
+        var key = item.Rule.CanonicalKey;
+        if (item.IsSelected)
+        {
+            _selectedSourceRules[key] = item.Rule;
+            _knownSourceRules[key] = item.Rule;
+        }
+        else
+        {
+            _selectedSourceRules.Remove(key);
+        }
+
+        UpdateSelectedSourcesCount();
+        UpdateMediaSourcesStatus();
+        RefreshDirtyState();
+    }
+
+    private void RemoveSourceAppItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: MediaSourceRowItem item })
+        {
+            return;
+        }
+
+        var key = item.Rule.CanonicalKey;
+        _selectedSourceRules.Remove(key);
+        _knownSourceRules.Remove(key);
+        _ = RefreshMediaSourcesListAsync();
+        RefreshDirtyState();
+    }
+
+    private async Task RefreshMediaSourcesListAsync()
+    {
+        var generation = ++_mediaSourcesRefreshGeneration;
+        var selectedSnapshot = _selectedSourceRules.Values.ToArray();
+        var knownSnapshot = _knownSourceRules.Values.ToArray();
+
+        IReadOnlyList<DiscoveredMediaApp> discovered;
+        ImageSource[] icons;
+        try
+        {
+            (discovered, icons) = await Task.Run(() =>
+            {
+                var apps = _mediaAppDiscoveryService.DiscoverApps(
+                    _mediaSessionService,
+                    selectedSnapshot,
+                    knownSnapshot);
+                var resolvedIcons = new ImageSource[apps.Count];
+                for (var i = 0; i < apps.Count; i++)
+                {
+                    resolvedIcons[i] = _mediaAppDiscoveryService.ResolveIcon(apps[i]);
+                }
+
+                return (apps, resolvedIcons);
+            });
+        }
+        catch
+        {
+            return;
+        }
+
+        if (_isWindowClosed || generation != _mediaSourcesRefreshGeneration)
+        {
+            return;
+        }
+
+        var rows = new List<MediaSourceRowItem>(discovered.Count);
+        for (var i = 0; i < discovered.Count; i++)
+        {
+            var app = discovered[i];
+            var isSelected = _selectedSourceRules.ContainsKey(app.Rule.CanonicalKey);
+            if (isSelected)
+            {
+                _selectedSourceRules[app.Rule.CanonicalKey] = app.Rule;
+                _knownSourceRules[app.Rule.CanonicalKey] = app.Rule;
+            }
+
+            var tooltip = string.IsNullOrWhiteSpace(app.Subtitle)
+                ? app.DisplayName
+                : $"{app.DisplayName} ({app.Subtitle})";
+            rows.Add(new MediaSourceRowItem
+            {
+                Rule = app.Rule,
+                DisplayName = app.DisplayName,
+                StatusText = app.StatusText,
+                StatusBrush = GetSourceStatusBrush(app.Presence),
+                ToolTipText = tooltip,
+                Icon = icons[i],
+                IsSelected = isSelected,
+                CanRemove = app.Presence == DiscoveredMediaAppPresence.NotRunning
+            });
+        }
+
+        SourcesListBox.ItemsSource = rows;
+        SourcesEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSelectedSourcesCount();
+        UpdateMediaSourcesStatus();
+    }
+
+    private void UpdateSelectedSourcesCount()
+    {
+        var count = _selectedSourceRules.Count;
+        SelectedSourcesCountText.Text = count switch
+        {
+            0 => string.Empty,
+            1 => "1 selected",
+            _ => $"{count} selected"
+        };
+    }
+
+    private void UpdateMediaSourcesStatus()
+    {
+        if (LockToSelectedAppsRadio.IsChecked != true)
+        {
+            SetMediaSourcesStatus("Mystral listens to any active media app.", isWarning: false);
+            return;
+        }
+
+        var count = _selectedSourceRules.Count;
+        if (count == 0)
+        {
+            SetMediaSourcesStatus("Select at least one app before saving.", isWarning: true);
+            return;
+        }
+
+        if (count == 1)
+        {
+            var only = _selectedSourceRules.Values.First();
+            SetMediaSourcesStatus($"Mystral will only listen to {only.DisplayName}.", isWarning: false);
+            return;
+        }
+
+        SetMediaSourcesStatus($"Mystral will only listen to {count} selected apps.", isWarning: false);
+    }
+
+    private void SetMediaSourcesStatus(string message, bool isWarning)
+    {
+        SourcesStatusText.Text = message;
+        SourcesStatusText.Foreground = isWarning
+            ? System.Windows.Media.Brushes.DarkRed
+            : System.Windows.Media.Brushes.DimGray;
+        SourcesStatusIcon.Source = isWarning
+            ? IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png")
+            : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+    }
+
+    private static readonly SolidColorBrush SourcePlayingBrush = CreateFrozenBrush(0x1A, 0x6E, 0x2E);
+    private static readonly SolidColorBrush SourceActiveBrush = CreateFrozenBrush(0x55, 0x55, 0x55);
+    private static readonly SolidColorBrush SourceMutedBrush = CreateFrozenBrush(0x88, 0x88, 0x88);
+
+    private static SolidColorBrush CreateFrozenBrush(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush GetSourceStatusBrush(DiscoveredMediaAppPresence presence)
+    {
+        return presence switch
+        {
+            DiscoveredMediaAppPresence.PlayingMedia => SourcePlayingBrush,
+            DiscoveredMediaAppPresence.PausedMedia or DiscoveredMediaAppPresence.ActiveMedia or DiscoveredMediaAppPresence.PlayingAudio
+                => SourceActiveBrush,
+            _ => SourceMutedBrush
+        };
+    }
+
+    private sealed class MediaSourceRowItem
+    {
+        public required MediaAppRule Rule { get; init; }
+        public required string DisplayName { get; init; }
+        public required string StatusText { get; init; }
+        public required Brush StatusBrush { get; init; }
+        public required string ToolTipText { get; init; }
+        public required ImageSource Icon { get; init; }
+        public bool IsSelected { get; set; }
+        public bool CanRemove { get; init; }
     }
 
     // ───── Scrobbling: a ListenBrainz-compatible server ─────
@@ -499,7 +900,6 @@ public partial class SettingsWindow : Window
     private const long ScrobblingPicturePixelLimit = 32L * 1024 * 1024;
     private const int ScrobblingPictureDecodeSize = 256;
     private bool _isScrobblingConnecting;
-    private bool _isSendingHistoryToServer;
     private ImageSource? _scrobblingPicture;
     private Uri? _scrobblingPictureFor;
 
@@ -539,7 +939,6 @@ public partial class SettingsWindow : Window
         ConnectScrobblingButton.IsEnabled = !connecting;
         ScrobblingServerBox.IsEnabled = !connecting;
         ScrobblingTokenBox.IsEnabled = !connecting;
-        SendHistoryToServerButton.IsEnabled = connected && !_isSendingHistoryToServer;
 
         if (connected)
         {
@@ -555,10 +954,30 @@ public partial class SettingsWindow : Window
             ScrobblingMessageText.Text = string.IsNullOrWhiteSpace(state.Message) ? "No server connected" : state.Message;
         }
 
+        UpdateScrobblingProfileFrame(animate);
+    }
+
+    private SocialProfilePresence GetScrobblingFramePresence(bool connected)
+    {
+        if (!connected)
+        {
+            return SocialProfilePresence.Offline;
+        }
+
+        return SendPlaysToServerCheckBox.IsChecked == true
+            ? SocialProfilePresence.Online
+            : SocialProfilePresence.DoNotDisturb;
+    }
+
+    private void UpdateScrobblingProfileFrame(bool animate)
+    {
+        var state = _listenBrainzService.State;
+        var connecting = _isScrobblingConnecting || state.Status == ListenBrainzConnectionStatus.Connecting;
+        var connected = state.IsConnected && !connecting;
         var picture = connected && _scrobblingPicture is not null && _scrobblingPictureFor == state.AvatarUri
             ? _scrobblingPicture
             : IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png");
-        ScrobblingProfileFrame.SetProfile(connected, picture, animate);
+        ScrobblingProfileFrame.SetProfile(GetScrobblingFramePresence(connected), picture, animate);
     }
 
     private async void ConnectScrobbling_Click(object sender, RoutedEventArgs e)
@@ -618,52 +1037,6 @@ public partial class SettingsWindow : Window
         _scrobblingPicture = null;
         _scrobblingPictureFor = null;
         UpdateScrobblingPanel(animate: true);
-    }
-
-    /// <summary>
-    /// Sends the plays Mystral kept on this computer to the server, once;
-    /// servers skip the ones they already have.
-    /// </summary>
-    private async void SendHistoryToServerButton_Click(object sender, RoutedEventArgs e)
-    {
-        var listens = LocalScrobbleCacheService.Instance.LoadAllRecords()
-            .Where(record => !string.IsNullOrWhiteSpace(record.Artist)
-                && !string.IsNullOrWhiteSpace(record.Title)
-                && record.Timestamp > 0)
-            .Select(record => new ListenBrainzListen(
-                record.Artist.Trim(),
-                record.Title.Trim(),
-                record.Album?.Trim() ?? string.Empty,
-                record.Timestamp,
-                Math.Max(0, record.Duration)))
-            .OrderBy(listen => listen.ListenedAt)
-            .ToList();
-        if (listens.Count == 0)
-        {
-            AppDialogWindow.ShowWarning(this, "Nothing to send", "Mystral hasn't kept any plays on this computer yet.");
-            return;
-        }
-
-        var host = _listenBrainzService.State.Host;
-        _isSendingHistoryToServer = true;
-        SendHistoryToServerButton.IsEnabled = false;
-        try
-        {
-            var sent = await _listenBrainzService.SubmitHistoryAsync(listens);
-            AppDialogWindow.ShowConfirmation(
-                this,
-                "Sent",
-                $"{sent:N0} play{(sent == 1 ? "" : "s")} sent to {host}. Plays it already had were skipped there.");
-        }
-        catch (Exception ex) when (ex is ListenBrainzUnavailableException or ListenBrainzUnauthorizedException or ListenBrainzRefusedException)
-        {
-            AppDialogWindow.ShowWarning(this, "Couldn't send your plays", ex.Message);
-        }
-        finally
-        {
-            _isSendingHistoryToServer = false;
-            UpdateScrobblingPanel(animate: false);
-        }
     }
 
     /// <summary>The account's picture, if the server sent one (listenbrainz.org doesn't).</summary>
@@ -765,60 +1138,6 @@ public partial class SettingsWindow : Window
     {
         ScrobblingConnectingSpriteTranslate.BeginAnimation(TranslateTransform.XProperty, null);
         ScrobblingConnectingSpriteTranslate.X = 0;
-    }
-
-    private bool _isSendingHistoryToGlobe;
-
-    /// <summary>
-    /// Sends the plays Mystral kept on this computer to globe's listening
-    /// history, once; globe skips the ones it already has.
-    /// </summary>
-    private async void SendHistoryToGlobeButton_Click(object sender, RoutedEventArgs e)
-    {
-        var records = LocalScrobbleCacheService.Instance.LoadAllRecords();
-        var listens = records
-            .Where(record => !string.IsNullOrWhiteSpace(record.Artist)
-                && !string.IsNullOrWhiteSpace(record.Title)
-                && record.Timestamp > 0)
-            .Select(record => new GlobeListen(
-                record.Artist.Trim(),
-                record.Title.Trim(),
-                record.Album?.Trim() ?? string.Empty,
-                record.Timestamp,
-                Math.Max(0, record.Duration)))
-            .OrderBy(listen => listen.ListenedAt)
-            .ToList();
-        if (listens.Count == 0)
-        {
-            AppDialogWindow.ShowWarning(this, "Nothing to send", "Mystral hasn't kept any plays on this computer yet.");
-            return;
-        }
-
-        _isSendingHistoryToGlobe = true;
-        SendHistoryToGlobeButton.IsEnabled = false;
-        try
-        {
-            var added = await _globeConnectionService.SubmitListensAsync(listens);
-            AppDialogWindow.ShowConfirmation(
-                this,
-                "Sent to globe",
-                added == 0
-                    ? "globe already had all of your plays."
-                    : $"{added:N0} of your {listens.Count:N0} plays are now on globe.");
-        }
-        catch (GlobeNotLinkedException)
-        {
-            AppDialogWindow.ShowWarning(this, "Couldn't send your plays", "Link your globe account first.");
-        }
-        catch (GlobeApiException ex)
-        {
-            AppDialogWindow.ShowWarning(this, "Couldn't send your plays", ex.Message);
-        }
-        finally
-        {
-            _isSendingHistoryToGlobe = false;
-            UpdateSocialPanel(animate: false);
-        }
     }
 
     private void SocialAd_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -1040,10 +1359,6 @@ public partial class SettingsWindow : Window
             && _isSocialAccountLinked
             && _isSocialSharingAvailable;
         SendPlaysToGlobeCheckBox.IsEnabled = !isSigningIn && _isSocialAccountLinked;
-        SendHistoryToGlobeButton.IsEnabled = !isSigningIn
-            && _isSocialAccountLinked
-            && _isSocialSharingAvailable
-            && !_isSendingHistoryToGlobe;
 
         if (isSigningIn)
         {
@@ -1151,10 +1466,10 @@ public partial class SettingsWindow : Window
             _socialProfileImage = TryLoadCachedSocialAvatar(_socialProfile);
         }
 
-        var isNowFrameOnline = e.State.IsLinked && !e.State.IsOffline;
+        var nextFramePresence = GetSocialFramePresence();
         UpdateSocialPanel(
             animate: wasLinked != _isSocialAccountLinked
-                || _isSocialFrameOnline != isNowFrameOnline);
+                || _socialFramePresence != nextFramePresence);
         if (_socialProfile is not null
             && !e.State.IsChecking
             && string.IsNullOrWhiteSpace(e.State.ErrorMessage))
@@ -1393,10 +1708,6 @@ public partial class SettingsWindow : Window
             && _isSocialSharingAvailable
             && !_isSocialSigningIn;
         SendPlaysToGlobeCheckBox.IsEnabled = _isSocialAccountLinked && !_isSocialSigningIn;
-        SendHistoryToGlobeButton.IsEnabled = _isSocialAccountLinked
-            && _isSocialSharingAvailable
-            && !_isSocialSigningIn
-            && !_isSendingHistoryToGlobe;
         AutomaticallyShareBurnsCheckBox.ToolTip = _isSocialAccountLinked && !_isSocialSharingAvailable
             ? "Sharing will be available when globe reconnects."
             : null;
@@ -1414,15 +1725,9 @@ public partial class SettingsWindow : Window
         SocialCdCountText.Text = profile is null && _isSocialAccountLinked
             ? "Account details will refresh when globe reconnects."
             : $"{cdCount} {(cdCount == 1 ? "CD" : "CDs")} burned total";
-        // The frame reflects reachability, not just the link: an unreachable
-        // globe settles it into the offline presence until the server returns.
-        var isFrameOnline = _isSocialAccountLinked && !isGlobeOffline;
-        SocialProfileFrame.SetProfile(
-            isFrameOnline,
-            _socialProfileImage
-            ?? IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png"),
-            animate);
-        _isSocialFrameOnline = isFrameOnline;
+        // The frame reflects reachability and scrobbling state: an unreachable
+        // globe settles into offline, while linked + paused scrobbling shows DND.
+        UpdateSocialProfileFrame(animate);
 
         var transitionId = ++_socialProfileTransitionId;
         SocialProfileDetailsHost.BeginAnimation(OpacityProperty, null);
@@ -1452,6 +1757,29 @@ public partial class SettingsWindow : Window
                 });
         };
         SocialProfileDetailsHost.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    private SocialProfilePresence GetSocialFramePresence()
+    {
+        if (!_isSocialAccountLinked || _globeConnectionService.State.IsOffline)
+        {
+            return SocialProfilePresence.Offline;
+        }
+
+        return SendPlaysToGlobeCheckBox.IsChecked == true
+            ? SocialProfilePresence.Online
+            : SocialProfilePresence.DoNotDisturb;
+    }
+
+    private void UpdateSocialProfileFrame(bool animate)
+    {
+        var presence = GetSocialFramePresence();
+        SocialProfileFrame.SetProfile(
+            presence,
+            _socialProfileImage
+            ?? IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png"),
+            animate);
+        _socialFramePresence = presence;
     }
 
     private void ApplySocialProfileDetailsVisibility()
@@ -1622,6 +1950,83 @@ public partial class SettingsWindow : Window
             : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
     }
 
+    private void DiscordRichPresenceService_StateChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => DiscordRichPresenceService_StateChanged(sender, e));
+            return;
+        }
+
+        if (_isWindowClosed)
+        {
+            return;
+        }
+
+        UpdateDiscordStatus();
+    }
+
+    private void OpenDiscordDeveloperPortal_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "https://discord.com/developers/applications",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppDialogWindow.ShowWarning(this, "Could not open browser", ex.Message);
+        }
+    }
+
+    private void UpdateDiscordStatus()
+    {
+        var draft = CreateSettingsFromFields().DiscordRichPresence;
+        var saved = _settingsService.Settings.DiscordRichPresence;
+
+        if (!draft.Enabled)
+        {
+            SetDiscordStatus("Discord Rich Presence is off.", isWarning: false);
+            return;
+        }
+
+        if (!draft.HasValidApplicationId)
+        {
+            SetDiscordStatus(
+                "Enter a valid Discord Application ID (17\u201320 digits) before enabling Rich Presence.",
+                isWarning: true);
+            return;
+        }
+
+        if (draft != saved)
+        {
+            SetDiscordStatus(
+                "Save settings to connect to Discord with this Application ID.",
+                isWarning: false);
+            return;
+        }
+
+        var state = _discordRichPresenceService.State;
+        SetDiscordStatus(
+            state.StatusMessage,
+            isWarning: state.Status is DiscordPresenceConnectionStatus.Error
+                or DiscordPresenceConnectionStatus.InvalidConfiguration);
+    }
+
+    private void SetDiscordStatus(string message, bool isWarning)
+    {
+        DiscordStatusText.Text = message;
+        DiscordStatusText.Foreground = isWarning
+            ? System.Windows.Media.Brushes.DarkRed
+            : System.Windows.Media.Brushes.DimGray;
+        DiscordStatusIcon.Source = isWarning
+            ? IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png")
+            : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+    }
+
     private void UpdateDirtyStatus()
     {
         var settings = CreateSettingsFromFields();
@@ -1629,13 +2034,21 @@ public partial class SettingsWindow : Window
         DirtyStatusText.Text = _isSaving
             ? "Saving..."
             : _hasUnsavedChanges
-                ? CanSave(settings) ? "Unsaved changes" : "Complete required fields"
+                ? CanSave(settings)
+                    ? "Unsaved changes"
+                    : !settings.DiscordRichPresence.IsValid
+                        ? "Enter a valid Discord App ID"
+                        : !settings.MediaSource.IsValid
+                            ? "Select at least one app"
+                            : "Complete required fields"
                 : string.Empty;
     }
 
     private static bool CanSave(AppSettings settings)
     {
-        return !settings.LastFm.Enabled || settings.LastFm.IsConfigured;
+        return (!settings.LastFm.Enabled || settings.LastFm.IsConfigured)
+            && settings.DiscordRichPresence.IsValid
+            && settings.MediaSource.IsValid;
     }
 
     private void LoadHistory()

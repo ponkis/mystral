@@ -20,10 +20,24 @@ public sealed class ArtistArtworkService : IDisposable
     private const long MaxArtworkPixels = 8_000_000;
     private const int MaxCachedArtworkEntries = 24;
     private const long MaxCachedArtworkBytes = 32L * 1024 * 1024;
+    private const int MaxCachedGalleryEntries = 16;
+    private const long MaxCachedGalleryBytes = 32L * 1024 * 1024;
+    private const int MaxCachedLargePreviewEntries = 12;
+    private const long MaxCachedLargePreviewBytes = 16L * 1024 * 1024;
+    private const int MaxGalleryPhotos = 6;
+    private const int DefaultPreviewWidth = 512;
+    private const int LargePreviewWidth = 1024;
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(2);
     private const string WikidataHost = "www.wikidata.org";
     private const string UnsafeCommonsFileNameCharacters = "#<>[]|{}/\\:";
+    private static readonly string[] ExcludedCategoryPhotoTokens =
+    [
+        "logo", "wordmark", "signature", "autograph", "icon", "flag", "map",
+        "diagram", "chart", "cover", "vinyl", "cassette", "poster", "flyer",
+        "ticket", "stamp", "gravestone", "plaque", "hollywood", "screenshot",
+        "sheet_music", "monogram", "coat_of_arms", "emblem", "silhouette"
+    ];
     private static readonly Regex WikidataItemIdPattern = new(
         "^Q[1-9][0-9]{0,11}$",
         RegexOptions.CultureInvariant,
@@ -39,6 +53,12 @@ public sealed class ArtistArtworkService : IDisposable
     private readonly Dictionary<string, ArtistArtworkInfo> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _cacheOrder = new();
     private long _cachedArtworkBytes;
+    private readonly Dictionary<string, IReadOnlyList<ArtistArtworkInfo>> _galleryCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _galleryCacheOrder = new();
+    private long _cachedGalleryBytes;
+    private readonly Dictionary<string, byte[]> _largePreviewCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _largePreviewCacheOrder = new();
+    private long _cachedLargePreviewBytes;
     private bool _disposed;
 
     public ArtistArtworkService()
@@ -178,7 +198,10 @@ public sealed class ArtistArtworkService : IDisposable
                 sourcePage.AbsoluteUri,
                 ReadMetadataText(imageInfo.ExtMetadata ?? [], "Artist", "Credit", 200),
                 ReadMetadataText(imageInfo.ExtMetadata ?? [], "LicenseShortName", null, 80),
-                ReadHttpsUrl(imageInfo.ExtMetadata ?? [], "LicenseUrl"));
+                ReadHttpsUrl(imageInfo.ExtMetadata ?? [], "LicenseUrl"),
+                string.Empty,
+                decoded.PixelWidth,
+                decoded.PixelHeight);
 
             lock (_cacheSync)
             {
@@ -205,6 +228,236 @@ public sealed class ArtistArtworkService : IDisposable
             }
 
             return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalFailure(ex))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Resolves up to <paramref name="maxPhotos"/> trusted Commons photos for an artist,
+    /// combining MusicBrainz image relations, Wikidata P18 claims, and (when available)
+    /// filtered raster photos from the artist's Wikimedia Commons category.
+    /// </summary>
+    public async Task<IReadOnlyList<ArtistArtworkInfo>> FetchGalleryAsync(
+        string artistId,
+        IReadOnlyList<string> imagePageUrls,
+        string wikidataUrl,
+        string? commonsCategory = null,
+        IReadOnlyList<string>? wikidataImagePageUrls = null,
+        int maxPhotos = MaxGalleryPhotos,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var normalizedArtistId = artistId?.Trim() ?? string.Empty;
+        var limit = Math.Clamp(maxPhotos, 1, MaxGalleryPhotos);
+        if (normalizedArtistId.Length == 0 || normalizedArtistId.Length > 128)
+        {
+            return [];
+        }
+
+        lock (_cacheSync)
+        {
+            if (_galleryCache.TryGetValue(normalizedArtistId, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        try
+        {
+            var candidates = new List<(Uri SourcePage, string FileTitle)>();
+            var seenFileTitles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void AddCandidatePage(string? pageUrl)
+            {
+                if (candidates.Count >= limit)
+                {
+                    return;
+                }
+
+                if (TryParseCommonsFilePage(pageUrl, out var sourcePage, out var fileTitle)
+                    && seenFileTitles.Add(NormalizeFileTitleKey(fileTitle)))
+                {
+                    candidates.Add((sourcePage, fileTitle));
+                }
+            }
+
+            foreach (var url in imagePageUrls ?? [])
+            {
+                AddCandidatePage(url);
+            }
+
+            if (wikidataImagePageUrls is { Count: > 0 })
+            {
+                foreach (var url in wikidataImagePageUrls)
+                {
+                    AddCandidatePage(url);
+                }
+            }
+            else if (candidates.Count < limit)
+            {
+                var entityId = ParseWikidataEntityId(wikidataUrl);
+                if (entityId.Length > 0)
+                {
+                    foreach (var url in await ResolveWikidataImagePagesAsync(entityId, cancellationToken))
+                    {
+                        AddCandidatePage(url);
+                    }
+                }
+            }
+
+            ArtistArtworkInfo? cachedPrimary = null;
+            lock (_cacheSync)
+            {
+                _cache.TryGetValue(normalizedArtistId, out cachedPrimary);
+            }
+
+            var results = new List<ArtistArtworkInfo>();
+            var seenSourcePages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var (sourcePage, fileTitle) in candidates)
+            {
+                if (results.Count >= limit)
+                {
+                    break;
+                }
+
+                if (cachedPrimary is not null
+                    && string.Equals(cachedPrimary.SourcePageUrl, sourcePage.AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (seenSourcePages.Add(cachedPrimary.SourcePageUrl))
+                    {
+                        results.Add(cachedPrimary);
+                    }
+                    continue;
+                }
+
+                var fetched = await FetchSingleCommonsFileAsync(
+                    normalizedArtistId,
+                    sourcePage,
+                    fileTitle,
+                    DefaultPreviewWidth,
+                    cancellationToken);
+                if (fetched is not null && seenSourcePages.Add(fetched.SourcePageUrl))
+                {
+                    results.Add(fetched);
+                }
+            }
+
+            var trimmedCategory = commonsCategory?.Trim() ?? string.Empty;
+            if (results.Count < limit && IsSafeCommonsCategoryName(trimmedCategory))
+            {
+                var categoryPhotos = await FetchCommonsCategoryPhotosAsync(
+                    normalizedArtistId,
+                    trimmedCategory,
+                    seenFileTitles,
+                    limit - results.Count,
+                    cancellationToken);
+                foreach (var photo in categoryPhotos)
+                {
+                    if (results.Count >= limit)
+                    {
+                        break;
+                    }
+
+                    if (seenSourcePages.Add(photo.SourcePageUrl))
+                    {
+                        results.Add(photo);
+                    }
+                }
+            }
+
+            var frozen = results.ToArray();
+            if (frozen.Length > 0)
+            {
+                CacheGallery(normalizedArtistId, frozen);
+            }
+
+            return frozen;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalFailure(ex))
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Downloads a larger thumbnail (e.g. 1024px) for a trusted Wikimedia Commons file page
+    /// to sharpen the dedicated photo preview panel.
+    /// </summary>
+    public async Task<byte[]?> FetchLargePreviewAsync(
+        string sourcePageUrl,
+        int width = LargePreviewWidth,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!TryParseCommonsFilePage(sourcePageUrl, out var sourcePage, out var fileTitle))
+        {
+            return null;
+        }
+
+        var clampedWidth = Math.Clamp(width, 512, 1600);
+        var cacheKey = $"{sourcePage.AbsoluteUri}|{clampedWidth}";
+        lock (_cacheSync)
+        {
+            if (_largePreviewCache.TryGetValue(cacheKey, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        try
+        {
+            var fetched = await FetchSingleCommonsFileAsync(
+                "preview",
+                sourcePage,
+                fileTitle,
+                clampedWidth,
+                cancellationToken);
+            if (fetched is null)
+            {
+                return null;
+            }
+
+            lock (_cacheSync)
+            {
+                if (_largePreviewCache.TryGetValue(cacheKey, out var previous))
+                {
+                    _cachedLargePreviewBytes -= previous.LongLength;
+                }
+                else
+                {
+                    _largePreviewCacheOrder.Enqueue(cacheKey);
+                }
+
+                _largePreviewCache[cacheKey] = fetched.Data;
+                _cachedLargePreviewBytes += fetched.Data.LongLength;
+                while ((_largePreviewCache.Count > MaxCachedLargePreviewEntries
+                        || _cachedLargePreviewBytes > MaxCachedLargePreviewBytes)
+                       && _largePreviewCacheOrder.TryDequeue(out var oldest))
+                {
+                    if (_largePreviewCache.Remove(oldest, out var evicted))
+                    {
+                        _cachedLargePreviewBytes -= evicted.LongLength;
+                    }
+                }
+            }
+
+            return fetched.Data;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -247,19 +500,79 @@ public sealed class ArtistArtworkService : IDisposable
     /// </summary>
     internal static string SelectWikidataImagePageUrl(byte[] claimsJson)
     {
+        return SelectWikidataImagePageUrls(claimsJson).FirstOrDefault() ?? string.Empty;
+    }
+
+    internal static IReadOnlyList<string> SelectWikidataImagePageUrls(byte[] claimsJson)
+    {
         var payload = JsonSerializer.Deserialize<WikidataClaimsResponse>(claimsJson);
-        var statements = payload?.Claims?.GetValueOrDefault("P18") ?? [];
-        var fileName = statements
+        return SelectWikidataImagePageUrlsFromClaims(payload?.Claims);
+    }
+
+    internal static IReadOnlyList<string> SelectWikidataImagePageUrlsFromClaims(
+        Dictionary<string, List<WikidataStatement?>>? claims)
+    {
+        var statements = claims?.GetValueOrDefault("P18") ?? [];
+        return statements
             .Where(statement => statement is not null
                                 && !string.Equals(statement.Rank, "deprecated", StringComparison.OrdinalIgnoreCase)
                                 && string.Equals(statement.MainSnak?.SnakType, "value", StringComparison.Ordinal)
                                 && statement.MainSnak?.DataValue?.Value.ValueKind == JsonValueKind.String)
             .OrderByDescending(statement => string.Equals(statement!.Rank, "preferred", StringComparison.OrdinalIgnoreCase))
             .Select(statement => statement!.MainSnak!.DataValue!.Value.GetString()?.Trim() ?? string.Empty)
-            .FirstOrDefault(IsSafeCommonsFileName);
-        return fileName is null
-            ? string.Empty
-            : "https://commons.wikimedia.org/wiki/File:" + Uri.EscapeDataString(fileName.Replace(' ', '_'));
+            .Where(IsSafeCommonsFileName)
+            .Select(fileName => "https://commons.wikimedia.org/wiki/File:" + Uri.EscapeDataString(fileName.Replace(' ', '_')))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    internal static bool IsSafeCommonsCategoryName(string? categoryName)
+    {
+        var trimmed = categoryName?.Trim() ?? string.Empty;
+        return trimmed.Length is > 0 and <= 240
+               && !trimmed.Any(character => char.IsControl(character) || UnsafeCommonsFileNameCharacters.Contains(character));
+    }
+
+    internal static bool IsLikelyArtistCategoryPhoto(
+        string? fileTitle,
+        string? mime,
+        int width,
+        int height)
+    {
+        var normalizedMime = NormalizeSupportedImageMime(mime);
+        if (normalizedMime is not ("image/jpeg" or "image/png"))
+        {
+            return false;
+        }
+
+        if (width < 180 || height < 160
+            || Math.Max(width, height) < 240
+            || width > MaxArtworkDimension || height > MaxArtworkDimension
+            || (long)width * height > MaxArtworkPixels)
+        {
+            return false;
+        }
+
+        var aspect = (double)width / height;
+        if (aspect < 0.42 || aspect > 2.5)
+        {
+            return false;
+        }
+
+        var title = (fileTitle ?? string.Empty).Trim().ToLowerInvariant().Replace(' ', '_');
+        if (title.Length == 0
+            || title.EndsWith(".svg", StringComparison.Ordinal)
+            || title.EndsWith(".pdf", StringComparison.Ordinal)
+            || title.EndsWith(".gif", StringComparison.Ordinal)
+            || title.EndsWith(".ogg", StringComparison.Ordinal)
+            || title.EndsWith(".ogv", StringComparison.Ordinal)
+            || title.EndsWith(".webm", StringComparison.Ordinal)
+            || title.EndsWith(".djvu", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return !ExcludedCategoryPhotoTokens.Any(token => title.Contains(token, StringComparison.Ordinal));
     }
 
     private static bool IsSafeCommonsFileName(string fileName)
@@ -269,6 +582,14 @@ public sealed class ArtistArtworkService : IDisposable
     }
 
     private async Task<string> ResolveWikidataImagePageAsync(
+        string entityId,
+        CancellationToken cancellationToken)
+    {
+        var urls = await ResolveWikidataImagePagesAsync(entityId, cancellationToken);
+        return urls.FirstOrDefault() ?? string.Empty;
+    }
+
+    private async Task<IReadOnlyList<string>> ResolveWikidataImagePagesAsync(
         string entityId,
         CancellationToken cancellationToken)
     {
@@ -282,15 +603,223 @@ public sealed class ArtistArtworkService : IDisposable
         if (!response.IsSuccessStatusCode
             || !IsJsonContentType(response.Content.Headers.ContentType?.MediaType))
         {
-            return string.Empty;
+            return [];
         }
 
         var claimsBytes = await ReadBoundedWithDeadlineAsync(
             response.Content,
             MaxMetadataBytes,
             cancellationToken);
-        return SelectWikidataImagePageUrl(claimsBytes);
+        return SelectWikidataImagePageUrls(claimsBytes);
     }
+
+    private async Task<ArtistArtworkInfo?> FetchSingleCommonsFileAsync(
+        string artistId,
+        Uri sourcePage,
+        string fileTitle,
+        int width,
+        CancellationToken cancellationToken)
+    {
+        var metadataUri = BuildMetadataUri(fileTitle, width);
+        using var metadataResponse = await SendWithRetriesAsync(
+            metadataUri,
+            RequestKind.Metadata,
+            "application/json",
+            cancellationToken);
+        if (!metadataResponse.IsSuccessStatusCode
+            || !IsJsonContentType(metadataResponse.Content.Headers.ContentType?.MediaType))
+        {
+            return null;
+        }
+
+        var metadataBytes = await ReadBoundedWithDeadlineAsync(
+            metadataResponse.Content,
+            MaxMetadataBytes,
+            cancellationToken);
+        var payload = JsonSerializer.Deserialize<CommonsResponse>(metadataBytes);
+        var imageInfo = (payload?.Query?.Pages ?? [])
+            .SelectMany(page => page.ImageInfo ?? [])
+            .FirstOrDefault();
+        if (imageInfo is null)
+        {
+            return null;
+        }
+
+        return await DownloadCommonsImageAsync(artistId, sourcePage, imageInfo, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ArtistArtworkInfo>> FetchCommonsCategoryPhotosAsync(
+        string artistId,
+        string categoryName,
+        HashSet<string> seenFileTitles,
+        int maxCount,
+        CancellationToken cancellationToken)
+    {
+        if (maxCount <= 0)
+        {
+            return [];
+        }
+
+        var categoryUri = BuildCategoryPhotosUri(categoryName);
+        using var response = await SendWithRetriesAsync(
+            categoryUri,
+            RequestKind.Metadata,
+            "application/json",
+            cancellationToken);
+        if (!response.IsSuccessStatusCode
+            || !IsJsonContentType(response.Content.Headers.ContentType?.MediaType))
+        {
+            return [];
+        }
+
+        var metadataBytes = await ReadBoundedWithDeadlineAsync(
+            response.Content,
+            MaxMetadataBytes,
+            cancellationToken);
+        var payload = JsonSerializer.Deserialize<CommonsResponse>(metadataBytes);
+        var pages = payload?.Query?.Pages ?? [];
+        var photos = new List<ArtistArtworkInfo>();
+
+        foreach (var page in pages)
+        {
+            if (photos.Count >= maxCount)
+            {
+                break;
+            }
+
+            var rawTitle = page.Title?.Trim() ?? string.Empty;
+            if (!rawTitle.StartsWith("File:", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var fileName = rawTitle["File:".Length..].Trim();
+            if (!IsSafeCommonsFileName(fileName)
+                || !seenFileTitles.Add(NormalizeFileTitleKey(rawTitle)))
+            {
+                continue;
+            }
+
+            var imageInfo = page.ImageInfo?.FirstOrDefault();
+            if (imageInfo is null
+                || !IsLikelyArtistCategoryPhoto(
+                    fileName,
+                    imageInfo.Mime ?? imageInfo.ThumbMime,
+                    imageInfo.ThumbWidth ?? 0,
+                    imageInfo.ThumbHeight ?? 0))
+            {
+                continue;
+            }
+
+            var sourcePageUrl = "https://commons.wikimedia.org/wiki/File:" + Uri.EscapeDataString(fileName.Replace(' ', '_'));
+            if (!TryParseCommonsFilePage(sourcePageUrl, out var sourcePage, out _))
+            {
+                continue;
+            }
+
+            var downloaded = await DownloadCommonsImageAsync(artistId, sourcePage, imageInfo, cancellationToken);
+            if (downloaded is not null)
+            {
+                photos.Add(downloaded);
+            }
+        }
+
+        return photos;
+    }
+
+    private async Task<ArtistArtworkInfo?> DownloadCommonsImageAsync(
+        string artistId,
+        Uri sourcePage,
+        CommonsImageInfo imageInfo,
+        CancellationToken cancellationToken)
+    {
+        if (imageInfo.ThumbWidth is not > 0
+            || imageInfo.ThumbHeight is not > 0
+            || imageInfo.ThumbWidth > MaxArtworkDimension
+            || imageInfo.ThumbHeight > MaxArtworkDimension
+            || (long)imageInfo.ThumbWidth.Value * imageInfo.ThumbHeight.Value > MaxArtworkPixels
+            || !TryNormalizeUploadUri(imageInfo.ThumbUrl, out var artworkUri))
+        {
+            return null;
+        }
+
+        var expectedMime = NormalizeSupportedImageMime(imageInfo.ThumbMime ?? imageInfo.Mime);
+        if (expectedMime.Length == 0)
+        {
+            return null;
+        }
+
+        using var artworkResponse = await SendWithRetriesAsync(
+            artworkUri,
+            RequestKind.Artwork,
+            "image/*",
+            cancellationToken);
+        if (!artworkResponse.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var actualMime = NormalizeSupportedImageMime(
+            artworkResponse.Content.Headers.ContentType?.MediaType);
+        if (actualMime.Length == 0 || !string.Equals(actualMime, expectedMime, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var data = await ReadBoundedWithDeadlineAsync(
+            artworkResponse.Content,
+            MaxArtworkBytes,
+            cancellationToken);
+        var decoded = ImageArtworkLoader.Load(data, cancellationToken).Preview;
+        if (decoded.PixelWidth > MaxArtworkDimension
+            || decoded.PixelHeight > MaxArtworkDimension
+            || (long)decoded.PixelWidth * decoded.PixelHeight > MaxArtworkPixels)
+        {
+            return null;
+        }
+
+        return new ArtistArtworkInfo(
+            artistId,
+            data,
+            sourcePage.AbsoluteUri,
+            ReadMetadataText(imageInfo.ExtMetadata ?? [], "Artist", "Credit", 200),
+            ReadMetadataText(imageInfo.ExtMetadata ?? [], "LicenseShortName", null, 80),
+            ReadHttpsUrl(imageInfo.ExtMetadata ?? [], "LicenseUrl"),
+            string.Empty,
+            decoded.PixelWidth,
+            decoded.PixelHeight);
+    }
+
+    private void CacheGallery(string artistId, IReadOnlyList<ArtistArtworkInfo> photos)
+    {
+        var bytes = photos.Sum(photo => photo.Data.LongLength);
+        lock (_cacheSync)
+        {
+            if (_galleryCache.TryGetValue(artistId, out var previous))
+            {
+                _cachedGalleryBytes -= previous.Sum(photo => photo.Data.LongLength);
+            }
+            else
+            {
+                _galleryCacheOrder.Enqueue(artistId);
+            }
+
+            _galleryCache[artistId] = photos;
+            _cachedGalleryBytes += bytes;
+            while ((_galleryCache.Count > MaxCachedGalleryEntries
+                    || _cachedGalleryBytes > MaxCachedGalleryBytes)
+                   && _galleryCacheOrder.TryDequeue(out var oldest))
+            {
+                if (_galleryCache.Remove(oldest, out var evicted))
+                {
+                    _cachedGalleryBytes -= evicted.Sum(photo => photo.Data.LongLength);
+                }
+            }
+        }
+    }
+
+    private static string NormalizeFileTitleKey(string fileTitle) =>
+        fileTitle.Trim().Replace('_', ' ');
 
     public void Dispose()
     {
@@ -305,6 +834,12 @@ public sealed class ArtistArtworkService : IDisposable
             _cache.Clear();
             _cacheOrder.Clear();
             _cachedArtworkBytes = 0;
+            _galleryCache.Clear();
+            _galleryCacheOrder.Clear();
+            _cachedGalleryBytes = 0;
+            _largePreviewCache.Clear();
+            _largePreviewCacheOrder.Clear();
+            _cachedLargePreviewBytes = 0;
         }
 
         if (_ownsHttpClient)
@@ -495,7 +1030,7 @@ public sealed class ArtistArtworkService : IDisposable
         }
     }
 
-    private static Uri BuildMetadataUri(string fileTitle)
+    private static Uri BuildMetadataUri(string fileTitle, int width = DefaultPreviewWidth)
     {
         var query = string.Join(
             '&',
@@ -505,9 +1040,27 @@ public sealed class ArtistArtworkService : IDisposable
             "redirects=1",
             "prop=imageinfo",
             "iiprop=url%7Csize%7Cmime%7Cextmetadata",
-            "iiurlwidth=512",
+            $"iiurlwidth={width}",
             "iiextmetadatafilter=Artist%7CCredit%7CLicenseShortName%7CLicenseUrl%7CAttributionRequired",
             "titles=" + Uri.EscapeDataString(fileTitle));
+        return new Uri("https://commons.wikimedia.org/w/api.php?" + query);
+    }
+
+    private static Uri BuildCategoryPhotosUri(string categoryName)
+    {
+        var query = string.Join(
+            '&',
+            "action=query",
+            "format=json",
+            "formatversion=2",
+            "generator=categorymembers",
+            "gcmtype=file",
+            "gcmlimit=24",
+            "gcmtitle=" + Uri.EscapeDataString("Category:" + categoryName.Trim()),
+            "prop=imageinfo",
+            "iiprop=url%7Csize%7Cmime%7Cextmetadata",
+            $"iiurlwidth={DefaultPreviewWidth}",
+            "iiextmetadatafilter=Artist%7CCredit%7CLicenseShortName%7CLicenseUrl%7CAttributionRequired");
         return new Uri("https://commons.wikimedia.org/w/api.php?" + query);
     }
 
@@ -689,7 +1242,7 @@ public sealed class ArtistArtworkService : IDisposable
         public Dictionary<string, List<WikidataStatement?>>? Claims { get; init; }
     }
 
-    private sealed class WikidataStatement
+    internal sealed class WikidataStatement
     {
         [JsonPropertyName("rank")]
         public string? Rank { get; init; }
@@ -698,7 +1251,7 @@ public sealed class ArtistArtworkService : IDisposable
         public WikidataSnak? MainSnak { get; init; }
     }
 
-    private sealed class WikidataSnak
+    internal sealed class WikidataSnak
     {
         [JsonPropertyName("snaktype")]
         public string? SnakType { get; init; }
@@ -707,7 +1260,7 @@ public sealed class ArtistArtworkService : IDisposable
         public WikidataDataValue? DataValue { get; init; }
     }
 
-    private sealed class WikidataDataValue
+    internal sealed class WikidataDataValue
     {
         [JsonPropertyName("value")]
         public JsonElement Value { get; init; }
@@ -727,6 +1280,9 @@ public sealed class ArtistArtworkService : IDisposable
 
     private sealed class CommonsPage
     {
+        [JsonPropertyName("title")]
+        public string? Title { get; init; }
+
         [JsonPropertyName("imageinfo")]
         public List<CommonsImageInfo>? ImageInfo { get; init; } = [];
     }

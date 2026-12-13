@@ -72,9 +72,10 @@ public sealed class MusicBrainzService : IDisposable
         }
     }
 
-    private readonly record struct ArtworkFetch(byte[]? Data, ArtworkFetchOutcome Outcome)
+    private readonly record struct ArtworkFetch(byte[]? Data, ArtworkFetchOutcome Outcome, string ResolvedUrl = "")
     {
-        public static ArtworkFetch Retrieved(byte[] data) => new(data, ArtworkFetchOutcome.Retrieved);
+        public static ArtworkFetch Retrieved(byte[] data, string resolvedUrl = "") =>
+            new(data, ArtworkFetchOutcome.Retrieved, resolvedUrl);
         public static readonly ArtworkFetch NotAvailable = new(null, ArtworkFetchOutcome.NotAvailable);
         public static readonly ArtworkFetch Failed = new(null, ArtworkFetchOutcome.Failed);
     }
@@ -170,6 +171,22 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var result = await FetchTrackCoverArtworkWithUrlAsync(
+            title, artist, album, duration, cancellationToken);
+        return result?.Data;
+    }
+
+    /// <summary>
+    /// Resolves the now-playing recording, downloads its release front cover,
+    /// and returns both the encoded image bytes and the final resolved HTTPS URL.
+    /// </summary>
+    public async Task<OnlineCoverArtLookupResult?> FetchTrackCoverArtworkWithUrlAsync(
+        string title,
+        string artist,
+        string album,
+        TimeSpan duration,
+        CancellationToken cancellationToken = default)
+    {
         var match = await FindRecordingAsync(
             title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
         if (match?.Release is null)
@@ -178,7 +195,64 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         var artwork = await FetchReleaseArtworkAsync(match.Release, cancellationToken, includeDisc: false);
-        return artwork.Cover.Data;
+        if (artwork.Cover.Outcome != ArtworkFetchOutcome.Retrieved || artwork.Cover.Data is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        return new OnlineCoverArtLookupResult(
+            artwork.Cover.Data,
+            artwork.Cover.ResolvedUrl,
+            "MusicBrainz");
+    }
+
+    /// <summary>
+    /// Resolves only the final HTTPS image URL of the now-playing recording's
+    /// release front cover without downloading the image body. Used when only a
+    /// remote URL is needed (for example Discord Rich Presence when in-app online
+    /// cover art is turned off).
+    /// </summary>
+    public async Task<string?> FetchTrackCoverArtworkUrlAsync(
+        string title,
+        string artist,
+        string album,
+        TimeSpan duration,
+        CancellationToken cancellationToken = default)
+    {
+        var match = await FindRecordingAsync(
+            title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
+        if (match?.Release is null)
+        {
+            return null;
+        }
+
+        return await ResolveReleaseCoverArtworkUrlAsync(match.Release, cancellationToken);
+    }
+
+    public static string BuildRecordingUrl(string? recordingId) =>
+        BuildEntityUrl("recording", recordingId);
+
+    public static string BuildArtistUrl(string? artistId) =>
+        BuildEntityUrl("artist", artistId);
+
+    public static string BuildReleaseUrl(string? releaseId) =>
+        BuildEntityUrl("release", releaseId);
+
+    public static string BuildReleaseGroupUrl(string? releaseGroupId) =>
+        BuildEntityUrl("release-group", releaseGroupId);
+
+    public static string BuildLabelUrl(string? labelId) =>
+        BuildEntityUrl("label", labelId);
+
+    public static string BuildWorkUrl(string? workId) =>
+        BuildEntityUrl("work", workId);
+
+    private static string BuildEntityUrl(string entityType, string? id)
+    {
+        var cleaned = Clean(id);
+        return cleaned.Length > 0
+            ? $"https://musicbrainz.org/{entityType}/{Uri.EscapeDataString(cleaned)}"
+            : string.Empty;
     }
 
     public async Task<MusicBrainzTrackInfo?> FetchTrackInfoAsync(
@@ -213,7 +287,53 @@ public sealed class MusicBrainzService : IDisposable
             Clean(trackLocation.Track?.Number),
             trackLocation.Medium?.TrackCount is > 0
                 ? trackLocation.Medium.TrackCount.Value.ToString(CultureInfo.InvariantCulture)
-                : string.Empty);
+                : string.Empty,
+            MapReleaseReferences(recording.Releases));
+    }
+
+    public async Task<MusicBrainzTrackDetails> FetchTrackDetailsAsync(
+        string recordingId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(recordingId))
+        {
+            throw new ArgumentException("A MusicBrainz recording ID is required.", nameof(recordingId));
+        }
+
+        var uri = new Uri(
+            $"https://musicbrainz.org/ws/2/recording/{Uri.EscapeDataString(recordingId.Trim())}?inc=artist-credits+releases+isrcs+annotation+genres+tags+ratings+artist-rels+url-rels+work-rels+work-level-rels&fmt=json");
+        using var response = await SendMusicBrainzAsync(uri, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var payload = await ReadMusicBrainzPayloadAsync<RecordingResult>(response, cancellationToken);
+        if (string.IsNullOrWhiteSpace(payload.Id))
+        {
+            throw new InvalidDataException("MusicBrainz returned an invalid recording response.");
+        }
+
+        var works = MapWorks(payload.Relations);
+        var recordingWikipedia = FindWikipediaUrl(payload.Relations);
+        var recordingWikidata = FindWikidataUrl(payload.Relations);
+        var wikipediaUrl = recordingWikipedia.Length > 0
+            ? recordingWikipedia
+            : works.Select(work => work.WikipediaUrl).FirstOrDefault(url => url.Length > 0) ?? string.Empty;
+        var wikidataUrl = recordingWikidata.Length > 0
+            ? recordingWikidata
+            : works.Select(work => work.WikidataUrl).FirstOrDefault(url => url.Length > 0) ?? string.Empty;
+        var allUrlRelations = payload.Relations
+            .Concat(payload.Relations
+                .Where(relation => relation.Work is not null)
+                .SelectMany(relation => relation.Work!.Relations));
+
+        return new MusicBrainzTrackDetails(
+            Clean(payload.Id),
+            Clean(payload.Annotation),
+            MapRating(payload.Rating),
+            MapCredits(payload.Relations),
+            works,
+            MapReleaseReferences(payload.Releases),
+            MapExternalLinks(allUrlRelations),
+            wikipediaUrl,
+            wikidataUrl);
     }
 
     public async Task<MusicBrainzArtistInfo> FetchArtistInfoAsync(
@@ -226,7 +346,7 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/artist/{Uri.EscapeDataString(artistId.Trim())}?inc=aliases+annotation+genres+tags+url-rels&fmt=json");
+            $"https://musicbrainz.org/ws/2/artist/{Uri.EscapeDataString(artistId.Trim())}?inc=aliases+annotation+genres+tags+url-rels+artist-rels+release-groups+ratings&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var payload = await ReadMusicBrainzPayloadAsync<ArtistResult>(response, cancellationToken);
@@ -235,6 +355,7 @@ public sealed class MusicBrainzService : IDisposable
             throw new InvalidDataException("MusicBrainz returned an invalid artist response.");
         }
 
+        var imagePageUrls = FindArtistImagePageUrls(payload.Relations);
         return new MusicBrainzArtistInfo(
             Clean(payload.Id),
             Clean(payload.Name),
@@ -250,10 +371,16 @@ public sealed class MusicBrainzService : IDisposable
             payload.LifeSpan?.Ended ?? false,
             Clean(payload.Disambiguation),
             Clean(payload.Annotation),
-            FindArtistImagePageUrl(payload.Relations),
-            FindArtistWikidataUrl(payload.Relations),
+            imagePageUrls.FirstOrDefault() ?? string.Empty,
+            FindWikidataUrl(payload.Relations),
             NormalizeStrings(payload.Aliases.Select(alias => alias.Name)),
-            MapGenres(payload.Genres, payload.Tags));
+            MapGenres(payload.Genres, payload.Tags),
+            imagePageUrls.Skip(1).ToArray(),
+            FindWikipediaUrl(payload.Relations),
+            MapRating(payload.Rating),
+            MapArtistRelations(payload.Relations),
+            MapReleaseGroups(payload.ReleaseGroups),
+            MapExternalLinks(payload.Relations));
     }
 
     public async Task<MusicBrainzAlbumInfo> FetchAlbumInfoAsync(
@@ -268,7 +395,7 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(releaseId.Trim())}?inc=artist-credits+labels+recordings+release-groups+genres+tags&fmt=json");
+            $"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(releaseId.Trim())}?inc=artist-credits+labels+recordings+release-groups+genres+tags+annotation+url-rels&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var release = await ReadMusicBrainzPayloadAsync<ReleaseResult>(response, cancellationToken);
@@ -284,7 +411,8 @@ public sealed class MusicBrainzService : IDisposable
         var labels = release.LabelInfo
             .Select(item => new MusicBrainzLabelInfo(
                 Clean(item.Label?.Name),
-                Clean(item.CatalogNumber)))
+                Clean(item.CatalogNumber),
+                Clean(item.Label?.Id)))
             .Where(item => item.Name.Length > 0 || item.CatalogNumber.Length > 0)
             .ToArray();
         var formats = NormalizeStrings(release.Media.Select(medium => medium.Format));
@@ -316,7 +444,12 @@ public sealed class MusicBrainzService : IDisposable
                 release.Tags),
             tracks,
             artwork.Cover.Data,
-            artwork.Cover.Outcome);
+            artwork.Cover.Outcome,
+            Clean(release.Annotation),
+            FindWikipediaUrl(release.Relations),
+            FindWikidataUrl(release.Relations),
+            MapArtistCredits(release.ArtistCredit),
+            MapExternalLinks(release.Relations));
     }
 
     private async Task<MatchedRecording?> FindRecordingAsync(
@@ -399,7 +532,7 @@ public sealed class MusicBrainzService : IDisposable
             .FirstOrDefault();
     }
 
-    private static bool AlbumTitleMatches(string? candidate, string requested)
+    internal static bool AlbumTitleMatches(string? candidate, string requested)
     {
         return MetadataTextEquals(candidate, requested)
             || MetadataTextEquals(
@@ -407,7 +540,7 @@ public sealed class MusicBrainzService : IDisposable
                 StripAlbumEditionQualifier(requested));
     }
 
-    private static string StripAlbumEditionQualifier(string value)
+    internal static string StripAlbumEditionQualifier(string value)
     {
         var current = value.Trim();
         while (true)
@@ -433,8 +566,13 @@ public sealed class MusicBrainzService : IDisposable
 
     private static bool IsUnrequestedAlternateVersion(RecordingResult recording, string requestedTitle)
     {
-        var labels = AlternateVersionLabels($"{recording.Title} {recording.Disambiguation}");
-        return labels.Count > 0 && !labels.IsSubsetOf(AlternateVersionLabels(requestedTitle));
+        return HasUnrequestedAlternateVersion($"{recording.Title} {recording.Disambiguation}", requestedTitle);
+    }
+
+    internal static bool HasUnrequestedAlternateVersion(string? candidateText, string? requestedTitle)
+    {
+        var labels = AlternateVersionLabels(candidateText ?? string.Empty);
+        return labels.Count > 0 && !labels.IsSubsetOf(AlternateVersionLabels(requestedTitle ?? string.Empty));
     }
 
     private static HashSet<string> AlternateVersionLabels(string value)
@@ -468,14 +606,17 @@ public sealed class MusicBrainzService : IDisposable
         var metadataFailed = false;
         try
         {
-            using var response = await SendArtworkRequestAsync(
+            var (response, _) = await SendArtworkRequestAsync(
                 new Uri($"https://coverartarchive.org/release/{release.Id}/"),
                 "application/json",
                 cancellationToken);
-            if (response.StatusCode != HttpStatusCode.NotFound)
+            using (response)
             {
-                response.EnsureSuccessStatusCode();
-                payload = await response.Content.ReadFromJsonAsync<CoverArtResponse>(cancellationToken: cancellationToken);
+                if (response.StatusCode != HttpStatusCode.NotFound)
+                {
+                    response.EnsureSuccessStatusCode();
+                    payload = await response.Content.ReadFromJsonAsync<CoverArtResponse>(cancellationToken: cancellationToken);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -575,6 +716,146 @@ public sealed class MusicBrainzService : IDisposable
             "release-group", releaseGroupId, "cover-release-group-front", releaseId, cancellationToken);
     }
 
+    private async Task<string?> ResolveReleaseCoverArtworkUrlAsync(
+        ReleaseResult release,
+        CancellationToken cancellationToken)
+    {
+        CoverArtResponse? payload = null;
+        try
+        {
+            var (response, _) = await SendArtworkRequestAsync(
+                new Uri($"https://coverartarchive.org/release/{release.Id}/"),
+                "application/json",
+                cancellationToken);
+            using (response)
+            {
+                if (response.StatusCode != HttpStatusCode.NotFound)
+                {
+                    response.EnsureSuccessStatusCode();
+                    payload = await response.Content.ReadFromJsonAsync<CoverArtResponse>(cancellationToken: cancellationToken);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalArtworkFailure(ex))
+        {
+            _diagnostics.RecordArtworkFailure(
+                "metadata-url", release.Id, ArtworkOriginHost, ExtractStatusCode(ex), ex.GetType().Name);
+        }
+
+        var front = payload?.Images.FirstOrDefault(image => image.Approved && image.Front)
+            ?? payload?.Images.FirstOrDefault(image => image.Approved && image.Types.Contains("Front", StringComparer.OrdinalIgnoreCase));
+        if (front is not null)
+        {
+            var candidates = new[]
+            {
+                front.Thumbnails.GetValueOrDefault("500"),
+                front.Thumbnails.GetValueOrDefault("1200"),
+                front.Image
+            };
+            var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var candidate in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(candidate)
+                    || !attempted.Add(candidate)
+                    || !Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
+                {
+                    continue;
+                }
+
+                var resolved = await TryResolveArtworkImageUrlAsync(uri, "cover-indexed-url", release.Id, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                {
+                    return resolved;
+                }
+            }
+        }
+
+        var releaseFrontUrl = await TryResolveArtworkImageUrlAsync(
+            new Uri($"https://coverartarchive.org/release/{release.Id}/front-500"),
+            "cover-release-front-url",
+            release.Id,
+            cancellationToken);
+        if (!string.IsNullOrWhiteSpace(releaseFrontUrl))
+        {
+            return releaseFrontUrl;
+        }
+
+        var releaseGroupId = release.ReleaseGroup?.Id;
+        if (string.IsNullOrWhiteSpace(releaseGroupId))
+        {
+            return null;
+        }
+
+        return await TryResolveArtworkImageUrlAsync(
+            new Uri($"https://coverartarchive.org/release-group/{releaseGroupId}/front-500"),
+            "cover-release-group-front-url",
+            release.Id,
+            cancellationToken);
+    }
+
+    private async Task<string?> TryResolveArtworkImageUrlAsync(
+        Uri uri,
+        string stage,
+        string? releaseId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (response, finalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken, HttpMethod.Head);
+            using (response)
+            {
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+
+                if (response.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
+                {
+                    var (getResponse, getFinalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken, HttpMethod.Get);
+                    using (getResponse)
+                    {
+                        if (getResponse.StatusCode == HttpStatusCode.NotFound)
+                        {
+                            return null;
+                        }
+
+                        getResponse.EnsureSuccessStatusCode();
+                        ValidateArtworkContentType(getResponse);
+                        return getFinalUri.AbsoluteUri;
+                    }
+                }
+
+                response.EnsureSuccessStatusCode();
+                ValidateArtworkContentType(response);
+                return finalUri.AbsoluteUri;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalArtworkFailure(ex))
+        {
+            _diagnostics.RecordArtworkFailure(stage, releaseId, uri.Host, ExtractStatusCode(ex), ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private static void ValidateArtworkContentType(HttpResponseMessage response)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (!string.IsNullOrWhiteSpace(mediaType)
+            && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(mediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The artwork service returned an invalid image.");
+        }
+    }
+
     private async Task<ArtworkFetch> TryDownloadFrontAsync(
         string entity,
         string id,
@@ -585,14 +866,19 @@ public sealed class MusicBrainzService : IDisposable
         var uri = new Uri($"https://coverartarchive.org/{entity}/{id}/front-500");
         try
         {
-            using var response = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            var (response, finalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
+            using (response)
             {
-                return ArtworkFetch.NotAvailable;
-            }
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return ArtworkFetch.NotAvailable;
+                }
 
-            response.EnsureSuccessStatusCode();
-            return ArtworkFetch.Retrieved(await ReadArtworkBytesAsync(response, cancellationToken));
+                response.EnsureSuccessStatusCode();
+                return ArtworkFetch.Retrieved(
+                    await ReadArtworkBytesAsync(response, cancellationToken),
+                    finalUri.AbsoluteUri);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -630,14 +916,19 @@ public sealed class MusicBrainzService : IDisposable
 
             try
             {
-                using var response = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
-                if (response.StatusCode == HttpStatusCode.NotFound)
+                var (response, finalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
+                using (response)
                 {
-                    continue;
-                }
+                    if (response.StatusCode == HttpStatusCode.NotFound)
+                    {
+                        continue;
+                    }
 
-                response.EnsureSuccessStatusCode();
-                return ArtworkFetch.Retrieved(await ReadArtworkBytesAsync(response, cancellationToken));
+                    response.EnsureSuccessStatusCode();
+                    return ArtworkFetch.Retrieved(
+                        await ReadArtworkBytesAsync(response, cancellationToken),
+                        finalUri.AbsoluteUri);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -654,19 +945,22 @@ public sealed class MusicBrainzService : IDisposable
         return failed ? ArtworkFetch.Failed : ArtworkFetch.NotAvailable;
     }
 
-    private async Task<HttpResponseMessage> SendArtworkRequestAsync(
+    private async Task<(HttpResponseMessage Response, Uri FinalUri)> SendArtworkRequestAsync(
         Uri uri,
         string accept,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HttpMethod? method = null)
     {
+        var effectiveMethod = method ?? HttpMethod.Get;
         var target = NormalizeArtworkUri(uri);
         ThrowIfArtworkBackoffActive();
         for (var attempt = 1; ; attempt++)
         {
             HttpResponseMessage response;
+            Uri finalUri;
             try
             {
-                response = await SendArtworkRequestOnceAsync(target, accept, cancellationToken);
+                (response, finalUri) = await SendArtworkRequestOnceAsync(target, accept, effectiveMethod, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -682,7 +976,7 @@ public sealed class MusicBrainzService : IDisposable
 
             if (attempt >= MaxArtworkAttempts || !IsTransientArtworkStatus(response.StatusCode))
             {
-                return response;
+                return (response, finalUri);
             }
 
             // Cover Art Archive / Internet Archive can answer with a transient 429/503;
@@ -691,7 +985,7 @@ public sealed class MusicBrainzService : IDisposable
             var delay = GetArtworkRetryDelay(response, attempt);
             if (delay is null)
             {
-                return response;
+                return (response, finalUri);
             }
 
             response.Dispose();
@@ -702,15 +996,16 @@ public sealed class MusicBrainzService : IDisposable
         }
     }
 
-    private async Task<HttpResponseMessage> SendArtworkRequestOnceAsync(
+    private async Task<(HttpResponseMessage Response, Uri FinalUri)> SendArtworkRequestOnceAsync(
         Uri target,
         string accept,
+        HttpMethod method,
         CancellationToken cancellationToken)
     {
         var current = target;
         for (var redirectCount = 0; redirectCount <= MaxArtworkRedirects; redirectCount++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            using var request = new HttpRequestMessage(method, current);
             request.Headers.Accept.ParseAdd(accept);
             var response = await _httpClient.SendAsync(
                 request,
@@ -718,7 +1013,7 @@ public sealed class MusicBrainzService : IDisposable
                 cancellationToken);
             if (!IsRedirect(response.StatusCode))
             {
-                return response;
+                return (response, current);
             }
 
             var location = response.Headers.Location;
@@ -1242,8 +1537,10 @@ public sealed class MusicBrainzService : IDisposable
             .ToArray();
     }
 
-    private static string FindArtistImagePageUrl(IEnumerable<UrlRelationResult> relations)
+    private static IReadOnlyList<string> FindArtistImagePageUrls(IEnumerable<RelationResult> relations)
     {
+        var urls = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var relation in relations)
         {
             if (!string.Equals(relation.Type, "image", StringComparison.OrdinalIgnoreCase)
@@ -1267,13 +1564,17 @@ public sealed class MusicBrainzService : IDisposable
                 continue;
             }
 
-            return uri.GetLeftPart(UriPartial.Path);
+            var normalized = uri.GetLeftPart(UriPartial.Path);
+            if (seen.Add(normalized))
+            {
+                urls.Add(normalized);
+            }
         }
 
-        return string.Empty;
+        return urls;
     }
 
-    private static string FindArtistWikidataUrl(IEnumerable<UrlRelationResult> relations)
+    private static string FindWikidataUrl(IEnumerable<RelationResult> relations)
     {
         foreach (var relation in relations)
         {
@@ -1292,6 +1593,531 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         return string.Empty;
+    }
+
+    private static string FindWikipediaUrl(IEnumerable<RelationResult> relations)
+    {
+        string fallback = string.Empty;
+        foreach (var relation in relations)
+        {
+            if (!string.Equals(relation.Type, "wikipedia", StringComparison.OrdinalIgnoreCase)
+                || relation.Ended
+                || !string.IsNullOrWhiteSpace(relation.End))
+            {
+                continue;
+            }
+
+            if (!TryNormalizeWikipediaUrl(relation.Url?.Resource, out var normalized, out var isEnglish))
+            {
+                continue;
+            }
+
+            if (isEnglish)
+            {
+                return normalized;
+            }
+
+            if (fallback.Length == 0)
+            {
+                fallback = normalized;
+            }
+        }
+
+        return fallback;
+    }
+
+    internal static bool TryNormalizeWikipediaUrl(
+        string? value,
+        out string normalized,
+        out bool isEnglish)
+    {
+        normalized = string.Empty;
+        isEnglish = false;
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !uri.IsDefaultPort
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !uri.IdnHost.EndsWith(".wikipedia.org", StringComparison.OrdinalIgnoreCase)
+            || !uri.AbsolutePath.StartsWith("/wiki/", StringComparison.Ordinal)
+            || uri.AbsolutePath.Length <= "/wiki/".Length)
+        {
+            return false;
+        }
+
+        var subdomain = uri.IdnHost[..^".wikipedia.org".Length];
+        if (subdomain.Length is < 2 or > 12
+            || subdomain.Any(ch => !(char.IsAsciiLetterLower(ch) || ch == '-')))
+        {
+            return false;
+        }
+
+        normalized = uri.GetLeftPart(UriPartial.Path);
+        isEnglish = string.Equals(subdomain, "en", StringComparison.OrdinalIgnoreCase);
+        return true;
+    }
+
+    private static MusicBrainzRating? MapRating(RatingResult? rating)
+    {
+        if (rating is null || rating.VotesCount <= 0 || rating.Value is not > 0)
+        {
+            return null;
+        }
+
+        return new MusicBrainzRating(
+            Math.Clamp(rating.Value.Value, 0, 5),
+            rating.VotesCount);
+    }
+
+    private static IReadOnlyList<MusicBrainzCreditEntry> MapCredits(IEnumerable<RelationResult> relations)
+    {
+        var order = new List<(string Role, string ArtistKey)>();
+        var grouped = new Dictionary<(string Role, string ArtistKey), (string ArtistId, string ArtistName, List<string> Attributes)>();
+
+        foreach (var relation in relations)
+        {
+            if (relation.Artist is null)
+            {
+                continue;
+            }
+
+            var artistName = Clean(relation.Artist.Name);
+            var artistId = Clean(relation.Artist.Id);
+            if (artistName.Length == 0)
+            {
+                continue;
+            }
+
+            var role = FormatCreditRole(relation.Type);
+            if (role.Length == 0)
+            {
+                continue;
+            }
+
+            var artistKey = artistId.Length > 0
+                ? artistId.ToLowerInvariant()
+                : artistName.ToLowerInvariant();
+            var key = (role, artistKey);
+            if (!grouped.TryGetValue(key, out var entry))
+            {
+                entry = (artistId, artistName, []);
+                grouped[key] = entry;
+                order.Add(key);
+            }
+
+            foreach (var attribute in relation.Attributes)
+            {
+                var cleanedAttr = Clean(attribute);
+                if (cleanedAttr.Length > 0
+                    && !entry.Attributes.Contains(cleanedAttr, StringComparer.OrdinalIgnoreCase))
+                {
+                    entry.Attributes.Add(cleanedAttr);
+                }
+            }
+        }
+
+        return order
+            .Select(key =>
+            {
+                var entry = grouped[key];
+                return new MusicBrainzCreditEntry(
+                    key.Role,
+                    entry.ArtistId,
+                    entry.ArtistName,
+                    entry.Attributes.ToArray());
+            })
+            .Take(24)
+            .ToArray();
+    }
+
+    private static string FormatCreditRole(string? relationType)
+    {
+        var type = Clean(relationType).ToLowerInvariant();
+        return type switch
+        {
+            "producer" => "Producer",
+            "co-producer" => "Co-producer",
+            "executive producer" => "Executive producer",
+            "mix" => "Mixing",
+            "mastering" => "Mastering",
+            "recording" => "Recording",
+            "engineer" => "Engineer",
+            "audio" => "Audio",
+            "sound" => "Sound",
+            "composer" => "Composer",
+            "lyricist" => "Lyricist",
+            "writer" => "Writer",
+            "arranger" or "instrument arranger" or "vocal arranger" or "orchestrator" => "Arranger",
+            "vocal" => "Vocals",
+            "instrument" => "Instruments",
+            "performer" => "Performer",
+            "programming" => "Programming",
+            "remixer" => "Remixer",
+            "conductor" => "Conductor",
+            "chorus master" => "Chorus master",
+            "publisher" => "Publisher",
+            "translator" => "Translator",
+            "librettist" => "Librettist",
+            _ => string.Empty
+        };
+    }
+
+    private static IReadOnlyList<MusicBrainzWorkSummary> MapWorks(IEnumerable<RelationResult> relations)
+    {
+        var works = new List<MusicBrainzWorkSummary>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var relation in relations)
+        {
+            var work = relation.Work;
+            if (work is null)
+            {
+                continue;
+            }
+
+            var workId = Clean(work.Id);
+            var title = Clean(work.Title);
+            if (title.Length == 0 && workId.Length == 0)
+            {
+                continue;
+            }
+
+            var key = workId.Length > 0 ? workId : title;
+            if (!seen.Add(key))
+            {
+                continue;
+            }
+
+            works.Add(new MusicBrainzWorkSummary(
+                workId,
+                title,
+                Clean(work.Type),
+                NormalizeStrings(work.Languages),
+                NormalizeStrings(work.Iswcs),
+                MapCredits(work.Relations),
+                FindWikipediaUrl(work.Relations),
+                FindWikidataUrl(work.Relations)));
+        }
+
+        return works;
+    }
+
+    private static IReadOnlyList<MusicBrainzArtistRelation> MapArtistRelations(IEnumerable<RelationResult> relations)
+    {
+        var order = new List<(string ArtistKey, string Type, bool IsMemberOfTarget)>();
+        var merged = new Dictionary<(string ArtistKey, string Type, bool IsMemberOfTarget),
+            (string ArtistId, string Name, List<string> Attributes, string Begin, string End, bool Ended)>();
+
+        foreach (var relation in relations)
+        {
+            if (relation.Artist is null)
+            {
+                continue;
+            }
+
+            var rawType = Clean(relation.Type).ToLowerInvariant();
+            if (rawType is not ("member of band" or "founder" or "subgroup" or "collaboration"))
+            {
+                continue;
+            }
+
+            var artistId = Clean(relation.Artist.Id);
+            var artistName = Clean(relation.Artist.Name);
+            if (artistName.Length == 0)
+            {
+                continue;
+            }
+
+            // On MusicBrainz: for "member of band", direction="forward" means the subject
+            // is a member of the target band; direction="backward" means the target artist
+            // is a member of the subject band.
+            var isMemberOfTarget = string.Equals(relation.Direction, "forward", StringComparison.OrdinalIgnoreCase);
+            var artistKey = artistId.Length > 0 ? artistId.ToLowerInvariant() : artistName.ToLowerInvariant();
+            var key = (artistKey, rawType, isMemberOfTarget);
+            var begin = Clean(relation.Begin);
+            var end = Clean(relation.End);
+            var ended = relation.Ended || end.Length > 0;
+
+            if (!merged.TryGetValue(key, out var existing))
+            {
+                existing = (artistId, artistName, [], begin, end, ended);
+                merged[key] = existing;
+                order.Add(key);
+            }
+            else
+            {
+                // If any tenure for this member is still active, mark as active;
+                // keep the earliest begin date and latest end date.
+                var nextBegin = existing.Begin.Length == 0 || (begin.Length > 0 && string.CompareOrdinal(begin, existing.Begin) < 0)
+                    ? begin
+                    : existing.Begin;
+                var nextEnd = !ended || !existing.Ended
+                    ? string.Empty
+                    : (end.Length > 0 && string.CompareOrdinal(end, existing.End) > 0 ? end : existing.End);
+                existing = (existing.ArtistId, existing.Name, existing.Attributes, nextBegin, nextEnd, existing.Ended && ended);
+                merged[key] = existing;
+            }
+
+            foreach (var attr in relation.Attributes)
+            {
+                var cleanedAttr = Clean(attr);
+                if (cleanedAttr.Length > 0
+                    && !existing.Attributes.Contains(cleanedAttr, StringComparer.OrdinalIgnoreCase))
+                {
+                    existing.Attributes.Add(cleanedAttr);
+                }
+            }
+        }
+
+        return order
+            .Select(key =>
+            {
+                var item = merged[key];
+                return new MusicBrainzArtistRelation(
+                    item.ArtistId,
+                    item.Name,
+                    key.Type,
+                    key.IsMemberOfTarget,
+                    item.Attributes.ToArray(),
+                    item.Begin,
+                    item.End,
+                    item.Ended);
+            })
+            .OrderBy(item => item.Ended)
+            .ThenBy(item => item.BeginDate.Length == 0 ? 1 : 0)
+            .ThenBy(item => item.BeginDate, StringComparer.Ordinal)
+            .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(20)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<MusicBrainzReleaseGroupSummary> MapReleaseGroups(
+        IEnumerable<ReleaseGroupResult> groups)
+    {
+        return groups
+            .Select(group => new MusicBrainzReleaseGroupSummary(
+                Clean(group.Id),
+                Clean(group.Title),
+                Clean(group.FirstReleaseDate),
+                Clean(group.PrimaryType),
+                NormalizeStrings(group.SecondaryTypes)))
+            .Where(group => group.ReleaseGroupId.Length > 0 && group.Title.Length > 0)
+            .Where(group => !group.SecondaryTypes.Any(type =>
+                type.Equals("Bootleg", StringComparison.OrdinalIgnoreCase)))
+            .GroupBy(group => group.ReleaseGroupId, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderBy(group => GetReleaseGroupPriority(group))
+            .ThenByDescending(group => group.FirstReleaseDate, StringComparer.Ordinal)
+            .ThenBy(group => group.Title, StringComparer.OrdinalIgnoreCase)
+            .Take(16)
+            .ToArray();
+    }
+
+    private static int GetReleaseGroupPriority(MusicBrainzReleaseGroupSummary group)
+    {
+        var isStudio = group.SecondaryTypes.Count == 0;
+        if (string.Equals(group.PrimaryType, "Album", StringComparison.OrdinalIgnoreCase))
+        {
+            return isStudio ? 0 : 2;
+        }
+
+        if (string.Equals(group.PrimaryType, "EP", StringComparison.OrdinalIgnoreCase))
+        {
+            return isStudio ? 1 : 3;
+        }
+
+        if (string.Equals(group.PrimaryType, "Single", StringComparison.OrdinalIgnoreCase))
+        {
+            return 4;
+        }
+
+        return 5;
+    }
+
+    private static IReadOnlyList<MusicBrainzReleaseReference> MapReleaseReferences(
+        IEnumerable<ReleaseResult> releases)
+    {
+        return releases
+            .Select(release => new MusicBrainzReleaseReference(
+                Clean(release.Id),
+                Clean(release.ReleaseGroup?.Id),
+                Clean(release.Title),
+                Clean(release.Date),
+                Clean(release.ReleaseGroup?.PrimaryType),
+                Clean(release.Status)))
+            .Where(release => release.ReleaseId.Length > 0 && release.Title.Length > 0)
+            .Where(release => !string.Equals(release.Status, "Bootleg", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(release.Status, "Pseudo-Release", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(release => string.Equals(release.Status, "Official", StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(release => string.Equals(release.PrimaryType, "Album", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(release => release.Date.Length == 0 ? 1 : 0)
+            .ThenBy(release => release.Date, StringComparer.Ordinal)
+            .GroupBy(release => NormalizeMetadataText(release.Title), StringComparer.Ordinal)
+            .Select(group => group.First())
+            .Take(8)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<MusicBrainzExternalLink> MapExternalLinks(IEnumerable<RelationResult> relations)
+    {
+        var candidates = new List<(int Priority, MusicBrainzExternalLink Link)>();
+        var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var relation in relations)
+        {
+            if (relation.Ended || !string.IsNullOrWhiteSpace(relation.End))
+            {
+                continue;
+            }
+
+            var rawUrl = Clean(relation.Url?.Resource);
+            if (rawUrl.Length is 0 or > 512
+                || !Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps
+                || !uri.IsDefaultPort
+                || !string.IsNullOrEmpty(uri.UserInfo)
+                || rawUrl.Any(char.IsControl))
+            {
+                continue;
+            }
+
+            var classified = ClassifyExternalLink(relation.Type, uri);
+            if (classified is null)
+            {
+                continue;
+            }
+
+            var (priority, label, category) = classified.Value;
+            var absoluteUrl = uri.AbsoluteUri;
+            if (!seenUrls.Add(absoluteUrl))
+            {
+                continue;
+            }
+
+            // Avoid flooding the links bar with multiple language Wikipedias or duplicate domains.
+            if (string.Equals(label, "Wikipedia", StringComparison.Ordinal))
+            {
+                if (!uri.IdnHost.StartsWith("en.", StringComparison.OrdinalIgnoreCase)
+                    && candidates.Any(item => item.Link.Label == "Wikipedia"))
+                {
+                    continue;
+                }
+
+                if (uri.IdnHost.StartsWith("en.", StringComparison.OrdinalIgnoreCase))
+                {
+                    candidates.RemoveAll(item => item.Link.Label == "Wikipedia");
+                }
+            }
+            else if (!seenLabels.Add(label))
+            {
+                continue;
+            }
+
+            candidates.Add((priority, new MusicBrainzExternalLink(label, absoluteUrl, category)));
+        }
+
+        return candidates
+            .OrderBy(item => item.Priority)
+            .ThenBy(item => item.Link.Label, StringComparer.OrdinalIgnoreCase)
+            .Select(item => item.Link)
+            .Take(10)
+            .ToArray();
+    }
+
+    private static (int Priority, string Label, string Category)? ClassifyExternalLink(
+        string? relationType,
+        Uri uri)
+    {
+        var type = Clean(relationType).ToLowerInvariant();
+        var host = uri.IdnHost.ToLowerInvariant();
+        if (type == "image" || host == "commons.wikimedia.org")
+        {
+            return null;
+        }
+
+        return type switch
+        {
+            "official homepage" => (1, "Official website", "Official"),
+            "wikipedia" => TryNormalizeWikipediaUrl(uri.AbsoluteUri, out _, out _)
+                ? (2, "Wikipedia", "Reference")
+                : null,
+            "wikidata" => ArtistArtworkService.ParseWikidataEntityId(uri.AbsoluteUri).Length > 0
+                ? (3, "Wikidata", "Reference")
+                : null,
+            "discogs" => (4, "Discogs", "Reference"),
+            "allmusic" => (5, "AllMusic", "Reference"),
+            "last.fm" => (6, "Last.fm", "Reference"),
+            "bandcamp" => (7, "Bandcamp", "Listen"),
+            "soundcloud" => (10, "SoundCloud", "Listen"),
+            "youtube" or "youtube music" => (11, host.Contains("music.youtube.com") ? "YouTube Music" : "YouTube", "Listen"),
+            "imdb" => (12, "IMDb", "Reference"),
+            "lyrics" when host is "genius.com" or "www.genius.com" => (8, "Genius", "Reference"),
+            "streaming" or "free streaming" or "streaming music" or "purchase for download" or "download for free"
+                => ClassifyHostLink(host),
+            "social network" => ClassifySocialHostLink(host),
+            _ => null
+        };
+    }
+
+    private static (int Priority, string Label, string Category)? ClassifyHostLink(string host)
+    {
+        if (host is "open.spotify.com" or "play.spotify.com")
+        {
+            return (9, "Spotify", "Listen");
+        }
+
+        if (host is "music.apple.com" or "itunes.apple.com")
+        {
+            return (9, "Apple Music", "Listen");
+        }
+
+        if (host.EndsWith(".bandcamp.com", StringComparison.Ordinal) || host == "bandcamp.com")
+        {
+            return (7, "Bandcamp", "Listen");
+        }
+
+        if (host is "music.youtube.com")
+        {
+            return (11, "YouTube Music", "Listen");
+        }
+
+        if (host is "tidal.com" or "listen.tidal.com")
+        {
+            return (12, "TIDAL", "Listen");
+        }
+
+        if (host is "www.qobuz.com" or "open.qobuz.com")
+        {
+            return (12, "Qobuz", "Listen");
+        }
+
+        return null;
+    }
+
+    private static (int Priority, string Label, string Category)? ClassifySocialHostLink(string host)
+    {
+        if (host is "www.instagram.com" or "instagram.com")
+        {
+            return (20, "Instagram", "Social");
+        }
+
+        if (host is "x.com" or "twitter.com" or "www.twitter.com")
+        {
+            return (21, "X", "Social");
+        }
+
+        if (host is "bsky.app")
+        {
+            return (22, "Bluesky", "Social");
+        }
+
+        if (host is "www.tiktok.com" or "tiktok.com")
+        {
+            return (23, "TikTok", "Social");
+        }
+
+        return null;
     }
 
     private static string? ReadIsrc(JsonElement value)
@@ -1521,7 +2347,7 @@ public sealed class MusicBrainzService : IDisposable
         return string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TitleMatches(string? candidate, string? requested)
+    internal static bool TitleMatches(string? candidate, string? requested)
     {
         return MetadataTextEquals(candidate, requested)
             || MetadataTextEquals(
@@ -1560,14 +2386,14 @@ public sealed class MusicBrainzService : IDisposable
 
     private static readonly string[] ArtistListSeparators = [", ", " & ", "; ", " / ", " x "];
 
-    private static bool MetadataTextEquals(string? left, string? right)
+    internal static bool MetadataTextEquals(string? left, string? right)
     {
         var normalizedLeft = NormalizeMetadataText(left);
         return normalizedLeft.Length > 0
             && string.Equals(normalizedLeft, NormalizeMetadataText(right), StringComparison.Ordinal);
     }
 
-    private static string NormalizeMetadataText(string? value)
+    internal static string NormalizeMetadataText(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -1595,7 +2421,7 @@ public sealed class MusicBrainzService : IDisposable
         return normalized.ToString();
     }
 
-    private static string StripFeaturingQualifier(string value)
+    internal static string StripFeaturingQualifier(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -1682,6 +2508,12 @@ public sealed class MusicBrainzService : IDisposable
         [JsonPropertyName("disambiguation")]
         public string? Disambiguation { get; init; }
 
+        [JsonPropertyName("annotation")]
+        public string? Annotation { get; init; }
+
+        [JsonPropertyName("rating")]
+        public RatingResult? Rating { get; init; }
+
         [JsonPropertyName("isrcs")]
         public List<JsonElement> Isrcs { get; init; } = [];
 
@@ -1696,6 +2528,9 @@ public sealed class MusicBrainzService : IDisposable
 
         [JsonPropertyName("genres")]
         public List<TagResult> Genres { get; init; } = [];
+
+        [JsonPropertyName("relations")]
+        public List<RelationResult> Relations { get; init; } = [];
     }
 
     private sealed class ArtistCredit
@@ -1757,23 +2592,76 @@ public sealed class MusicBrainzService : IDisposable
         [JsonPropertyName("genres")]
         public List<TagResult> Genres { get; init; } = [];
 
+        [JsonPropertyName("rating")]
+        public RatingResult? Rating { get; init; }
+
+        [JsonPropertyName("release-groups")]
+        public List<ReleaseGroupResult> ReleaseGroups { get; init; } = [];
+
         [JsonPropertyName("relations")]
-        public List<UrlRelationResult> Relations { get; init; } = [];
+        public List<RelationResult> Relations { get; init; } = [];
     }
 
-    private sealed class UrlRelationResult
+    private sealed class RelationResult
     {
         [JsonPropertyName("type")]
         public string? Type { get; init; }
 
+        [JsonPropertyName("direction")]
+        public string? Direction { get; init; }
+
         [JsonPropertyName("ended")]
         public bool Ended { get; init; }
+
+        [JsonPropertyName("begin")]
+        public string? Begin { get; init; }
 
         [JsonPropertyName("end")]
         public string? End { get; init; }
 
+        [JsonPropertyName("attributes")]
+        public List<string> Attributes { get; init; } = [];
+
         [JsonPropertyName("url")]
         public UrlResult? Url { get; init; }
+
+        [JsonPropertyName("artist")]
+        public ArtistResult? Artist { get; init; }
+
+        [JsonPropertyName("work")]
+        public WorkResult? Work { get; init; }
+    }
+
+    private sealed class WorkResult
+    {
+        [JsonPropertyName("id")]
+        public string? Id { get; init; }
+
+        [JsonPropertyName("title")]
+        public string? Title { get; init; }
+
+        [JsonPropertyName("type")]
+        public string? Type { get; init; }
+
+        [JsonPropertyName("languages")]
+        public List<string> Languages { get; init; } = [];
+
+        [JsonPropertyName("iswcs")]
+        public List<string> Iswcs { get; init; } = [];
+
+        [JsonPropertyName("relations")]
+        public List<RelationResult> Relations { get; init; } = [];
+    }
+
+    private sealed class RatingResult
+    {
+        [JsonPropertyName("value")]
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public double? Value { get; init; }
+
+        [JsonPropertyName("votes-count")]
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
+        public int VotesCount { get; init; }
     }
 
     private sealed class UrlResult
@@ -1842,6 +2730,9 @@ public sealed class MusicBrainzService : IDisposable
         [JsonPropertyName("disambiguation")]
         public string? Disambiguation { get; init; }
 
+        [JsonPropertyName("annotation")]
+        public string? Annotation { get; init; }
+
         [JsonPropertyName("artist-credit")]
         public List<ArtistCredit> ArtistCredit { get; init; } = [];
 
@@ -1859,12 +2750,18 @@ public sealed class MusicBrainzService : IDisposable
 
         [JsonPropertyName("media")]
         public List<MediumResult> Media { get; init; } = [];
+
+        [JsonPropertyName("relations")]
+        public List<RelationResult> Relations { get; init; } = [];
     }
 
     private sealed class ReleaseGroupResult
     {
         [JsonPropertyName("id")]
         public string? Id { get; init; }
+
+        [JsonPropertyName("title")]
+        public string? Title { get; init; }
 
         [JsonPropertyName("primary-type")]
         public string? PrimaryType { get; init; }
@@ -1893,6 +2790,9 @@ public sealed class MusicBrainzService : IDisposable
 
     private sealed class LabelResult
     {
+        [JsonPropertyName("id")]
+        public string? Id { get; init; }
+
         [JsonPropertyName("name")]
         public string? Name { get; init; }
     }

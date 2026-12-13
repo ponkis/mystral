@@ -238,7 +238,9 @@ public partial class MainWindow
             CoverArt = pending.CoverArt,
             CoverArtFingerprint = pending.CoverArtFingerprint,
             SessionCoverArtFingerprint = pending.SessionCoverArtFingerprint,
-            IsCoverArtPending = pending.IsCoverArtPending
+            IsCoverArtPending = pending.IsCoverArtPending,
+            OnlineCoverArtUrl = pending.OnlineCoverArtUrl,
+            OnlineCoverArtResolved = pending.OnlineCoverArtResolved
         };
         Snapshot = presented;
         ApplySnapshot(presented);

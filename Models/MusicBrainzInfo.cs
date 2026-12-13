@@ -5,6 +5,76 @@ public sealed record MusicBrainzArtistCredit(
     string Name,
     string JoinPhrase);
 
+public sealed record MusicBrainzExternalLink(
+    string Label,
+    string Url,
+    string Category);
+
+public sealed record MusicBrainzRating(
+    double Value,
+    int VotesCount);
+
+public sealed record MusicBrainzCreditEntry(
+    string Role,
+    string ArtistId,
+    string ArtistName,
+    IReadOnlyList<string> Attributes);
+
+public sealed record MusicBrainzWorkSummary(
+    string WorkId,
+    string Title,
+    string Type,
+    IReadOnlyList<string> Languages,
+    IReadOnlyList<string> Iswcs,
+    IReadOnlyList<MusicBrainzCreditEntry> Credits,
+    string WikipediaUrl = "",
+    string WikidataUrl = "");
+
+public sealed record MusicBrainzReleaseReference(
+    string ReleaseId,
+    string ReleaseGroupId,
+    string Title,
+    string Date,
+    string PrimaryType,
+    string Status);
+
+public sealed record MusicBrainzTrackDetails(
+    string RecordingId,
+    string Annotation,
+    MusicBrainzRating? Rating,
+    IReadOnlyList<MusicBrainzCreditEntry> Credits,
+    IReadOnlyList<MusicBrainzWorkSummary> Works,
+    IReadOnlyList<MusicBrainzReleaseReference> Releases,
+    IReadOnlyList<MusicBrainzExternalLink> ExternalLinks,
+    string WikipediaUrl,
+    string WikidataUrl);
+
+public sealed record MusicBrainzArtistRelation(
+    string ArtistId,
+    string Name,
+    string RelationshipType,
+    bool IsMemberOfTarget,
+    IReadOnlyList<string> Attributes,
+    string BeginDate,
+    string EndDate,
+    bool Ended);
+
+public sealed record MusicBrainzReleaseGroupSummary(
+    string ReleaseGroupId,
+    string Title,
+    string FirstReleaseDate,
+    string PrimaryType,
+    IReadOnlyList<string> SecondaryTypes);
+
+public sealed record WikimediaSummaryInfo(
+    string Title,
+    string Description,
+    string Extract,
+    string PageUrl,
+    string SourceName,
+    string CommonsCategory = "",
+    IReadOnlyList<string>? WikidataImagePageUrls = null);
+
 public sealed record MusicBrainzTrackInfo(
     string RecordingId,
     string Title,
@@ -19,7 +89,8 @@ public sealed record MusicBrainzTrackInfo(
     string ReleaseGroupId,
     string Album,
     string TrackNumber,
-    string TrackTotal);
+    string TrackTotal,
+    IReadOnlyList<MusicBrainzReleaseReference>? Releases = null);
 
 public sealed record MusicBrainzArtistInfo(
     string ArtistId,
@@ -39,7 +110,13 @@ public sealed record MusicBrainzArtistInfo(
     string ImagePageUrl,
     string WikidataUrl,
     IReadOnlyList<string> Aliases,
-    IReadOnlyList<string> Genres);
+    IReadOnlyList<string> Genres,
+    IReadOnlyList<string>? AdditionalImagePageUrls = null,
+    string WikipediaUrl = "",
+    MusicBrainzRating? Rating = null,
+    IReadOnlyList<MusicBrainzArtistRelation>? ArtistRelations = null,
+    IReadOnlyList<MusicBrainzReleaseGroupSummary>? ReleaseGroups = null,
+    IReadOnlyList<MusicBrainzExternalLink>? ExternalLinks = null);
 
 public sealed record ArtistArtworkInfo(
     string ArtistId,
@@ -47,11 +124,15 @@ public sealed record ArtistArtworkInfo(
     string SourcePageUrl,
     string Attribution,
     string LicenseName,
-    string LicenseUrl);
+    string LicenseUrl,
+    string LargeImageUrl = "",
+    int PixelWidth = 0,
+    int PixelHeight = 0);
 
 public sealed record MusicBrainzLabelInfo(
     string Name,
-    string CatalogNumber);
+    string CatalogNumber,
+    string LabelId = "");
 
 public sealed record MusicBrainzAlbumTrack(
     string RecordingId,
@@ -84,4 +165,9 @@ public sealed record MusicBrainzAlbumInfo(
     IReadOnlyList<string> Genres,
     IReadOnlyList<MusicBrainzAlbumTrack> Tracks,
     byte[]? CoverArtwork,
-    ArtworkFetchOutcome CoverOutcome);
+    ArtworkFetchOutcome CoverOutcome,
+    string Annotation = "",
+    string WikipediaUrl = "",
+    string WikidataUrl = "",
+    IReadOnlyList<MusicBrainzArtistCredit>? ArtistCredits = null,
+    IReadOnlyList<MusicBrainzExternalLink>? ExternalLinks = null);

@@ -7,15 +7,23 @@ using Mystral.Services;
 
 namespace Mystral.Controls;
 
+public enum SocialProfilePresence
+{
+    Offline,
+    Online,
+    DoNotDisturb
+}
+
 public partial class SocialProfileFrame : UserControl
 {
     private const int FrameSize = 139;
-    private const int OnlineFrameCount = 40;
-    private const int OnlineFrameDurationMilliseconds = 42;
+    private const int AnimatedFrameCount = 40;
+    private const int FrameDurationMilliseconds = 42;
 
     private readonly ImageSource _offlineFrame;
     private readonly ImageSource _onlineFrameAnimation;
-    private bool? _isOnline;
+    private readonly ImageSource _doNotDisturbFrameAnimation;
+    private SocialProfilePresence? _presence;
     private long _transitionId;
 
     public SocialProfileFrame()
@@ -24,14 +32,15 @@ public partial class SocialProfileFrame : UserControl
 
         _offlineFrame = IconImageSource.LoadSiteImage("Resources/Images/XLFrameOffline.png");
         _onlineFrameAnimation = IconImageSource.LoadSiteImage("Resources/Images/XLFrameActiveAnimation.png");
+        _doNotDisturbFrameAnimation = IconImageSource.LoadSiteImage("Resources/Images/XLFrameDndAnimation.png");
 
         SetProfile(
-            isOnline: false,
+            SocialProfilePresence.Offline,
             IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png"),
             animate: false);
     }
 
-    public void SetProfile(bool isOnline, ImageSource profilePicture, bool animate)
+    public void SetProfile(SocialProfilePresence presence, ImageSource profilePicture, bool animate)
     {
         ArgumentNullException.ThrowIfNull(profilePicture);
 
@@ -40,22 +49,22 @@ public partial class SocialProfileFrame : UserControl
 
         // Aerochat's frame only reacts to actual status changes; refreshes that
         // keep the same presence must not restart or cut short a transition.
-        if (_isOnline == isOnline)
+        if (_presence == presence)
         {
             return;
         }
 
-        if (animate && _isOnline is not null)
+        if (animate && _presence is { } previousPresence)
         {
-            AnimatePresenceChange(isOnline);
+            AnimatePresenceChange(previousPresence, presence);
         }
         else
         {
             BeginAnimation(OpacityProperty, null);
-            ApplySettledPresence(isOnline);
+            ApplySettledPresence(presence);
         }
 
-        _isOnline = isOnline;
+        _presence = presence;
     }
 
     private void SetProfilePicture(ImageSource profilePicture, bool animate, long transitionId)
@@ -108,29 +117,31 @@ public partial class SocialProfileFrame : UserControl
         ProfilePictureImage.BeginAnimation(OpacityProperty, fadeOut);
     }
 
-    private void AnimatePresenceChange(bool isOnline)
+    private void AnimatePresenceChange(SocialProfilePresence previousPresence, SocialProfilePresence newPresence)
     {
-        // Match Aerochat's ProfilePictureFrame exactly: online always uses the
-        // non-looping animation sheet, including as the outgoing/settled source,
-        // and both tiles restart from frame zero when the status flips.
-        var wasOnline = _isOnline == true;
-        SetFrameSource(
-            FrontFrameImage,
-            wasOnline ? _onlineFrameAnimation : _offlineFrame);
+        // Match Aerochat's ProfilePictureFrame: active and DND presences always
+        // use their non-looping animation sheets, including as outgoing/settled
+        // sources, and both tiles restart from frame zero on a presence flip.
+        var wasAnimated = IsAnimatedPresence(previousPresence);
+        var isAnimated = IsAnimatedPresence(newPresence);
+        var previousSource = GetFrameSource(previousPresence);
+        var nextSource = GetFrameSource(newPresence);
+
+        SetFrameSource(FrontFrameImage, previousSource);
+        FrontFrameImage.BeginAnimation(OpacityProperty, null);
         FrontFrameTranslate.BeginAnimation(TranslateTransform.XProperty, null);
         FrontFrameTranslate.X = 0;
         FrontFrameImage.Opacity = 1;
 
-        SetFrameSource(
-            BackFrameImage,
-            isOnline ? _onlineFrameAnimation : _offlineFrame);
+        SetFrameSource(BackFrameImage, nextSource);
+        BackFrameImage.BeginAnimation(OpacityProperty, null);
         BackFrameTranslate.BeginAnimation(TranslateTransform.XProperty, null);
         BackFrameTranslate.X = 0;
         BackFrameImage.Opacity = 0;
 
-        var newFrameCount = isOnline ? OnlineFrameCount : 1;
-        var halfTimeMilliseconds = newFrameCount * OnlineFrameDurationMilliseconds / 2.0;
-        var crossFadeDelayMilliseconds = wasOnline
+        var newFrameCount = isAnimated ? GetFrameCount(nextSource) : 1;
+        var halfTimeMilliseconds = newFrameCount * FrameDurationMilliseconds / 2.0;
+        var crossFadeDelayMilliseconds = wasAnimated
             ? halfTimeMilliseconds
             : halfTimeMilliseconds / 2.0;
         var crossFadeDelay = TimeSpan.FromMilliseconds(crossFadeDelayMilliseconds);
@@ -152,7 +163,7 @@ public partial class SocialProfileFrame : UserControl
             });
 
         var currentOpacity = Opacity;
-        var targetOpacity = isOnline ? 1 : 0.5;
+        var targetOpacity = GetTargetOpacity(newPresence);
         Opacity = targetOpacity;
         BeginAnimation(
             OpacityProperty,
@@ -164,52 +175,73 @@ public partial class SocialProfileFrame : UserControl
                 FillBehavior = FillBehavior.HoldEnd
             });
 
-        // Aerochat resets the outgoing tile too, so a formerly-online frame
+        // Aerochat resets the outgoing tile too, so a formerly-animated frame
         // replays its sheet while it fades instead of freezing on frame zero.
-        if (wasOnline)
+        if (wasAnimated)
         {
             FrontFrameTranslate.BeginAnimation(
                 TranslateTransform.XProperty,
-                CreateOnlineSpriteAnimation());
+                CreateSpriteAnimation(GetFrameCount(previousSource)));
         }
 
-        if (isOnline)
+        if (isAnimated)
         {
             BackFrameTranslate.BeginAnimation(
                 TranslateTransform.XProperty,
-                CreateOnlineSpriteAnimation());
+                CreateSpriteAnimation(newFrameCount));
         }
     }
 
-    private static DoubleAnimationUsingKeyFrames CreateOnlineSpriteAnimation()
+    private static DoubleAnimationUsingKeyFrames CreateSpriteAnimation(int frameCount)
     {
         var spriteAnimation = new DoubleAnimationUsingKeyFrames
         {
-            Duration = TimeSpan.FromMilliseconds(OnlineFrameCount * OnlineFrameDurationMilliseconds),
+            Duration = TimeSpan.FromMilliseconds(frameCount * FrameDurationMilliseconds),
             FillBehavior = FillBehavior.HoldEnd
         };
-        for (var frame = 0; frame < OnlineFrameCount; frame++)
+        for (var frame = 0; frame < frameCount; frame++)
         {
             spriteAnimation.KeyFrames.Add(new DiscreteDoubleKeyFrame(
                 -frame * FrameSize,
-                KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(frame * OnlineFrameDurationMilliseconds))));
+                KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(frame * FrameDurationMilliseconds))));
         }
 
         return spriteAnimation;
     }
 
-    private void ApplySettledPresence(bool isOnline)
+    private void ApplySettledPresence(SocialProfilePresence presence)
     {
         StopFrameAnimations();
-        Opacity = isOnline ? 1 : 0.5;
-        SetFrameSource(
-            BackFrameImage,
-            isOnline ? _onlineFrameAnimation : _offlineFrame);
+        Opacity = GetTargetOpacity(presence);
+        SetFrameSource(BackFrameImage, GetFrameSource(presence));
         BackFrameImage.Opacity = 1;
         BackFrameTranslate.X = 0;
         SetFrameSource(FrontFrameImage, null);
         FrontFrameImage.Opacity = 0;
         FrontFrameTranslate.X = 0;
+    }
+
+    private ImageSource GetFrameSource(SocialProfilePresence presence)
+    {
+        return presence switch
+        {
+            SocialProfilePresence.Online => _onlineFrameAnimation,
+            SocialProfilePresence.DoNotDisturb => _doNotDisturbFrameAnimation,
+            _ => _offlineFrame
+        };
+    }
+
+    private static bool IsAnimatedPresence(SocialProfilePresence presence) =>
+        presence != SocialProfilePresence.Offline;
+
+    private static double GetTargetOpacity(SocialProfilePresence presence) =>
+        presence == SocialProfilePresence.Offline ? 0.5 : 1;
+
+    private static int GetFrameCount(ImageSource source)
+    {
+        return source is BitmapSource bitmap && bitmap.PixelWidth >= FrameSize
+            ? Math.Max(1, bitmap.PixelWidth / FrameSize)
+            : AnimatedFrameCount;
     }
 
     private static void SetFrameSource(Image image, ImageSource? source)
