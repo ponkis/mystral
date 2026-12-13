@@ -1,5 +1,10 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace Mystral.Infrastructure.Audio;
 
@@ -222,6 +227,10 @@ internal static class ProcessIdentityInterop
 /// <summary>Resolves an AppUserModelID through the shell's Applications folder.</summary>
 internal static class AppUserModelInterop
 {
+    private const int SigdnNormalDisplay = 0;
+    private const int SiigbfBiggerSizeOk = 0x00000001;
+    private const int SiigbfIconOnly = 0x00000004;
+
     private static readonly Guid ShellItem2Id = new("7E9FB0D3-919F-4307-AB2E-9B1860310C93");
 
     // PKEY_Link_TargetParsingPath {B9B4B3FC-2B51-4A42-B5D8-324146AFCF25}, 2
@@ -232,6 +241,13 @@ internal static class AppUserModelInterop
     {
         public readonly Guid FormatId = formatId;
         public readonly int PropertyId = propertyId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct NativeSize(int width, int height)
+    {
+        public readonly int Width = width;
+        public readonly int Height = height;
     }
 
     [ComImport]
@@ -259,6 +275,15 @@ internal static class AppUserModelInterop
         [PreserveSig] int GetString(ref PropertyKey key, out IntPtr value);
     }
 
+    [ComImport]
+    [Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemImageFactory
+    {
+        [PreserveSig]
+        int GetImage(NativeSize size, int flags, out IntPtr hBitmap);
+    }
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
     private static extern int SHCreateItemFromParsingName(
         string path,
@@ -266,42 +291,44 @@ internal static class AppUserModelInterop
         ref Guid riid,
         [MarshalAs(UnmanagedType.Interface)] out IShellItem2 item);
 
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr hObject);
+
     /// <summary>The executable a desktop app's Start menu entry points to, or empty.</summary>
     public static string TryGetTargetPath(string appUserModelId)
     {
+        return TryGetAppInfo(appUserModelId).TargetPath;
+    }
+
+    /// <summary>
+    /// Reads the shell display name and desktop target executable path for an AppUserModelID.
+    /// </summary>
+    public static (string DisplayName, string TargetPath) TryGetAppInfo(string appUserModelId)
+    {
         if (string.IsNullOrWhiteSpace(appUserModelId))
         {
-            return string.Empty;
+            return (string.Empty, string.Empty);
         }
 
         IShellItem2? item = null;
         try
         {
             var riid = ShellItem2Id;
-            if (SHCreateItemFromParsingName(@"shell:AppsFolder\" + appUserModelId, IntPtr.Zero, ref riid, out item) != 0
+            if (SHCreateItemFromParsingName(@"shell:AppsFolder\" + appUserModelId.Trim(), IntPtr.Zero, ref riid, out item) != 0
                 || item is null)
             {
-                return string.Empty;
+                return (string.Empty, string.Empty);
             }
 
+            var displayName = ReadCoTaskString(item.GetDisplayName(SigdnNormalDisplay, out var namePtr), namePtr);
             var key = LinkTargetParsingPath;
-            if (item.GetString(ref key, out var value) != 0 || value == IntPtr.Zero)
-            {
-                return string.Empty;
-            }
-
-            try
-            {
-                return Marshal.PtrToStringUni(value) ?? string.Empty;
-            }
-            finally
-            {
-                Marshal.FreeCoTaskMem(value);
-            }
+            var targetPath = ReadCoTaskString(item.GetString(ref key, out var pathPtr), pathPtr);
+            return (displayName, targetPath);
         }
         catch (Exception exception) when (exception is COMException or InvalidCastException or ArgumentException)
         {
-            return string.Empty;
+            return (string.Empty, string.Empty);
         }
         finally
         {
@@ -309,6 +336,106 @@ internal static class AppUserModelInterop
             {
                 Marshal.ReleaseComObject(item);
             }
+        }
+    }
+
+    /// <summary>Extracts a small frozen icon for an AppUserModelID from the shell Applications folder.</summary>
+    public static ImageSource? TryGetIcon(string appUserModelId, int pixelSize = 16)
+    {
+        if (string.IsNullOrWhiteSpace(appUserModelId) || pixelSize <= 0)
+        {
+            return null;
+        }
+
+        IShellItem2? item = null;
+        var hBitmap = IntPtr.Zero;
+        try
+        {
+            var riid = ShellItem2Id;
+            if (SHCreateItemFromParsingName(@"shell:AppsFolder\" + appUserModelId.Trim(), IntPtr.Zero, ref riid, out item) != 0
+                || item is not IShellItemImageFactory imageFactory)
+            {
+                return null;
+            }
+
+            if (imageFactory.GetImage(
+                    new NativeSize(pixelSize, pixelSize),
+                    SiigbfIconOnly | SiigbfBiggerSizeOk,
+                    out hBitmap) != 0
+                || hBitmap == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            var source = Imaging.CreateBitmapSourceFromHBitmap(
+                hBitmap,
+                IntPtr.Zero,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromWidthAndHeight(pixelSize, pixelSize));
+            source.Freeze();
+            return source;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (hBitmap != IntPtr.Zero)
+            {
+                DeleteObject(hBitmap);
+            }
+
+            if (item is not null)
+            {
+                Marshal.ReleaseComObject(item);
+            }
+        }
+    }
+
+    /// <summary>Extracts a small frozen icon from an executable file on disk.</summary>
+    public static ImageSource? TryExtractExecutableIcon(string executablePath, int pixelSize = 16)
+    {
+        if (string.IsNullOrWhiteSpace(executablePath) || pixelSize <= 0 || !File.Exists(executablePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(executablePath);
+            if (icon is null)
+            {
+                return null;
+            }
+
+            var source = Imaging.CreateBitmapSourceFromHIcon(
+                icon.Handle,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromWidthAndHeight(pixelSize, pixelSize));
+            source.Freeze();
+            return source;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string ReadCoTaskString(int hresult, IntPtr pointer)
+    {
+        if (pointer == IntPtr.Zero)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return hresult == 0 ? (Marshal.PtrToStringUni(pointer) ?? string.Empty).Trim() : string.Empty;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(pointer);
         }
     }
 }

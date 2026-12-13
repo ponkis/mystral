@@ -103,9 +103,18 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private int _trackEnrichmentGeneration;
     private int _artistEnrichmentGeneration;
     private int _albumEnrichmentGeneration;
+    private int _albumTrackBatchGeneration;
     private int _animationGeneration;
     private long _artistPhotoCachedPixels;
     private long _artistGalleryCachedPixels;
+    private string _renderedArtistId = string.Empty;
+    private string _renderedAlbumReleaseId = string.Empty;
+    private string _artistEnrichmentInFlightId = string.Empty;
+    private BitmapSource? _lastBackdropArtwork;
+    private bool _hasAppliedBackdropTint;
+    private StackPanel? _albumEnrichmentTopSlot;
+    private StackPanel? _albumEnrichmentMidSlot;
+    private StackPanel? _albumEnrichmentBottomSlot;
     private bool _isLoaded;
     private bool _isActive;
     private bool _isHeroTransitioning;
@@ -127,7 +136,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     internal Image ArtworkLoadingSpinner => HeroArtLoadingSpinner;
 
-    internal Visual ShellMaterialVisual => InfoShellSurface;
+    internal Visual ShellMaterialVisual => InfoShellMaterial;
 
     internal Brush ShellBorderBrush => InfoShell.BorderBrush;
 
@@ -184,6 +193,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var key = CreateSnapshotKey(snapshot);
         var isSameTrack = _hasSnapshot
             && string.Equals(key, _snapshotKey, StringComparison.Ordinal);
+        var previousCover = _snapshot.CoverArt;
+        var previousSelectedIndex = InfoTabs.SelectedIndex;
         _hasSnapshot = true;
         _snapshot = snapshot;
 
@@ -194,10 +205,23 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
         if (isSameTrack)
         {
-            UpdateHeroForSelectedPage();
+            var coverChanged = !ReferenceEquals(previousCover, snapshot.CoverArt);
+            var pageChanged = InfoTabs.SelectedIndex != previousSelectedIndex;
+            if (coverChanged || pageChanged)
+            {
+                UpdateHeroForSelectedPage();
+            }
+
             if (_isActive && _isLoaded)
             {
-                _ = _trackInfo is null ? LoadTrackAsync() : EnsureSelectedPageLoadedAsync();
+                if (_trackInfo is null)
+                {
+                    _ = LoadTrackAsync();
+                }
+                else if (pageChanged || IsSelectedPageUnloaded())
+                {
+                    _ = EnsureSelectedPageLoadedAsync();
+                }
             }
             return;
         }
@@ -219,6 +243,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     internal void Deactivate()
     {
         _isActive = false;
+        _albumTrackBatchGeneration++;
+        _hasAppliedBackdropTint = false;
+        _lastBackdropArtwork = null;
         ClosePhotoPreviewWindow();
         HideArtistPictureLoading(immediately: true);
         _isHeroTransitioning = false;
@@ -227,6 +254,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _trackLookupInFlightKey = string.Empty;
         _artistLookupInFlightId = string.Empty;
         _albumLookupInFlightId = string.Empty;
+        _artistEnrichmentInFlightId = string.Empty;
     }
 
     internal void PlayExitAnimation(Rect artworkTarget, BitmapSource? compactArtwork, Action completed)
@@ -511,6 +539,27 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         }
     }
 
+    private bool IsSelectedPageUnloaded()
+    {
+        if (InfoTabs.SelectedItem == ArtistTab)
+        {
+            var selectedId = (ArtistSelector.SelectedItem as MusicBrainzArtistCredit)?.ArtistId
+                ?? _trackInfo?.ArtistCredits.FirstOrDefault()?.ArtistId
+                ?? string.Empty;
+            return selectedId.Length > 0
+                && !string.Equals(_renderedArtistId, selectedId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (InfoTabs.SelectedItem == AlbumTab)
+        {
+            var releaseId = _trackInfo?.ReleaseId ?? string.Empty;
+            return releaseId.Length > 0
+                && !string.Equals(_renderedAlbumReleaseId, releaseId, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
+
     private async Task EnsureSelectedPageLoadedAsync()
     {
         if (_trackInfo is null)
@@ -551,11 +600,20 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
         if (!force && _artistCache.TryGetValue(credit.ArtistId, out var cached))
         {
-            PopulateArtistDetails(cached, _trackInfo.Artist);
+            if (!string.Equals(_renderedArtistId, cached.ArtistId, StringComparison.OrdinalIgnoreCase)
+                || ArtistDetailsPanel.Children.Count == 0)
+            {
+                PopulateArtistDetails(cached, _trackInfo.Artist);
+            }
+
             SetArtistReady();
             UpdateHeaderForSelectedPage();
             UpdateHeroForSelectedPage();
-            _ = LoadArtistEnrichmentAsync(cached, _trackLookupGeneration);
+            if (NeedsArtistEnrichment(cached))
+            {
+                _ = LoadArtistEnrichmentAsync(cached, _trackLookupGeneration);
+            }
+
             await LoadArtistPhotoForCachedInfoAsync(cached);
             return;
         }
@@ -838,7 +896,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
         if (!force && _albumInfo is not null)
         {
-            PopulateAlbumDetails(_albumInfo);
+            if (!string.Equals(_renderedAlbumReleaseId, _albumInfo.ReleaseId, StringComparison.OrdinalIgnoreCase)
+                || AlbumDetailsPanel.Children.Count == 0)
+            {
+                PopulateAlbumDetails(_albumInfo);
+            }
+
             SetAlbumReady();
             UpdateHeaderForSelectedPage();
             return;
@@ -1059,6 +1122,25 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         }
     }
 
+    private bool NeedsArtistEnrichment(MusicBrainzArtistInfo info)
+    {
+        if (string.Equals(_artistEnrichmentInFlightId, info.ArtistId, StringComparison.OrdinalIgnoreCase)
+            && _artistEnrichmentCts is { IsCancellationRequested: false })
+        {
+            return false;
+        }
+
+        var needsSummary = !_artistSummaryCache.ContainsKey(info.ArtistId)
+            && _wikimediaSummaryService is not null
+            && (!string.IsNullOrWhiteSpace(info.WikipediaUrl) || !string.IsNullOrWhiteSpace(info.WikidataUrl));
+        var needsLastFm = !_artistLastFmCache.ContainsKey(info.ArtistId)
+            && _lastFmService is { IsConfigured: true, IsKeyRefused: false };
+        var needsGallery = !_artistGalleryCache.ContainsKey(info.ArtistId)
+            && _artistArtworkService is not null
+            && HasArtistPhotoSource(info);
+        return needsSummary || needsLastFm || needsGallery;
+    }
+
     private async Task LoadArtistEnrichmentAsync(MusicBrainzArtistInfo info, int trackGeneration)
     {
         if (!_isActive || string.IsNullOrWhiteSpace(info.ArtistId))
@@ -1072,6 +1154,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistEnrichmentCts = cts;
         var enrichmentGeneration = ++_artistEnrichmentGeneration;
         var artistId = info.ArtistId;
+        _artistEnrichmentInFlightId = artistId;
 
         bool IsStillCurrent()
         {
@@ -1226,6 +1309,13 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         catch (ObjectDisposedException) when (cts.IsCancellationRequested)
         {
         }
+        finally
+        {
+            if (ReferenceEquals(_artistEnrichmentCts, cts))
+            {
+                _artistEnrichmentInFlightId = string.Empty;
+            }
+        }
     }
 
     private async Task LoadAlbumEnrichmentAsync(MusicBrainzAlbumInfo info, int trackGeneration)
@@ -1283,7 +1373,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
             if (changed)
             {
-                PopulateAlbumDetails(info);
+                RefreshAlbumEnrichmentSlots(info);
             }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -1364,7 +1454,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
         var valueBlock = new TextBlock
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(235, 241, 239)),
+            Foreground = PrimaryTextBrush,
             FontSize = prominent ? 14 : 13,
             FontWeight = prominent ? FontWeights.SemiBold : FontWeights.Normal,
             Text = value,
@@ -1383,7 +1473,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         {
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, prominent ? 2 : 1, 0, 0),
-            Foreground = new SolidColorBrush(Color.FromRgb(157, 177, 182)),
+            Foreground = LabelTextBrush,
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
             Text = label
@@ -1443,14 +1533,17 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return null;
         }
 
-        BitmapSource source;
-        try
+        if (!FlagBitmapCache.TryGetValue(flagCode, out var source))
         {
-            source = (BitmapSource)IconImageSource.LoadSiteImage($"Resources/Flags/{flagCode}.png");
-        }
-        catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidCastException)
-        {
-            return null;
+            try
+            {
+                source = (BitmapSource)IconImageSource.LoadSiteImage($"Resources/Flags/{flagCode}.png");
+                FlagBitmapCache[flagCode] = source;
+            }
+            catch (Exception ex) when (ex is IOException or NotSupportedException or InvalidCastException)
+            {
+                return null;
+            }
         }
 
         const double height = 20;
@@ -1458,13 +1551,17 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var aspect = source.PixelHeight > 0 ? (double)source.PixelWidth / source.PixelHeight : 1.5;
         var width = Math.Round(Math.Clamp(height * aspect, 20, 34));
 
+        var faceClip = CreateFrozenRoundedClip(width, height, cornerRadius);
+        var opacityMask = new ImageBrush(source) { Stretch = Stretch.UniformToFill };
+        opacityMask.Freeze();
+
         var face = new Grid
         {
             Width = width,
             Height = height,
-            Clip = new RectangleGeometry(new Rect(0, 0, width, height), cornerRadius, cornerRadius),
+            Clip = faceClip,
             // Keeps the gloss and bevel off transparent areas of non-rectangular flags (Nepal).
-            OpacityMask = new ImageBrush(source) { Stretch = Stretch.UniformToFill }
+            OpacityMask = opacityMask
         };
 
         var image = new Image
@@ -1478,43 +1575,17 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         face.Children.Add(image);
 
         // Lower shading gives the face some curvature under the highlight.
-        face.Children.Add(new Border
-        {
-            Background = new LinearGradientBrush(
-                new GradientStopCollection
-                {
-                    new(Color.FromArgb(0, 0, 0, 0), 0.45),
-                    new(Color.FromArgb(70, 0, 0, 0), 1.0)
-                },
-                new Point(0, 0),
-                new Point(0, 1))
-        });
+        face.Children.Add(new Border { Background = FlagLowerShadeBrush });
 
         // Glass highlight: bright upper half ending in a hard edge at the middle.
-        face.Children.Add(new Border
-        {
-            Background = new LinearGradientBrush(
-                new GradientStopCollection
-                {
-                    new(Color.FromArgb(170, 255, 255, 255), 0.0),
-                    new(Color.FromArgb(70, 255, 255, 255), 0.48),
-                    new(Color.FromArgb(0, 255, 255, 255), 0.5),
-                    new(Color.FromArgb(0, 255, 255, 255), 0.82),
-                    new(Color.FromArgb(40, 255, 255, 255), 1.0)
-                },
-                new Point(0, 0),
-                new Point(0, 1))
-        });
+        face.Children.Add(new Border { Background = FlagHighlightBrush });
 
         // Bevel: light top rim fading into a darker bottom rim.
         face.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(cornerRadius),
             BorderThickness = new Thickness(1),
-            BorderBrush = new LinearGradientBrush(
-                Color.FromArgb(150, 255, 255, 255),
-                Color.FromArgb(120, 0, 0, 0),
-                90)
+            BorderBrush = FlagBevelBrush
         });
 
         var countryName = GetCountryDisplayName(countryCode);
@@ -1525,14 +1596,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             Margin = new Thickness(0, 0, 0, 1),
             Child = face,
             ToolTip = countryName,
-            Effect = new DropShadowEffect
-            {
-                BlurRadius = 4,
-                ShadowDepth = 1,
-                Direction = 270,
-                Opacity = 0.5,
-                Color = Colors.Black
-            }
+            Effect = FlagShadow
         };
         System.Windows.Automation.AutomationProperties.SetName(container, countryName);
         return container;
@@ -1609,7 +1673,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             Margin = new Thickness(3, 7, 8, 8),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Foreground = new SolidColorBrush(Color.FromRgb(183, 197, 200)),
+            Foreground = TrackNumberBrush,
             FontSize = 11.5,
             Text = number
         });
@@ -1617,7 +1681,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var titlePanel = new StackPanel { Margin = new Thickness(0, 5, 10, 6) };
         var titleBlock = new MarqueeText
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(239, 244, 242)),
+            Foreground = TrackTitleBrush,
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
             Text = track.Title
@@ -1625,11 +1689,11 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var trackRecordingUrl = MusicBrainzService.BuildRecordingUrl(track.RecordingId);
         if (MusicInfoLinks.TryNormalizeExternalUri(trackRecordingUrl, out var trackUri))
         {
-            var defaultTitleBrush = titleBlock.Foreground;
             titleBlock.Cursor = Cursors.Hand;
             titleBlock.ToolTip = $"Open {track.Title} on MusicBrainz";
             titleBlock.MouseEnter += (_, _) => titleBlock.Foreground = LinkBrush;
-            titleBlock.MouseLeave += (_, _) => titleBlock.Foreground = defaultTitleBrush;
+            titleBlock.MouseLeave += (_, _) => titleBlock.Foreground = TrackTitleBrush;
+            titleBlock.MouseLeftButtonDown += (_, e) => e.Handled = true;
             titleBlock.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
@@ -1647,7 +1711,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             titlePanel.Children.Add(new MarqueeText
             {
                 FontSize = 10.5,
-                Foreground = new SolidColorBrush(Color.FromRgb(183, 198, 201)),
+                Foreground = TrackArtistBrush,
                 Text = trackArtist
             });
         }
@@ -1660,7 +1724,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             Margin = new Thickness(4, 7, 9, 8),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Foreground = new SolidColorBrush(Color.FromRgb(190, 203, 205)),
+            Foreground = TrackDurationBrush,
             FontSize = 11.5,
             Text = FormatDuration(track.Duration)
         };
@@ -1710,6 +1774,13 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     private void ResetDetails()
     {
+        _albumTrackBatchGeneration++;
+        _renderedArtistId = string.Empty;
+        _renderedAlbumReleaseId = string.Empty;
+        _artistEnrichmentInFlightId = string.Empty;
+        _albumEnrichmentTopSlot = null;
+        _albumEnrichmentMidSlot = null;
+        _albumEnrichmentBottomSlot = null;
         _trackInfo = null;
         _trackDetails = null;
         _trackSummary = null;
@@ -1927,31 +1998,57 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         SetBackdropArtwork(photo.Artwork);
     }
 
+    private void HeroArtworkImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (TryGetHeroArtistPreviewContext(out _, out _))
+        {
+            // Prevent MainWindow.Window_MouseLeftButtonDown from starting DragMove and swallowing click-up.
+            e.Handled = true;
+        }
+    }
+
     private void HeroArtworkImage_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (InfoTabs.SelectedItem != ArtistTab || _isHeroTransitioning)
-        {
-            return;
-        }
-
-        var selectedCredit = ArtistSelector.SelectedItem as MusicBrainzArtistCredit
-            ?? _trackInfo?.ArtistCredits.FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(selectedCredit?.ArtistId))
-        {
-            return;
-        }
-
-        var photos = GetAvailableArtistPhotos(selectedCredit.ArtistId);
-        if (photos.Count == 0)
+        if (!TryGetHeroArtistPreviewContext(out var artistName, out var photos))
         {
             return;
         }
 
         e.Handled = true;
-        var artistName = _artistCache.TryGetValue(selectedCredit.ArtistId, out var artistInfo)
-            ? FirstNonEmpty(artistInfo.Name, selectedCredit.Name, _snapshot.Artist)
-            : FirstNonEmpty(selectedCredit.Name, _snapshot.Artist);
         OpenArtistPhotoPreview(artistName, photos, 0);
+    }
+
+    private bool TryGetHeroArtistPreviewContext(
+        out string artistName,
+        out IReadOnlyList<ArtistPreviewPhotoItem> photos)
+    {
+        artistName = string.Empty;
+        photos = [];
+        if (InfoTabs.SelectedItem != ArtistTab || _isHeroTransitioning)
+        {
+            return false;
+        }
+
+        var selectedCredit = ArtistSelector.SelectedItem as MusicBrainzArtistCredit
+            ?? _trackInfo?.ArtistCredits.FirstOrDefault();
+        var artistId = !string.IsNullOrWhiteSpace(selectedCredit?.ArtistId)
+            ? selectedCredit.ArtistId
+            : _lastArtistPictureArtistId;
+        if (string.IsNullOrWhiteSpace(artistId))
+        {
+            return false;
+        }
+
+        photos = GetAvailableArtistPhotos(artistId);
+        if (photos.Count == 0)
+        {
+            return false;
+        }
+
+        artistName = _artistCache.TryGetValue(artistId, out var artistInfo)
+            ? FirstNonEmpty(artistInfo.Name, selectedCredit?.Name, _snapshot.Artist)
+            : FirstNonEmpty(selectedCredit?.Name, _lastArtistPictureArtistName, _snapshot.Artist);
+        return true;
     }
 
     private static string? FormatArtistPhotoTooltip(ArtistHeroPhoto photo)
@@ -1982,6 +2079,13 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
     private void SetBackdropArtwork(BitmapSource? artwork)
     {
+        if (_hasAppliedBackdropTint && ReferenceEquals(artwork, _lastBackdropArtwork))
+        {
+            return;
+        }
+
+        _lastBackdropArtwork = artwork;
+        _hasAppliedBackdropTint = true;
         BlurredCoverImage.Source = artwork;
         ApplyArtworkTint(artwork);
     }
@@ -2065,6 +2169,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistLookupCts?.Cancel();
         _artistEnrichmentCts?.Cancel();
         _artistEnrichmentGeneration++;
+        _artistEnrichmentInFlightId = string.Empty;
+        _renderedArtistId = string.Empty;
         ArtistDetailsPanel.Children.Clear();
         ArtistScrollViewer.ScrollToTop();
         UpdateHeaderForSelectedPage();
@@ -2139,7 +2245,10 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     {
         _isActive = false;
         _animationGeneration++;
-        ClosePhotoPreviewWindow();
+        _albumTrackBatchGeneration++;
+        _hasAppliedBackdropTint = false;
+        _lastBackdropArtwork = null;
+        ClosePhotoPreviewWindow(immediate: true);
         CancelLookups();
         _trackLookupCts?.Dispose();
         _artistLookupCts?.Dispose();

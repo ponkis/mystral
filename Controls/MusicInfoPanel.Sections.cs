@@ -5,6 +5,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using Mystral.Models;
 using Mystral.Services;
 using Mystral.Views;
@@ -28,6 +29,79 @@ public partial class MusicInfoPanel
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
+    }
+
+    private static readonly SolidColorBrush TrackNumberBrush = CreateFrozenBrush(Color.FromRgb(183, 197, 200));
+    private static readonly SolidColorBrush TrackTitleBrush = CreateFrozenBrush(Color.FromRgb(239, 244, 242));
+    private static readonly SolidColorBrush TrackArtistBrush = CreateFrozenBrush(Color.FromRgb(183, 198, 201));
+    private static readonly SolidColorBrush TrackDurationBrush = CreateFrozenBrush(Color.FromRgb(190, 203, 205));
+    private static readonly DropShadowEffect SectionHeaderShadow = CreateFrozenDropShadow(2, 1, 0.42);
+    private static readonly DropShadowEffect FlagShadow = CreateFrozenDropShadow(4, 1, 0.50, 270);
+    private static readonly LinearGradientBrush FlagLowerShadeBrush = CreateFrozenLinearGradient(
+        new Point(0, 0),
+        new Point(0, 1),
+        (Color.FromArgb(0, 0, 0, 0), 0.45),
+        (Color.FromArgb(70, 0, 0, 0), 1.0));
+    private static readonly LinearGradientBrush FlagHighlightBrush = CreateFrozenLinearGradient(
+        new Point(0, 0),
+        new Point(0, 1),
+        (Color.FromArgb(170, 255, 255, 255), 0.0),
+        (Color.FromArgb(70, 255, 255, 255), 0.48),
+        (Color.FromArgb(0, 255, 255, 255), 0.5),
+        (Color.FromArgb(0, 255, 255, 255), 0.82),
+        (Color.FromArgb(40, 255, 255, 255), 1.0));
+    private static readonly LinearGradientBrush FlagBevelBrush = CreateFrozenLinearGradient(
+        new Point(0, 0),
+        new Point(0, 1),
+        (Color.FromArgb(150, 255, 255, 255), 0.0),
+        (Color.FromArgb(120, 0, 0, 0), 1.0));
+    private static readonly RectangleGeometry GalleryThumbnailClip = CreateFrozenRoundedClip(88, 68, 5, 1, 1);
+    private static readonly Dictionary<string, BitmapSource> FlagBitmapCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static DropShadowEffect CreateFrozenDropShadow(
+        double blurRadius,
+        double shadowDepth,
+        double opacity,
+        double direction = 315)
+    {
+        var effect = new DropShadowEffect
+        {
+            BlurRadius = blurRadius,
+            ShadowDepth = shadowDepth,
+            Direction = direction,
+            Opacity = opacity,
+            Color = Colors.Black
+        };
+        effect.Freeze();
+        return effect;
+    }
+
+    private static LinearGradientBrush CreateFrozenLinearGradient(
+        Point start,
+        Point end,
+        params (Color Color, double Offset)[] stops)
+    {
+        var collection = new GradientStopCollection(stops.Length);
+        foreach (var (color, offset) in stops)
+        {
+            collection.Add(new GradientStop(color, offset));
+        }
+
+        var brush = new LinearGradientBrush(collection, start, end);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static RectangleGeometry CreateFrozenRoundedClip(
+        double width,
+        double height,
+        double radius,
+        double offsetX = 0,
+        double offsetY = 0)
+    {
+        var clip = new RectangleGeometry(new Rect(offsetX, offsetY, width, height), radius, radius);
+        clip.Freeze();
+        return clip;
     }
 
     private void PopulateTrackDetails(MusicBrainzTrackInfo info)
@@ -285,16 +359,15 @@ public partial class MusicInfoPanel
         }
 
         UpdateArtistIdentity(info.Name);
+        _renderedArtistId = info.ArtistId;
         RestoreScrollOffset(ArtistScrollViewer, scrollOffset);
     }
 
     private void PopulateAlbumDetails(MusicBrainzAlbumInfo info)
     {
         var scrollOffset = AlbumScrollViewer.VerticalOffset;
+        _albumTrackBatchGeneration++;
         AlbumDetailsPanel.Children.Clear();
-
-        var summary = _albumSummary;
-        var lastFm = _albumLastFm;
 
         AddSection(AlbumDetailsPanel, "Album");
         AddLinkedDetail(
@@ -322,15 +395,9 @@ public partial class MusicInfoPanel
         AddDetail(AlbumDetailsPanel, "Length", FormatAlbumTrackSummary(info));
         AddDetail(AlbumDetailsPanel, "Edition", info.Disambiguation);
 
-        // About
-        var descriptionEntities = BuildAlbumDescriptionEntities(info);
-        AddAboutSection(
-            AlbumDetailsPanel,
-            summary,
-            info.Annotation,
-            lastFm?.Summary,
-            lastFm?.Url,
-            descriptionEntities);
+        // Dynamic enrichment slot for About (updated in place without rebuilding track rows).
+        _albumEnrichmentTopSlot = new StackPanel();
+        AlbumDetailsPanel.Children.Add(_albumEnrichmentTopSlot);
 
         // Edition & release details
         var hasReleaseDetails = info.Labels.Count > 0
@@ -352,58 +419,118 @@ public partial class MusicInfoPanel
             AddDetail(AlbumDetailsPanel, "Barcode", info.Barcode);
         }
 
-        // Genres & tags
-        var combinedTags = MergeDistinctStrings(info.Genres, lastFm?.Tags);
-        if (combinedTags.Count > 0)
-        {
-            AddSection(AlbumDetailsPanel, "Genres & tags");
-            AddTagChips(AlbumDetailsPanel, combinedTags);
-        }
+        // Dynamic enrichment slot for Genres & tags + optional Last.fm stats.
+        _albumEnrichmentMidSlot = new StackPanel();
+        AlbumDetailsPanel.Children.Add(_albumEnrichmentMidSlot);
 
-        // Optional Last.fm stats
-        if (lastFm is not null && (lastFm.Listeners > 0 || lastFm.PlayCount > 0 || lastFm.UserPlayCount is > 0))
-        {
-            AddSection(AlbumDetailsPanel, "Listening stats");
-            AddStatsStrip(AlbumDetailsPanel, lastFm.Listeners, lastFm.PlayCount, lastFm.UserPlayCount);
-        }
-
-        // Track list
+        // Track list: render the first batch immediately so the viewport fills without stalling,
+        // and append any remaining tracks on large releases in background batches.
         if (info.Tracks.Count > 0)
         {
             AddSection(AlbumDetailsPanel, "Track list");
+            var trackListHost = new StackPanel();
+            AlbumDetailsPanel.Children.Add(trackListHost);
+
             var showMediumHeaders = info.Tracks
                 .Select(track => track.MediumPosition)
                 .Distinct()
                 .Skip(1)
                 .Any();
-            var currentMedium = -1;
             var currentRecordingId = _trackInfo?.RecordingId;
-            foreach (var track in info.Tracks)
+            var batchGeneration = _albumTrackBatchGeneration;
+            const int initialBatchSize = 20;
+            const int backgroundBatchSize = 20;
+            var currentMedium = -1;
+
+            void AppendRange(int startIndex, int count)
             {
-                if (showMediumHeaders && track.MediumPosition != currentMedium)
+                var endIndex = Math.Min(startIndex + count, info.Tracks.Count);
+                for (var i = startIndex; i < endIndex; i++)
                 {
-                    currentMedium = track.MediumPosition;
-                    AddAlbumMediumHeader(AlbumDetailsPanel, track);
+                    var track = info.Tracks[i];
+                    if (showMediumHeaders && track.MediumPosition != currentMedium)
+                    {
+                        currentMedium = track.MediumPosition;
+                        AddAlbumMediumHeader(trackListHost, track);
+                    }
+
+                    var isCurrentTrack = !string.IsNullOrWhiteSpace(currentRecordingId)
+                        && string.Equals(
+                            track.RecordingId,
+                            currentRecordingId,
+                            StringComparison.OrdinalIgnoreCase);
+                    AddAlbumTrack(trackListHost, track, info.Artist, isCurrentTrack);
                 }
 
-                var isCurrentTrack = !string.IsNullOrWhiteSpace(currentRecordingId)
-                    && string.Equals(
-                        track.RecordingId,
-                        currentRecordingId,
-                        StringComparison.OrdinalIgnoreCase);
-                AddAlbumTrack(AlbumDetailsPanel, track, info.Artist, isCurrentTrack);
+                if (endIndex < info.Tracks.Count)
+                {
+                    Dispatcher.BeginInvoke(
+                        System.Windows.Threading.DispatcherPriority.Background,
+                        new Action(() =>
+                        {
+                            if (_isActive && batchGeneration == _albumTrackBatchGeneration)
+                            {
+                                AppendRange(endIndex, backgroundBatchSize);
+                            }
+                        }));
+                }
             }
+
+            AppendRange(0, initialBatchSize);
         }
 
-        // Links
+        // Dynamic enrichment slot for Links.
+        _albumEnrichmentBottomSlot = new StackPanel();
+        AlbumDetailsPanel.Children.Add(_albumEnrichmentBottomSlot);
+
+        RefreshAlbumEnrichmentSlots(info);
+        _renderedAlbumReleaseId = info.ReleaseId;
+        RestoreScrollOffset(AlbumScrollViewer, scrollOffset);
+    }
+
+    private void RefreshAlbumEnrichmentSlots(MusicBrainzAlbumInfo info)
+    {
+        if (_albumEnrichmentTopSlot is null
+            || _albumEnrichmentMidSlot is null
+            || _albumEnrichmentBottomSlot is null)
+        {
+            return;
+        }
+
+        var summary = _albumSummary;
+        var lastFm = _albumLastFm;
+
+        _albumEnrichmentTopSlot.Children.Clear();
+        var descriptionEntities = BuildAlbumDescriptionEntities(info);
+        AddAboutSection(
+            _albumEnrichmentTopSlot,
+            summary,
+            info.Annotation,
+            lastFm?.Summary,
+            lastFm?.Url,
+            descriptionEntities);
+
+        _albumEnrichmentMidSlot.Children.Clear();
+        var combinedTags = MergeDistinctStrings(info.Genres, lastFm?.Tags);
+        if (combinedTags.Count > 0)
+        {
+            AddSection(_albumEnrichmentMidSlot, "Genres & tags");
+            AddTagChips(_albumEnrichmentMidSlot, combinedTags);
+        }
+
+        if (lastFm is not null && (lastFm.Listeners > 0 || lastFm.PlayCount > 0 || lastFm.UserPlayCount is > 0))
+        {
+            AddSection(_albumEnrichmentMidSlot, "Listening stats");
+            AddStatsStrip(_albumEnrichmentMidSlot, lastFm.Listeners, lastFm.PlayCount, lastFm.UserPlayCount);
+        }
+
+        _albumEnrichmentBottomSlot.Children.Clear();
         var links = BuildAlbumLinks(info, summary, lastFm);
         if (links.Count > 0)
         {
-            AddSection(AlbumDetailsPanel, "Links");
-            AddExternalLinkButtons(AlbumDetailsPanel, links);
+            AddSection(_albumEnrichmentBottomSlot, "Links");
+            AddExternalLinkButtons(_albumEnrichmentBottomSlot, links);
         }
-
-        RestoreScrollOffset(AlbumScrollViewer, scrollOffset);
     }
 
     private IReadOnlyList<ArtistPreviewPhotoItem> GetAvailableArtistPhotos(string artistId)
@@ -452,30 +579,43 @@ public partial class MusicInfoPanel
             {
                 Source = photo.Preview,
                 Stretch = Stretch.UniformToFill,
-                Width = 88,
-                Height = 68
+                Width = 90,
+                Height = 70,
+                Clip = GalleryThumbnailClip
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 
-            var tile = new Border
+            var borderOverlay = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                BorderThickness = new Thickness(1),
+                BorderBrush = ChipBorderBrush,
+                IsHitTestVisible = false
+            };
+
+            var tile = new Grid
             {
                 Width = 90,
                 Height = 70,
                 Margin = new Thickness(0, 0, 8, 8),
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                BorderBrush = ChipBorderBrush,
-                Background = StatCardBackgroundBrush,
-                ClipToBounds = true,
+                Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = string.IsNullOrWhiteSpace(photo.Attribution)
                     ? "Open larger preview"
-                    : $"{photo.Attribution}\nClick to open larger preview",
-                Child = image
+                    : $"{photo.Attribution}\nClick to open larger preview"
             };
+            tile.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Background = StatCardBackgroundBrush,
+                IsHitTestVisible = false
+            });
+            tile.Children.Add(image);
+            tile.Children.Add(borderOverlay);
 
-            tile.MouseEnter += (_, _) => tile.BorderBrush = Brushes.White;
-            tile.MouseLeave += (_, _) => tile.BorderBrush = ChipBorderBrush;
+            tile.MouseEnter += (_, _) => borderOverlay.BorderBrush = Brushes.White;
+            tile.MouseLeave += (_, _) => borderOverlay.BorderBrush = ChipBorderBrush;
+            tile.MouseLeftButtonDown += (_, e) => e.Handled = true;
             tile.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
@@ -533,7 +673,7 @@ public partial class MusicInfoPanel
         }
     }
 
-    private void ClosePhotoPreviewWindow()
+    private void ClosePhotoPreviewWindow(bool immediate = false)
     {
         if (_photoPreviewWindow is null)
         {
@@ -545,7 +685,14 @@ public partial class MusicInfoPanel
         window.Closed -= PhotoPreviewWindow_Closed;
         try
         {
-            window.Close();
+            if (immediate)
+            {
+                window.CloseImmediately();
+            }
+            else
+            {
+                window.Close();
+            }
         }
         catch (InvalidOperationException)
         {
@@ -563,13 +710,7 @@ public partial class MusicInfoPanel
             FontSize = 16.5,
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
-            Effect = new DropShadowEffect
-            {
-                BlurRadius = 2,
-                ShadowDepth = 1,
-                Opacity = 0.42,
-                Color = Colors.Black
-            },
+            Effect = SectionHeaderShadow,
             Text = title
         });
         container.Children.Add(new Border
@@ -1129,7 +1270,15 @@ public partial class MusicInfoPanel
 
     private static void AddExternalLinkButtons(Panel panel, IReadOnlyList<MusicBrainzExternalLink> links)
     {
-        var wrap = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
+        var block = new TextBlock
+        {
+            Margin = new Thickness(0, 1, 0, 6),
+            Foreground = SecondaryTextBrush,
+            FontSize = 12.5,
+            LineHeight = 21,
+            TextWrapping = TextWrapping.Wrap
+        };
+        var count = 0;
         foreach (var link in links)
         {
             if (!MusicInfoLinks.TryNormalizeExternalUri(link.Url, out var uri))
@@ -1137,49 +1286,22 @@ public partial class MusicInfoPanel
                 continue;
             }
 
-            var targetUrl = uri.AbsoluteUri;
-            var labelBlock = new TextBlock
+            if (count > 0)
             {
-                Foreground = LinkBrush,
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Text = link.Label
-            };
-            var pill = new Border
-            {
-                Margin = new Thickness(0, 0, 6, 6),
-                Padding = new Thickness(10, 4, 10, 4),
-                CornerRadius = new CornerRadius(5),
-                Background = ChipBackgroundBrush,
-                BorderBrush = ChipBorderBrush,
-                BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand,
-                ToolTip = targetUrl,
-                Child = labelBlock
-            };
-            pill.MouseEnter += (_, _) =>
-            {
-                pill.Background = ChipHoverBrush;
-                pill.BorderBrush = Brushes.White;
-                labelBlock.Foreground = Brushes.White;
-            };
-            pill.MouseLeave += (_, _) =>
-            {
-                pill.Background = ChipBackgroundBrush;
-                pill.BorderBrush = ChipBorderBrush;
-                labelBlock.Foreground = LinkBrush;
-            };
-            pill.MouseLeftButtonUp += (_, e) =>
-            {
-                e.Handled = true;
-                MusicInfoLinks.TryOpenExternalUrl(targetUrl);
-            };
-            wrap.Children.Add(pill);
+                block.Inlines.Add(new Run("  ·  ") { Foreground = LabelTextBrush });
+            }
+
+            block.Inlines.Add(CreateInlineHyperlink(
+                link.Label,
+                uri.AbsoluteUri,
+                uri.AbsoluteUri,
+                prominent: false));
+            count++;
         }
 
-        if (wrap.Children.Count > 0)
+        if (count > 0)
         {
-            panel.Children.Add(wrap);
+            panel.Children.Add(block);
         }
     }
 

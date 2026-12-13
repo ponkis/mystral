@@ -176,84 +176,88 @@
             <Grid x:Name="InfoShellSurface"
                   ClipToBounds="True"
                   SizeChanged="RoundedSurface_SizeChanged">
-                <Grid.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop x:Name="ShellTopStop" Color="#A835434A" Offset="0" />
-                        <GradientStop x:Name="ShellUpperStop" Color="#98263035" Offset="0.30" />
-                        <GradientStop x:Name="ShellLowerStop" Color="#A8151B1F" Offset="0.67" />
-                        <GradientStop x:Name="ShellBottomStop" Color="#B50C1114" Offset="1" />
-                    </LinearGradientBrush>
-                </Grid.Background>
-
-                <Border x:Name="InfoShellTopBorder"
-                        Width="329"
-                        Height="1"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        Background="#9BCFE2E8"
-                        IsHitTestVisible="False" />
-                <Border x:Name="InfoShellTopRightBorder"
-                        Width="11"
-                        Height="1"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Top"
-                        Background="#9BCFE2E8"
-                        IsHitTestVisible="False" />
-
-                <Image x:Name="BlurredCoverImage"
-                       Stretch="UniformToFill"
-                       Opacity="0.16"
-                       IsHitTestVisible="False"
-                       RenderOptions.BitmapScalingMode="LowQuality">
-                    <Image.Effect>
-                        <BlurEffect Radius="28" KernelType="Gaussian" />
-                    </Image.Effect>
-                </Image>
-
-                <Border Opacity="0.42" IsHitTestVisible="False">
-                    <Border.Background>
-                        <RadialGradientBrush Center="0.10,0.05"
-                                             GradientOrigin="0.10,0.05"
-                                             RadiusX="0.92"
-                                             RadiusY="0.88">
-                            <GradientStop x:Name="ShellGlowStop" Color="#70EAF7FA" Offset="0" />
-                            <GradientStop Color="#00000000" Offset="0.72" />
-                        </RadialGradientBrush>
-                    </Border.Background>
-                </Border>
-
-                <Rectangle Height="66"
-                           VerticalAlignment="Top"
-                           Opacity="0.32"
-                           IsHitTestVisible="False">
-                    <Rectangle.Fill>
+                <!-- Isolated glass backdrop sampled by InfoTitleBarChrome's VisualBrush so tab scrolling never double-renders tab content. -->
+                <Grid x:Name="InfoShellMaterial"
+                      IsHitTestVisible="False">
+                    <Grid.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#C9FFFFFF" Offset="0" />
-                            <GradientStop Color="#24FFFFFF" Offset="0.58" />
-                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                            <GradientStop x:Name="ShellTopStop" Color="#A835434A" Offset="0" />
+                            <GradientStop x:Name="ShellUpperStop" Color="#98263035" Offset="0.30" />
+                            <GradientStop x:Name="ShellLowerStop" Color="#A8151B1F" Offset="0.67" />
+                            <GradientStop x:Name="ShellBottomStop" Color="#B50C1114" Offset="1" />
                         </LinearGradientBrush>
-                    </Rectangle.Fill>
-                </Rectangle>
+                    </Grid.Background>
 
-                <Border Margin="1"
-                        CornerRadius="8"
-                        BorderBrush="#30FFFFFF"
-                        BorderThickness="1,0,1,1"
-                        IsHitTestVisible="False" />
-                <Border Width="328"
-                        Height="1"
-                        Margin="1,1,0,0"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        Background="#30FFFFFF"
-                        IsHitTestVisible="False" />
-                <Border Width="10"
-                        Height="1"
-                        Margin="0,1,1,0"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Top"
-                        Background="#30FFFFFF"
-                        IsHitTestVisible="False" />
+                    <Border x:Name="InfoShellTopBorder"
+                            Width="329"
+                            Height="1"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Background="#9BCFE2E8"
+                            IsHitTestVisible="False" />
+                    <Border x:Name="InfoShellTopRightBorder"
+                            Width="11"
+                            Height="1"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Background="#9BCFE2E8"
+                            IsHitTestVisible="False" />
+
+                    <Image x:Name="BlurredCoverImage"
+                           Stretch="UniformToFill"
+                           Opacity="0.16"
+                           IsHitTestVisible="False"
+                           RenderOptions.BitmapScalingMode="LowQuality">
+                        <Image.Effect>
+                            <BlurEffect Radius="28" KernelType="Gaussian" />
+                        </Image.Effect>
+                    </Image>
+
+                    <Border Opacity="0.42" IsHitTestVisible="False">
+                        <Border.Background>
+                            <RadialGradientBrush Center="0.10,0.05"
+                                                 GradientOrigin="0.10,0.05"
+                                                 RadiusX="0.92"
+                                                 RadiusY="0.88">
+                                <GradientStop x:Name="ShellGlowStop" Color="#70EAF7FA" Offset="0" />
+                                <GradientStop Color="#00000000" Offset="0.72" />
+                            </RadialGradientBrush>
+                        </Border.Background>
+                    </Border>
+
+                    <Rectangle Height="66"
+                               VerticalAlignment="Top"
+                               Opacity="0.32"
+                               IsHitTestVisible="False">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#C9FFFFFF" Offset="0" />
+                                <GradientStop Color="#24FFFFFF" Offset="0.58" />
+                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+
+                    <Border Margin="1"
+                            CornerRadius="8"
+                            BorderBrush="#30FFFFFF"
+                            BorderThickness="1,0,1,1"
+                            IsHitTestVisible="False" />
+                    <Border Width="328"
+                            Height="1"
+                            Margin="1,1,0,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Background="#30FFFFFF"
+                            IsHitTestVisible="False" />
+                    <Border Width="10"
+                            Height="1"
+                            Margin="0,1,1,0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Background="#30FFFFFF"
+                            IsHitTestVisible="False" />
+                </Grid>
 
                 <Grid>
                     <Grid.RowDefinitions>
@@ -448,6 +452,7 @@
                 <Image x:Name="HeroArtworkImage"
                        Stretch="UniformToFill"
                        RenderOptions.BitmapScalingMode="HighQuality"
+                       MouseLeftButtonDown="HeroArtworkImage_MouseLeftButtonDown"
                        MouseLeftButtonUp="HeroArtworkImage_MouseLeftButtonUp" />
                 <Image x:Name="HeroArtVideoImage"
                        Stretch="UniformToFill"

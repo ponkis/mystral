@@ -27,6 +27,10 @@ public partial class SettingsWindow : Window
     private readonly LastFmService _lastFmService;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly ListenBrainzConnectionService _listenBrainzService;
+    private readonly MediaSessionService _mediaSessionService;
+    private readonly MediaAppDiscoveryService _mediaAppDiscoveryService = new();
+    private readonly Dictionary<string, MediaAppRule> _selectedSourceRules = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, MediaAppRule> _knownSourceRules = new(StringComparer.Ordinal);
     private bool _isLoadingSettings;
     private bool _isUpdatingThemeControls;
     private bool _hasUnsavedChanges;
@@ -54,12 +58,14 @@ public partial class SettingsWindow : Window
         AppSettingsService settingsService,
         LastFmService lastFmService,
         GlobeConnectionService globeConnectionService,
-        ListenBrainzConnectionService listenBrainzService)
+        ListenBrainzConnectionService listenBrainzService,
+        MediaSessionService mediaSessionService)
     {
         _settingsService = settingsService;
         _lastFmService = lastFmService;
         _globeConnectionService = globeConnectionService;
         _listenBrainzService = listenBrainzService;
+        _mediaSessionService = mediaSessionService;
 
         InitializeComponent();
 #if DEBUG
@@ -69,6 +75,7 @@ public partial class SettingsWindow : Window
 #endif
         SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
         StatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        SourcesStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         _globeConnectionService.StateChanged += GlobeConnectionService_StateChanged;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
         _settingsService.SettingsChanged += SettingsService_SettingsChanged;
@@ -176,6 +183,16 @@ public partial class SettingsWindow : Window
         SendPlaysToServerCheckBox.IsChecked = settings.ListenBrainz.SendPlays;
         ScrobblingServerBox.Text = _listenBrainzService.LastServerText;
         UpdateScrobblingPanel(animate: false);
+        ListenToAllAppsRadio.IsChecked = !settings.MediaSource.LockToSelectedApps;
+        LockToSelectedAppsRadio.IsChecked = settings.MediaSource.LockToSelectedApps;
+        _selectedSourceRules.Clear();
+        _knownSourceRules.Clear();
+        foreach (var rule in MediaSourceSettings.NormalizeAllowedApps(settings.MediaSource.AllowedApps))
+        {
+            _selectedSourceRules[rule.CanonicalKey] = rule;
+            _knownSourceRules[rule.CanonicalKey] = rule;
+        }
+        RefreshMediaSourcesList();
         _ = LoadScrobblingAvatarAsync();
         if (_socialProfile is not null)
         {
@@ -186,6 +203,7 @@ public partial class SettingsWindow : Window
         _hasUnsavedChanges = false;
         UpdateLastFmFieldStates();
         UpdateLastFmStatus();
+        UpdateMediaSourcesStatus();
         UpdateDirtyStatus();
     }
 
@@ -205,6 +223,7 @@ public partial class SettingsWindow : Window
         
         LastFmPanel.Visibility = selectedItem == LastFmCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         ScrobblingPanel.Visibility = selectedItem == ScrobblingCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        SourcesPanel.Visibility = selectedItem == SourcesCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         BehaviorPanel.Visibility = selectedItem == BehaviorCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         AppearancePanel.Visibility = selectedItem == AppearanceCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         SocialPanel.Visibility = selectedItem == SocialCategoryItem ? Visibility.Visible : Visibility.Collapsed;
@@ -221,6 +240,12 @@ public partial class SettingsWindow : Window
         {
             SettingsTitleText.Text = "Scrobbling";
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/instrumental.ico", 16);
+        }
+        else if (selectedItem == SourcesCategoryItem)
+        {
+            SettingsTitleText.Text = "Sources";
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/ico.ico", 16);
+            RefreshMediaSourcesList();
         }
         else if (selectedItem == BehaviorCategoryItem)
         {
@@ -383,6 +408,7 @@ public partial class SettingsWindow : Window
         var current = CreateSettingsFromFields();
         _hasUnsavedChanges = current != _settingsService.Settings;
         UpdateLastFmStatus();
+        UpdateMediaSourcesStatus();
         UpdateDirtyStatus();
     }
 
@@ -398,7 +424,12 @@ public partial class SettingsWindow : Window
         if (!CanSave(settings))
         {
             UpdateLastFmStatus();
+            UpdateMediaSourcesStatus();
             UpdateDirtyStatus();
+            if (!settings.MediaSource.IsValid)
+            {
+                CategoriesListBox.SelectedItem = SourcesCategoryItem;
+            }
             return false;
         }
 
@@ -430,8 +461,18 @@ public partial class SettingsWindow : Window
             // temporary preview so they are the single source of truth.
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            _knownSourceRules.Clear();
+            foreach (var rule in _settingsService.Settings.MediaSource.AllowedApps)
+            {
+                _knownSourceRules[rule.CanonicalKey] = rule;
+            }
             _hasUnsavedChanges = false;
             UpdateLastFmStatus();
+            UpdateMediaSourcesStatus();
+            if (CategoriesListBox.SelectedItem == SourcesCategoryItem)
+            {
+                RefreshMediaSourcesList();
+            }
             UpdateDirtyStatus();
             if (showSuccess)
             {
@@ -504,8 +545,243 @@ public partial class SettingsWindow : Window
             {
                 // Like globe's, a choice that outlasts the connection.
                 SendPlays = SendPlaysToServerCheckBox.IsChecked == true
+            },
+            MediaSource = new MediaSourceSettings
+            {
+                LockToSelectedApps = LockToSelectedAppsRadio.IsChecked == true,
+                AllowedApps = _selectedSourceRules.Values
+                    .Select(MediaAppRule.Normalize)
+                    .ToList()
             }
         };
+    }
+
+    // ───── Sources: global or locked to selected apps ─────
+
+    private void MediaSourceMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings)
+        {
+            return;
+        }
+
+        UpdateMediaSourcesStatus();
+        RefreshDirtyState();
+    }
+
+    private void RefreshSourcesButton_Click(object sender, RoutedEventArgs e)
+    {
+        RefreshMediaSourcesList();
+    }
+
+    private void AddSourceAppButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Add app",
+            Filter = "Applications (*.exe)|*.exe",
+            CheckFileExists = true,
+            Multiselect = true
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        var selfExecutableName = Path.GetFileName(Environment.ProcessPath ?? string.Empty);
+        var addedAny = false;
+        var skippedSelf = false;
+        foreach (var filePath in dialog.FileNames)
+        {
+            var rule = _mediaAppDiscoveryService.CreateRuleFromBrowsedExecutable(filePath);
+            if (rule is null)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(selfExecutableName)
+                && string.Equals(rule.Value, selfExecutableName, StringComparison.OrdinalIgnoreCase))
+            {
+                skippedSelf = true;
+                continue;
+            }
+
+            _selectedSourceRules[rule.CanonicalKey] = rule;
+            _knownSourceRules[rule.CanonicalKey] = rule;
+            addedAny = true;
+        }
+
+        if (skippedSelf && !addedAny)
+        {
+            AppDialogWindow.ShowWarning(
+                this,
+                "Choose a media app",
+                "Mystral does not play media itself. Choose a media player or browser instead.");
+            return;
+        }
+
+        if (addedAny)
+        {
+            RefreshMediaSourcesList();
+            RefreshDirtyState();
+        }
+    }
+
+    private void SourceAppCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings || sender is not CheckBox { DataContext: MediaSourceRowItem item })
+        {
+            return;
+        }
+
+        var key = item.Rule.CanonicalKey;
+        if (item.IsSelected)
+        {
+            _selectedSourceRules[key] = item.Rule;
+            _knownSourceRules[key] = item.Rule;
+        }
+        else
+        {
+            _selectedSourceRules.Remove(key);
+        }
+
+        UpdateSelectedSourcesCount();
+        UpdateMediaSourcesStatus();
+        RefreshDirtyState();
+    }
+
+    private void RemoveSourceAppItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: MediaSourceRowItem item })
+        {
+            return;
+        }
+
+        var key = item.Rule.CanonicalKey;
+        _selectedSourceRules.Remove(key);
+        _knownSourceRules.Remove(key);
+        RefreshMediaSourcesList();
+        RefreshDirtyState();
+    }
+
+    private void RefreshMediaSourcesList()
+    {
+        var discovered = _mediaAppDiscoveryService.DiscoverApps(
+            _mediaSessionService,
+            _selectedSourceRules.Values.ToArray(),
+            _knownSourceRules.Values.ToArray());
+
+        var rows = new List<MediaSourceRowItem>(discovered.Count);
+        foreach (var app in discovered)
+        {
+            if (app.IsSelected)
+            {
+                _selectedSourceRules[app.Rule.CanonicalKey] = app.Rule;
+                _knownSourceRules[app.Rule.CanonicalKey] = app.Rule;
+            }
+
+            var tooltip = string.IsNullOrWhiteSpace(app.Subtitle)
+                ? app.DisplayName
+                : $"{app.DisplayName} ({app.Subtitle})";
+            rows.Add(new MediaSourceRowItem
+            {
+                Rule = app.Rule,
+                DisplayName = app.DisplayName,
+                StatusText = app.StatusText,
+                StatusBrush = GetSourceStatusBrush(app.Presence),
+                ToolTipText = tooltip,
+                Icon = _mediaAppDiscoveryService.ResolveIcon(app),
+                IsSelected = app.IsSelected,
+                CanRemove = app.Presence == DiscoveredMediaAppPresence.NotRunning
+            });
+        }
+
+        SourcesListBox.ItemsSource = rows;
+        SourcesEmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateSelectedSourcesCount();
+        UpdateMediaSourcesStatus();
+    }
+
+    private void UpdateSelectedSourcesCount()
+    {
+        var count = _selectedSourceRules.Count;
+        SelectedSourcesCountText.Text = count switch
+        {
+            0 => string.Empty,
+            1 => "1 selected",
+            _ => $"{count} selected"
+        };
+    }
+
+    private void UpdateMediaSourcesStatus()
+    {
+        if (LockToSelectedAppsRadio.IsChecked != true)
+        {
+            SetMediaSourcesStatus("Mystral listens to any active media app.", isWarning: false);
+            return;
+        }
+
+        var count = _selectedSourceRules.Count;
+        if (count == 0)
+        {
+            SetMediaSourcesStatus("Select at least one app before saving.", isWarning: true);
+            return;
+        }
+
+        if (count == 1)
+        {
+            var only = _selectedSourceRules.Values.First();
+            SetMediaSourcesStatus($"Mystral will only listen to {only.DisplayName}.", isWarning: false);
+            return;
+        }
+
+        SetMediaSourcesStatus($"Mystral will only listen to {count} selected apps.", isWarning: false);
+    }
+
+    private void SetMediaSourcesStatus(string message, bool isWarning)
+    {
+        SourcesStatusText.Text = message;
+        SourcesStatusText.Foreground = isWarning
+            ? System.Windows.Media.Brushes.DarkRed
+            : System.Windows.Media.Brushes.DimGray;
+        SourcesStatusIcon.Source = isWarning
+            ? IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png")
+            : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+    }
+
+    private static readonly SolidColorBrush SourcePlayingBrush = CreateFrozenBrush(0x1A, 0x6E, 0x2E);
+    private static readonly SolidColorBrush SourceActiveBrush = CreateFrozenBrush(0x55, 0x55, 0x55);
+    private static readonly SolidColorBrush SourceMutedBrush = CreateFrozenBrush(0x88, 0x88, 0x88);
+
+    private static SolidColorBrush CreateFrozenBrush(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Brush GetSourceStatusBrush(DiscoveredMediaAppPresence presence)
+    {
+        return presence switch
+        {
+            DiscoveredMediaAppPresence.PlayingMedia => SourcePlayingBrush,
+            DiscoveredMediaAppPresence.PausedMedia or DiscoveredMediaAppPresence.ActiveMedia or DiscoveredMediaAppPresence.PlayingAudio
+                => SourceActiveBrush,
+            _ => SourceMutedBrush
+        };
+    }
+
+    private sealed class MediaSourceRowItem
+    {
+        public required MediaAppRule Rule { get; init; }
+        public required string DisplayName { get; init; }
+        public required string StatusText { get; init; }
+        public required Brush StatusBrush { get; init; }
+        public required string ToolTipText { get; init; }
+        public required ImageSource Icon { get; init; }
+        public bool IsSelected { get; set; }
+        public bool CanRemove { get; init; }
     }
 
     // ───── Scrobbling: a ListenBrainz-compatible server ─────
@@ -1571,13 +1847,18 @@ public partial class SettingsWindow : Window
         DirtyStatusText.Text = _isSaving
             ? "Saving..."
             : _hasUnsavedChanges
-                ? CanSave(settings) ? "Unsaved changes" : "Complete required fields"
+                ? CanSave(settings)
+                    ? "Unsaved changes"
+                    : !settings.MediaSource.IsValid
+                        ? "Select at least one app"
+                        : "Complete required fields"
                 : string.Empty;
     }
 
     private static bool CanSave(AppSettings settings)
     {
-        return !settings.LastFm.Enabled || settings.LastFm.IsConfigured;
+        return (!settings.LastFm.Enabled || settings.LastFm.IsConfigured)
+            && settings.MediaSource.IsValid;
     }
 
     private void LoadHistory()

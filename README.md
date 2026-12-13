@@ -53,6 +53,15 @@ the key again after settings are saved or the app restarts.
    and `disconnect` forgets the token. A token the server stops accepting
    disconnects Mystral and says so in the same section.
 
+Under `Sources`, Mystral follows any active Windows media app by default
+(`All apps (default)`), or can be locked to one or more specific apps
+(`Only selected apps`). The list combines active media sessions (playing or
+paused), active audio-playing apps, and any previously selected apps, and lets
+you add a desktop player by choosing its `.exe` file. While locked, other apps
+are ignored across playback controls, lyrics, artwork, notifications, per-app
+volume, and scrobbling, and a selected app continues to be followed even if
+another app starts playing a video or clip.
+
 `Prefer online cover art` (under `Behavior`, on by default) shows the
 track's cover from MusicBrainz and the Cover Art Archive instead of the one
 the media app provides. The cover is used only when it belongs to the same
@@ -262,7 +271,7 @@ The test suite covers the vital headless app logic:
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
-- matching the playing app to its audio sessions for per-app volume, how paused lyrics dim, and hover-triggered marquee scrolling for truncated track text
+- matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
 - burn metadata validation, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling

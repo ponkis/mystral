@@ -152,7 +152,11 @@ For packaged development builds:
 - With scrobbling checked but no API secret or password, confirm Save is blocked with a readable status and the tray's `Enable Scrobbling` toggle refuses to turn on and points to Settings.
 - Fill every Last.fm field but use a wrong password or secret, then enable scrobbling from the tray; confirm Mystral checks the account first and reports the failure instead of turning scrobbling on.
 - With settings open, toggle scrobbling from the tray menu and confirm the settings checkbox updates immediately without reopening the window.
-- Open every category, Social and Scrobbling included, and confirm nothing is cut off: a section taller than the window scrolls, and the Save and Close buttons stay in place.
+- Open `Sources` in Settings and confirm the header shows the Mystral icon and defaults to `All apps (default)`.
+- Switch to `Only selected apps` with no apps checked and confirm Save is blocked with `Select at least one app before saving.`
+- Play music in a media player (for example Spotify or Apple Music) and open a browser video or another audio app: click `Refresh`, confirm each app appears once with its friendly name, icon, and status (`Playing`, `Paused`, `Playing audio`, or `Audio app`), check only the music player, and save. Confirm Mystral stays locked to the music player even when the browser video starts playing, and returns to idle (showing `Start playback in <app>`) when the music player closes.
+- Use `Add app...` to pick an `.exe` for a closed player, confirm it appears checked with `Not running` and persists across restart, and right-click it to confirm `Remove` works. Switch back to `All apps (default)` and save to confirm global listening resumes immediately while remembering the previous selection if locked again.
+- Open every category, Sources, Social, and Scrobbling included, and confirm nothing is cut off: a section taller than the window scrolls, and the Save and Close buttons stay in place.
 
 ## Scrobbling
 

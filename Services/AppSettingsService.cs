@@ -285,6 +285,13 @@ public sealed class AppSettingsService
         settings.Appearance ??= new AppearanceSettings();
         settings.Social ??= new SocialSettings();
         settings.ListenBrainz ??= new ListenBrainzSettings();
+        settings.MediaSource ??= new MediaSourceSettings();
+        settings.MediaSource.AllowedApps = MediaSourceSettings.NormalizeAllowedApps(
+            settings.MediaSource.AllowedApps);
+        if (settings.MediaSource.LockToSelectedApps && settings.MediaSource.AllowedApps.Count == 0)
+        {
+            settings.MediaSource.LockToSelectedApps = false;
+        }
         settings.LastFm.ApiKey = settings.LastFm.ApiKey.Trim();
         settings.LastFm.ApiSecret = settings.LastFm.ApiSecret.Trim();
         settings.LastFm.Username = settings.LastFm.Username.Trim();

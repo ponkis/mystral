@@ -10,6 +10,7 @@ public sealed record class AppSettings
     public AppearanceSettings Appearance { get; set; } = new();
     public SocialSettings Social { get; set; } = new();
     public ListenBrainzSettings ListenBrainz { get; set; } = new();
+    public MediaSourceSettings MediaSource { get; set; } = new();
 }
 
 public sealed record class LastFmCredentials
@@ -177,4 +178,199 @@ public sealed record class ListenBrainzSettings
 {
     /// <summary>Send finished plays and the song playing now while connected.</summary>
     public bool SendPlays { get; set; } = true;
+}
+
+public enum MediaAppMatchKind
+{
+    PackageFamily,
+    Executable,
+    AppUserModelId
+}
+
+public sealed record class MediaAppRule
+{
+    public MediaAppMatchKind Kind { get; set; }
+    public string Value { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsValid =>
+        Enum.IsDefined(Kind)
+        && !string.IsNullOrWhiteSpace(NormalizeValue(Kind, Value));
+
+    [JsonIgnore]
+    public string CanonicalKey =>
+        $"{Kind}:{NormalizeValue(Kind, Value)}";
+
+    public static string NormalizeValue(MediaAppMatchKind kind, string? value)
+    {
+        var trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (kind == MediaAppMatchKind.Executable)
+        {
+            var leaf = trimmed.Replace('/', '\\');
+            leaf = leaf[(leaf.LastIndexOf('\\') + 1)..].Trim();
+            return leaf.ToLowerInvariant();
+        }
+
+        return trimmed.ToLowerInvariant();
+    }
+
+    public static MediaAppRule Normalize(MediaAppRule rule)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+
+        var kind = Enum.IsDefined(rule.Kind) ? rule.Kind : MediaAppMatchKind.AppUserModelId;
+        var rawValue = (rule.Value ?? string.Empty).Trim();
+        if (kind == MediaAppMatchKind.Executable && rawValue.Length > 0)
+        {
+            var leaf = rawValue.Replace('/', '\\');
+            rawValue = leaf[(leaf.LastIndexOf('\\') + 1)..].Trim();
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(rule.DisplayName)
+            ? DefaultDisplayName(kind, rawValue)
+            : rule.DisplayName.Trim();
+
+        return new MediaAppRule
+        {
+            Kind = kind,
+            Value = rawValue,
+            DisplayName = displayName
+        };
+    }
+
+    internal static string DefaultDisplayName(MediaAppMatchKind kind, string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        if (kind == MediaAppMatchKind.Executable
+            && value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return value[..^4];
+        }
+
+        return value;
+    }
+
+    public bool Equals(MediaAppRule? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        return Kind == other.Kind
+            && string.Equals(
+                NormalizeValue(Kind, Value),
+                NormalizeValue(other.Kind, other.Value),
+                StringComparison.Ordinal);
+    }
+
+    public override int GetHashCode()
+    {
+        return HashCode.Combine(Kind, NormalizeValue(Kind, Value));
+    }
+}
+
+public sealed record class MediaSourceSettings
+{
+    /// <summary>
+    /// When false (default), Mystral follows any active Windows media session.
+    /// When true, Mystral only listens to sessions matching <see cref="AllowedApps"/>.
+    /// </summary>
+    public bool LockToSelectedApps { get; set; }
+
+    public List<MediaAppRule> AllowedApps { get; set; } = [];
+
+    [JsonIgnore]
+    public bool IsValid =>
+        !LockToSelectedApps
+        || (AllowedApps is not null && AllowedApps.Any(static app => app is not null && app.IsValid));
+
+    public static List<MediaAppRule> NormalizeAllowedApps(IEnumerable<MediaAppRule>? apps)
+    {
+        if (apps is null)
+        {
+            return [];
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var normalized = new List<MediaAppRule>();
+        foreach (var entry in apps)
+        {
+            if (entry is null || !entry.IsValid)
+            {
+                continue;
+            }
+
+            var clean = MediaAppRule.Normalize(entry);
+            if (clean.Value.Length == 0 || !seen.Add(clean.CanonicalKey))
+            {
+                continue;
+            }
+
+            normalized.Add(clean);
+        }
+
+        return normalized;
+    }
+
+    public bool Equals(MediaSourceSettings? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null || LockToSelectedApps != other.LockToSelectedApps)
+        {
+            return false;
+        }
+
+        var left = NormalizeAllowedApps(AllowedApps);
+        var right = NormalizeAllowedApps(other.AllowedApps);
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        left.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.CanonicalKey, b.CanonicalKey));
+        right.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.CanonicalKey, b.CanonicalKey));
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!left[i].Equals(right[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(LockToSelectedApps);
+        var normalized = NormalizeAllowedApps(AllowedApps);
+        normalized.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.CanonicalKey, b.CanonicalKey));
+        foreach (var app in normalized)
+        {
+            hash.Add(app);
+        }
+
+        return hash.ToHashCode();
+    }
 }

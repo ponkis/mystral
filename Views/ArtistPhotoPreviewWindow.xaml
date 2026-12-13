@@ -14,6 +14,8 @@
         FontFamily="Segoe UI"
         SnapsToDevicePixels="True"
         UseLayoutRounding="True"
+        Loaded="Window_Loaded"
+        Closing="Window_Closing"
         PreviewKeyDown="Window_PreviewKeyDown"
         Closed="Window_Closed">
     <Window.Resources>
@@ -35,7 +37,12 @@
             <DropShadowEffect x:Key="TextShadow"
                               BlurRadius="2"
                               ShadowDepth="1"
-                              Opacity="0.48"
+                              Opacity="0.55"
+                              Color="#000000" />
+            <DropShadowEffect x:Key="NavGlyphShadow"
+                              BlurRadius="6"
+                              ShadowDepth="1"
+                              Opacity="0.82"
                               Color="#000000" />
 
             <Style x:Key="ChromeButtonStyle" TargetType="Button">
@@ -69,35 +76,32 @@
             </Style>
 
             <Style x:Key="NavButtonStyle" TargetType="Button">
-                <Setter Property="Width" Value="36" />
-                <Setter Property="Height" Value="54" />
+                <Setter Property="Width" Value="40" />
+                <Setter Property="Height" Value="64" />
                 <Setter Property="Foreground" Value="#F5FAFC" />
-                <Setter Property="Background" Value="#7A0E1418" />
-                <Setter Property="BorderBrush" Value="#72CFE2E8" />
-                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Background" Value="#01000000" />
+                <Setter Property="BorderThickness" Value="0" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Chrome"
-                                    CornerRadius="6"
-                                    Background="{TemplateBinding Background}"
-                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                    BorderThickness="{TemplateBinding BorderThickness}">
-                                <ContentPresenter HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center" />
+                            <Border x:Name="HitTarget"
+                                    Background="{TemplateBinding Background}">
+                                <ContentPresenter x:Name="GlyphHost"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Opacity="0.64" />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Chrome" Property="Background" Value="#A8202D35" />
-                                    <Setter TargetName="Chrome" Property="BorderBrush" Value="#B4E6F4F9" />
+                                    <Setter TargetName="GlyphHost" Property="Opacity" Value="1.0" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Chrome" Property="Background" Value="#C4080C0E" />
+                                    <Setter TargetName="GlyphHost" Property="Opacity" Value="0.78" />
                                 </Trigger>
                                 <Trigger Property="IsEnabled" Value="False">
-                                    <Setter Property="Opacity" Value="0.32" />
+                                    <Setter TargetName="GlyphHost" Property="Opacity" Value="0.25" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -114,7 +118,12 @@
                 BorderBrush="#A5DCE9EE"
                 Effect="{StaticResource CardShadow}"
                 ClipToBounds="True"
+                Opacity="0"
+                RenderTransformOrigin="0.5,0.5"
                 SizeChanged="RoundedSurface_SizeChanged">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="WindowScale" ScaleX="0.96" ScaleY="0.96" />
+            </Border.RenderTransform>
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop x:Name="CardTopStop" Color="#C235434A" Offset="0" />
@@ -219,9 +228,9 @@
                                 BorderBrush="#66CFE2E8"
                                 BorderThickness="1"
                                 Background="#64090D10"
-                                Effect="{StaticResource PhotoShadow}"
-                                ClipToBounds="True">
-                            <Grid>
+                                Effect="{StaticResource PhotoShadow}">
+                            <Grid x:Name="PhotoStageHost"
+                                  SizeChanged="PhotoStageHost_SizeChanged">
                                 <Image x:Name="PreviewImage"
                                        Margin="8"
                                        Stretch="Uniform"
@@ -230,46 +239,48 @@
                         </Border>
 
                         <Button x:Name="PreviousButton"
-                                Margin="8,0,0,0"
+                                Margin="6,0,0,0"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource NavButtonStyle}"
                                 Click="PreviousButton_Click"
                                 ToolTip="Previous photo">
-                            <Path Width="10"
-                                  Height="18"
+                            <Path Width="12"
+                                  Height="22"
                                   Stretch="Uniform"
                                   Stroke="#F5FAFC"
-                                  StrokeThickness="2"
+                                  StrokeThickness="2.2"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
                                   StrokeLineJoin="Round"
-                                  Data="M 9,1 L 1,9 L 9,17" />
+                                  Effect="{StaticResource NavGlyphShadow}"
+                                  Data="M 10,1 L 1,11 L 10,21" />
                         </Button>
 
                         <Button x:Name="NextButton"
-                                Margin="0,0,8,0"
+                                Margin="0,0,6,0"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
                                 Style="{StaticResource NavButtonStyle}"
                                 Click="NextButton_Click"
                                 ToolTip="Next photo">
-                            <Path Width="10"
-                                  Height="18"
+                            <Path Width="12"
+                                  Height="22"
                                   Stretch="Uniform"
                                   Stroke="#F5FAFC"
-                                  StrokeThickness="2"
+                                  StrokeThickness="2.2"
                                   StrokeStartLineCap="Round"
                                   StrokeEndLineCap="Round"
                                   StrokeLineJoin="Round"
-                                  Data="M 1,1 L 9,9 L 1,17" />
+                                  Effect="{StaticResource NavGlyphShadow}"
+                                  Data="M 1,1 L 10,11 L 1,21" />
                         </Button>
                     </Grid>
 
                     <!-- Thumbnail filmstrip when multiple photos exist -->
                     <ScrollViewer x:Name="ThumbnailStripScroll"
                                   Grid.Row="2"
-                                  Margin="14,0,14,8"
+                                  Margin="14,0,14,6"
                                   HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Disabled"
                                   Visibility="Collapsed">
@@ -278,37 +289,34 @@
                                     Orientation="Horizontal" />
                     </ScrollViewer>
 
-                    <!-- Attribution and Wikimedia Commons source bar -->
-                    <Border Grid.Row="3"
-                            Padding="16,9,16,11"
-                            Background="#46080C0F"
-                            BorderBrush="#42CFE2E8"
-                            BorderThickness="0,1,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                    <!-- Floating attribution and Wikimedia Commons source text -->
+                    <Grid Grid.Row="3" Margin="18,4,18,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock x:Name="AttributionText"
-                                           Foreground="#E3ECEF"
-                                           FontSize="11.5"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="LicenseText"
-                                           Margin="0,2,0,0"
-                                           Foreground="#A8BEC5"
-                                           FontSize="11"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                            <TextBlock x:Name="AttributionText"
+                                       Foreground="#EDF4F6"
+                                       FontSize="11.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       Effect="{StaticResource TextShadow}" />
+                            <TextBlock x:Name="LicenseText"
+                                       Margin="0,2,0,0"
+                                       Foreground="#C4D6DC"
+                                       FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       Effect="{StaticResource TextShadow}" />
+                        </StackPanel>
 
-                            <TextBlock x:Name="SourceLinkBlock"
-                                       Grid.Column="1"
-                                       Margin="14,0,0,0"
-                                       VerticalAlignment="Center"
-                                       FontSize="11.5" />
-                        </Grid>
-                    </Border>
+                        <TextBlock x:Name="SourceLinkBlock"
+                                   Grid.Column="1"
+                                   Margin="14,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="11.5"
+                                   Effect="{StaticResource TextShadow}" />
+                    </Grid>
                 </Grid>
             </Grid>
         </Border>

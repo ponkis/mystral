@@ -331,6 +331,7 @@ public partial class MainWindow : Window
                 snapshot.Duration,
                 cancellationToken);
         _mediaService.PreferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
+        _mediaService.SetSourceFilter(_settingsService.Settings.MediaSource);
         MusicInfoPanel.TintChanged += MusicInfoPanel_TintChanged;
         _mediaService.SnapshotChanged += OnSnapshotChanged;
         _volumeService.Changed += VolumeService_Changed;
@@ -8287,7 +8288,8 @@ public partial class MainWindow : Window
             _settingsService,
             _lastFmService,
             _globeConnectionService,
-            _listenBrainzService)
+            _listenBrainzService,
+            _mediaService)
         {
             WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
         };
@@ -8373,10 +8375,21 @@ public partial class MainWindow : Window
         RefreshLastFmForSnapshot(Snapshot, force: true);
         UpdateScrobblingForSnapshot(Snapshot, force: true);
         ApplyPlayerAppearance();
+        var refreshMedia = false;
         var preferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         if (_mediaService.PreferOnlineCoverArt != preferOnlineCoverArt)
         {
             _mediaService.PreferOnlineCoverArt = preferOnlineCoverArt;
+            refreshMedia = true;
+        }
+
+        if (_mediaService.SetSourceFilter(_settingsService.Settings.MediaSource))
+        {
+            refreshMedia = true;
+        }
+
+        if (refreshMedia)
+        {
             _ = _mediaService.RefreshAsync();
         }
 

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Security.Cryptography;
 using System.Windows.Media.Imaging;
+using Mystral.Infrastructure.Audio;
 using Mystral.Models;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
@@ -14,6 +15,10 @@ public sealed class MediaSessionService : IDisposable
     private static readonly TimeSpan OnlineCoverArtSettleDelay = TimeSpan.FromMilliseconds(600);
 
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
+    private readonly object _sourceFilterSync = new();
+    private readonly Dictionary<string, (string DisplayName, string TargetPath)> _resolvedAppInfo =
+        new(StringComparer.OrdinalIgnoreCase);
+    private MediaSourceSettings _sourceFilter = new();
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
     private string _coverArtCacheKey = string.Empty;
@@ -41,11 +46,81 @@ public sealed class MediaSessionService : IDisposable
     /// </summary>
     public bool PreferOnlineCoverArt { get; set; }
 
+    /// <summary>
+    /// Updates which media apps Mystral is allowed to follow. Returns true when
+    /// the filter actually changed.
+    /// </summary>
+    public bool SetSourceFilter(MediaSourceSettings? settings)
+    {
+        var normalized = new MediaSourceSettings
+        {
+            LockToSelectedApps = settings?.LockToSelectedApps == true,
+            AllowedApps = MediaSourceSettings.NormalizeAllowedApps(settings?.AllowedApps)
+        };
+
+        lock (_sourceFilterSync)
+        {
+            if (_sourceFilter.Equals(normalized))
+            {
+                return false;
+            }
+
+            _sourceFilter = normalized;
+            return true;
+        }
+    }
+
+    public IReadOnlyList<ActiveMediaSessionInfo> GetActiveSessionInfos()
+    {
+        var manager = _manager;
+        if (manager is null || _disposed)
+        {
+            return [];
+        }
+
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions;
+        try
+        {
+            sessions = manager.GetSessions();
+        }
+        catch
+        {
+            return [];
+        }
+
+        var results = new List<ActiveMediaSessionInfo>(sessions.Count);
+        foreach (var session in sessions)
+        {
+            try
+            {
+                var aumid = (session.SourceAppUserModelId ?? string.Empty).Trim();
+                if (aumid.Length == 0)
+                {
+                    continue;
+                }
+
+                var (displayName, targetPath) = GetAppInfo(aumid);
+                if (string.IsNullOrWhiteSpace(displayName) && !string.IsNullOrWhiteSpace(targetPath))
+                {
+                    displayName = MediaAppDiscoveryService.ResolveExecutableDisplayName(targetPath);
+                }
+
+                var playback = ReadPlaybackKind(session);
+                results.Add(new ActiveMediaSessionInfo(aumid, targetPath, displayName, playback));
+            }
+            catch
+            {
+            }
+        }
+
+        return results;
+    }
+
     public async Task StartAsync()
     {
         _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         _manager.SessionsChanged += Manager_SessionsChanged;
-        AttachSession(_manager.GetCurrentSession());
+        _manager.CurrentSessionChanged += Manager_CurrentSessionChanged;
         await RefreshAsync();
     }
 
@@ -100,13 +175,21 @@ public sealed class MediaSessionService : IDisposable
 
     private async void Manager_SessionsChanged(GlobalSystemMediaTransportControlsSessionManager sender, SessionsChangedEventArgs args)
     {
-        InvalidateCoverArtCache();
-        AttachSession(sender.GetCurrentSession());
+        await RefreshAsync();
+    }
+
+    private async void Manager_CurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args)
+    {
         await RefreshAsync();
     }
 
     private async void Session_MediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args)
     {
+        if (!IsSameSession(_session, sender))
+        {
+            return;
+        }
+
         InvalidateCoverArtCache();
         await RefreshAsync();
         ScheduleDelayedArtworkRefresh();
@@ -114,17 +197,27 @@ public sealed class MediaSessionService : IDisposable
 
     private async void Session_PlaybackInfoChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
     {
+        if (!IsSameSession(_session, sender))
+        {
+            return;
+        }
+
         await RefreshAsync();
     }
 
     private async void Session_TimelinePropertiesChanged(GlobalSystemMediaTransportControlsSession sender, TimelinePropertiesChangedEventArgs args)
     {
+        if (!IsSameSession(_session, sender))
+        {
+            return;
+        }
+
         await RefreshAsync();
     }
 
     private void AttachSession(GlobalSystemMediaTransportControlsSession? session)
     {
-        if (ReferenceEquals(_session, session))
+        if (IsSameSession(_session, session))
         {
             return;
         }
@@ -159,12 +252,26 @@ public sealed class MediaSessionService : IDisposable
         {
             if (_manager is not null)
             {
-                AttachSession(_manager.GetCurrentSession());
+                AttachSession(ResolveSession(_manager));
             }
 
-            var snapshot = _session is null
-                ? MediaSnapshot.Empty
-                : await CreateSnapshotAsync(_session);
+            MediaSnapshot snapshot;
+            if (_session is null)
+            {
+                snapshot = CreateEmptySnapshot();
+            }
+            else
+            {
+                try
+                {
+                    snapshot = await CreateSnapshotAsync(_session);
+                }
+                catch
+                {
+                    AttachSession(null);
+                    snapshot = CreateEmptySnapshot();
+                }
+            }
 
             SnapshotChanged?.Invoke(this, snapshot);
         }
@@ -172,6 +279,144 @@ public sealed class MediaSessionService : IDisposable
         {
             _refreshLock.Release();
         }
+    }
+
+    private GlobalSystemMediaTransportControlsSession? ResolveSession(
+        GlobalSystemMediaTransportControlsSessionManager manager)
+    {
+        var filter = GetSourceFilterSnapshot();
+        GlobalSystemMediaTransportControlsSession? currentSession;
+        try
+        {
+            currentSession = manager.GetCurrentSession();
+        }
+        catch
+        {
+            currentSession = null;
+        }
+
+        if (!filter.LockToSelectedApps)
+        {
+            return currentSession;
+        }
+
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions;
+        try
+        {
+            sessions = manager.GetSessions();
+        }
+        catch
+        {
+            return null;
+        }
+
+        var candidates = new List<MediaSessionCandidate<GlobalSystemMediaTransportControlsSession>>(sessions.Count);
+        foreach (var session in sessions)
+        {
+            try
+            {
+                var aumid = (session.SourceAppUserModelId ?? string.Empty).Trim();
+                if (aumid.Length == 0)
+                {
+                    continue;
+                }
+
+                var targetPath = ResolveTargetPathIfNeeded(aumid);
+                var playback = ReadPlaybackKind(session);
+                candidates.Add(new MediaSessionCandidate<GlobalSystemMediaTransportControlsSession>(
+                    Session: session,
+                    SourceAppUserModelId: aumid,
+                    ResolvedExecutablePath: targetPath,
+                    Playback: playback,
+                    IsCurrentWindowsSession: IsSameSession(session, currentSession),
+                    IsCurrentlyAttached: IsSameSession(session, _session)));
+            }
+            catch
+            {
+            }
+        }
+
+        return MediaSourceFilter.SelectSession(filter, candidates);
+    }
+
+    private MediaSourceSettings GetSourceFilterSnapshot()
+    {
+        lock (_sourceFilterSync)
+        {
+            return _sourceFilter;
+        }
+    }
+
+    private MediaSnapshot CreateEmptySnapshot()
+    {
+        var filter = GetSourceFilterSnapshot();
+        if (!filter.LockToSelectedApps)
+        {
+            return MediaSnapshot.Empty;
+        }
+
+        return MediaSnapshot.Empty with
+        {
+            Description = MediaSourceFilter.CreateIdleDescription(filter)
+        };
+    }
+
+    private string ResolveTargetPathIfNeeded(string aumid)
+    {
+        if (aumid.Length == 0
+            || aumid.Contains('!')
+            || aumid.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        return GetAppInfo(aumid).TargetPath;
+    }
+
+    private (string DisplayName, string TargetPath) GetAppInfo(string aumid)
+    {
+        lock (_sourceFilterSync)
+        {
+            if (_resolvedAppInfo.TryGetValue(aumid, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        var info = AppUserModelInterop.TryGetAppInfo(aumid);
+        lock (_sourceFilterSync)
+        {
+            _resolvedAppInfo[aumid] = info;
+        }
+
+        return info;
+    }
+
+    private static MediaSessionPlaybackKind ReadPlaybackKind(GlobalSystemMediaTransportControlsSession session)
+    {
+        try
+        {
+            return session.GetPlaybackInfo().PlaybackStatus switch
+            {
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => MediaSessionPlaybackKind.Playing,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => MediaSessionPlaybackKind.Paused,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped => MediaSessionPlaybackKind.Stopped,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed => MediaSessionPlaybackKind.Closed,
+                _ => MediaSessionPlaybackKind.Unknown
+            };
+        }
+        catch
+        {
+            return MediaSessionPlaybackKind.Unknown;
+        }
+    }
+
+    private static bool IsSameSession(
+        GlobalSystemMediaTransportControlsSession? left,
+        GlobalSystemMediaTransportControlsSession? right)
+    {
+        return ReferenceEquals(left, right)
+            || (left is not null && right is not null && left.Equals(right));
     }
 
     private async Task<MediaSnapshot> CreateSnapshotAsync(GlobalSystemMediaTransportControlsSession session)
@@ -505,6 +750,7 @@ public sealed class MediaSessionService : IDisposable
         if (_manager is not null)
         {
             _manager.SessionsChanged -= Manager_SessionsChanged;
+            _manager.CurrentSessionChanged -= Manager_CurrentSessionChanged;
         }
 
         AttachSession(null);

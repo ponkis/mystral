@@ -93,6 +93,17 @@
                 </MenuItem>
             </ContextMenu>
 
+            <ContextMenu x:Key="SourceAppItemContextMenu">
+                <MenuItem Header="Remove" Click="RemoveSourceAppItem_Click">
+                    <MenuItem.Icon>
+                        <Image Width="16"
+                               Height="16"
+                               Source="pack://siteoforigin:,,,/Resources/delete.ico"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
         </ResourceDictionary>
     </Window.Resources>
 
@@ -108,6 +119,7 @@
                  SelectionChanged="CategoriesListBox_SelectionChanged">
             <ListBoxItem x:Name="LastFmCategoryItem" Height="28" Content="Last.fm" />
             <ListBoxItem x:Name="ScrobblingCategoryItem" Height="28" Content="Scrobbling" />
+            <ListBoxItem x:Name="SourcesCategoryItem" Height="28" Content="Sources" />
             <ListBoxItem x:Name="BehaviorCategoryItem" Height="28" Content="Behavior" />
             <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="Appearance" />
             <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="Social" />
@@ -200,6 +212,158 @@
                                VerticalAlignment="Top"
                                RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock x:Name="LastFmStatusText"
+                                   Grid.Column="1"
+                                   Foreground="#555555"
+                                   TextWrapping="Wrap" />
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel x:Name="SourcesPanel"
+                            Visibility="Collapsed">
+                    <TextBlock FontWeight="Bold"
+                               Text="Listening source" />
+                    <TextBlock Margin="0,5,0,10"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Follow any active media app, or lock Mystral to specific apps." />
+
+                    <RadioButton x:Name="ListenToAllAppsRadio"
+                                 GroupName="MediaSourceMode"
+                                 Content="All apps (default)"
+                                 Click="MediaSourceMode_Changed" />
+                    <RadioButton x:Name="LockToSelectedAppsRadio"
+                                 Margin="0,5,0,10"
+                                 GroupName="MediaSourceMode"
+                                 Content="Only selected apps"
+                                 Click="MediaSourceMode_Changed" />
+
+                    <Grid Margin="0,0,0,6">
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Left">
+                            <Button x:Name="RefreshSourcesButton"
+                                    Content="Refresh"
+                                    Width="64"
+                                    Height="22"
+                                    IsEnabled="{Binding IsChecked, ElementName=LockToSelectedAppsRadio}"
+                                    Click="RefreshSourcesButton_Click" />
+                            <Button x:Name="AddSourceAppButton"
+                                    Content="Add app..."
+                                    MinWidth="74"
+                                    Height="22"
+                                    Margin="6,0,0,0"
+                                    IsEnabled="{Binding IsChecked, ElementName=LockToSelectedAppsRadio}"
+                                    Click="AddSourceAppButton_Click" />
+                        </StackPanel>
+                        <TextBlock x:Name="SelectedSourcesCountText"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"
+                                   Foreground="#666666" />
+                    </Grid>
+
+                    <Grid Height="142">
+                        <ListBox x:Name="SourcesListBox"
+                                 BorderThickness="1"
+                                 BorderBrush="#7F9DB9"
+                                 Background="White"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 IsEnabled="{Binding IsChecked, ElementName=LockToSelectedAppsRadio}">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="{x:Type ListBoxItem}">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="4,3" />
+                                    <Setter Property="BorderThickness" Value="0" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                    <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="{x:Type ListBoxItem}">
+                                                <Border x:Name="RowBorder"
+                                                        Background="{TemplateBinding Background}"
+                                                        Padding="{TemplateBinding Padding}"
+                                                        SnapsToDevicePixels="True">
+                                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                      VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="#EEF5FD" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="#DCEBFC" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CanRemove}" Value="True">
+                                            <Setter Property="ContextMenu" Value="{StaticResource SourceAppItemContextMenu}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0"
+                                                  VerticalAlignment="Center"
+                                                  IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  Click="SourceAppCheckBox_Click" />
+                                        <Image Grid.Column="1"
+                                               Width="16"
+                                               Height="16"
+                                               Margin="5,0,6,0"
+                                               VerticalAlignment="Center"
+                                               Source="{Binding Icon}"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <TextBlock Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="#111111"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Text="{Binding DisplayName}" />
+                                        <TextBlock Grid.Column="3"
+                                                   Margin="8,0,2,0"
+                                                   VerticalAlignment="Center"
+                                                   FontSize="11"
+                                                   Foreground="{Binding StatusBrush}"
+                                                   Text="{Binding StatusText}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock x:Name="SourcesEmptyText"
+                                   Margin="14"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   Foreground="#777777"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed"
+                                   Text="No active media or audio apps found. Start playing something and click Refresh, or use Add app..." />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Image x:Name="SourcesStatusIcon"
+                               Width="16"
+                               Height="16"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Top"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="SourcesStatusText"
                                    Grid.Column="1"
                                    Foreground="#555555"
                                    TextWrapping="Wrap" />

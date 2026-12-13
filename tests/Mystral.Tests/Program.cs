@@ -52,6 +52,9 @@ internal static class Program
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
             ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
             ("app volume matches every audio session of the media session's app", AppAudioSessionMatcherTests.MatchesSessionsOfTheSameApp),
+            ("media source lock persists, normalizes, and compares selected apps cleanly", MediaSourceFilterTests.PersistsNormalizesAndComparesSettings),
+            ("media source lock matches app rules and selects the best open session", MediaSourceFilterTests.MatchesRulesAndSelectsBestSession),
+            ("media app discovery merges media sessions, audio apps, and saved rules", MediaSourceFilterTests.MergesAndRanksDiscoveredApps),
             ("paused lyrics gray the active row and dim the rest", LyricPlaybackDimmingTests.GraysOnlyWhilePaused),
             ("marquee scroll policy plans continuous loop motion, edge fades, and smooth returns", MarqueeScrollPolicyTests.PlansLoopMotionFadeAndReturns),
             ("marquee text measures truncation, inherits typography, loops, returns, and resets cleanly", MarqueeScrollPolicyTests.ControlTracksTruncationLoopAndReset),
@@ -2713,6 +2716,322 @@ static class AppAudioSessionMatcherTests
         Check.Equal((0.8f, false), AppAudioSessionMatcher.Combine([(0.3f, false), (0.8f, false)]));
         Check.Equal((0.3f, false), AppAudioSessionMatcher.Combine([(0.3f, false), (0.9f, true)]));
         Check.Equal((0.9f, true), AppAudioSessionMatcher.Combine([(0.3f, true), (0.9f, true)]));
+    }
+}
+
+static class MediaSourceFilterTests
+{
+    public static void PersistsNormalizesAndComparesSettings()
+    {
+        using var temp = TempDir.Create();
+        var path = Path.Combine(temp.Path, "settings.json");
+        var service = new AppSettingsService(path, new MemorySecureCredentialStore());
+
+        // Global by default.
+        Check.False(service.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(0, service.Settings.MediaSource.AllowedApps.Count);
+        Check.True(service.Settings.MediaSource.IsValid);
+
+        service.Save(new AppSettings
+        {
+            MediaSource = new MediaSourceSettings
+            {
+                LockToSelectedApps = true,
+                AllowedApps =
+                [
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.Executable,
+                        Value = @" C:\Users\me\AppData\Roaming\Spotify\Spotify.exe ",
+                        DisplayName = " Spotify "
+                    },
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.Executable,
+                        Value = "SPOTIFY.EXE",
+                        DisplayName = "Duplicate Spotify"
+                    },
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.PackageFamily,
+                        Value = " AppleInc.AppleMusicWin_nzyj5cx40ttqa ",
+                        DisplayName = "Apple Music"
+                    },
+                    new MediaAppRule
+                    {
+                        Kind = MediaAppMatchKind.Executable,
+                        Value = "   ",
+                        DisplayName = "Blank"
+                    }
+                ]
+            }
+        });
+
+        Check.True(service.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(2, service.Settings.MediaSource.AllowedApps.Count);
+        Check.Equal("Spotify.exe", service.Settings.MediaSource.AllowedApps[0].Value);
+        Check.Equal("Spotify", service.Settings.MediaSource.AllowedApps[0].DisplayName);
+        Check.Equal("AppleInc.AppleMusicWin_nzyj5cx40ttqa", service.Settings.MediaSource.AllowedApps[1].Value);
+
+        var reloaded = new AppSettingsService(path, new MemorySecureCredentialStore());
+        Check.True(reloaded.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(2, reloaded.Settings.MediaSource.AllowedApps.Count);
+
+        // Order-insensitive and display-name-tolerant equality keeps Settings dirty checks accurate.
+        var reordered = new MediaSourceSettings
+        {
+            LockToSelectedApps = true,
+            AllowedApps =
+            [
+                new MediaAppRule
+                {
+                    Kind = MediaAppMatchKind.PackageFamily,
+                    Value = "appleinc.applemusicwin_nzyj5cx40ttqa",
+                    DisplayName = "Apple Music (Updated)"
+                },
+                new MediaAppRule
+                {
+                    Kind = MediaAppMatchKind.Executable,
+                    Value = "spotify.exe",
+                    DisplayName = "Spotify"
+                }
+            ]
+        };
+        Check.Equal(reloaded.Settings.MediaSource, reordered);
+        Check.Equal(reloaded.Settings.MediaSource.GetHashCode(), reordered.GetHashCode());
+
+        // Locked mode with zero apps is invalid for UI Save and falls back to unlocked on corrupt load.
+        var emptyLocked = new MediaSourceSettings { LockToSelectedApps = true };
+        Check.False(emptyLocked.IsValid);
+        var invalidJsonPath = Path.Combine(temp.Path, "empty-locked.json");
+        File.WriteAllText(
+            invalidJsonPath,
+            """{"MediaSource":{"LockToSelectedApps":true,"AllowedApps":[]}}""");
+        var recovered = new AppSettingsService(invalidJsonPath, new MemorySecureCredentialStore());
+        Check.False(recovered.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(0, recovered.Settings.MediaSource.AllowedApps.Count);
+
+        // Switching back to global keeps previously chosen apps saved for later.
+        service.Save(new AppSettings
+        {
+            MediaSource = new MediaSourceSettings
+            {
+                LockToSelectedApps = false,
+                AllowedApps = reloaded.Settings.MediaSource.AllowedApps
+            }
+        });
+        var unlockedReload = new AppSettingsService(path, new MemorySecureCredentialStore());
+        Check.False(unlockedReload.Settings.MediaSource.LockToSelectedApps);
+        Check.Equal(2, unlockedReload.Settings.MediaSource.AllowedApps.Count);
+    }
+
+    public static void MatchesRulesAndSelectsBestSession()
+    {
+        var spotifyRule = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Apps\Spotify.exe", "Spotify")!;
+        var appleRule = MediaSourceFilter.CreateRuleFromMediaSession(
+            "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+            displayName: "Apple Music")!;
+        var firefoxRule = MediaSourceFilter.CreateRuleFromMediaSession(
+            "308046B0AF4A39CB",
+            @"C:\Program Files\Mozilla Firefox\firefox.exe",
+            "Firefox")!;
+        var chromeRule = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Chrome\chrome.exe", "Google Chrome")!;
+        var customRule = MediaSourceFilter.CreateRuleFromMediaSession(
+            "com.github.th-ch.youtube-music",
+            displayName: "YouTube Music")!;
+
+        Check.Equal(MediaAppMatchKind.PackageFamily, appleRule.Kind);
+        Check.Equal("AppleInc.AppleMusicWin_nzyj5cx40ttqa", appleRule.Value);
+        Check.Equal(MediaAppMatchKind.Executable, firefoxRule.Kind);
+        Check.Equal("firefox.exe", firefoxRule.Value);
+        Check.Equal(MediaAppMatchKind.AppUserModelId, customRule.Kind);
+
+        // Rule matching covers Store packages, desktop exes, browser profiles, Start-menu hashes, and custom IDs.
+        Check.True(MediaSourceFilter.MatchesRule(appleRule, "appleinc.applemusicwin_nzyj5cx40ttqa!App"));
+        Check.False(MediaSourceFilter.MatchesRule(spotifyRule, "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
+        Check.True(MediaSourceFilter.MatchesRule(spotifyRule, "Spotify.exe"));
+        Check.True(MediaSourceFilter.MatchesRule(chromeRule, "Chrome"));
+        Check.True(MediaSourceFilter.MatchesRule(chromeRule, "Chrome.UserData.Profile1"));
+        Check.False(MediaSourceFilter.MatchesRule(chromeRule, "MSEdge"));
+        Check.True(MediaSourceFilter.MatchesRule(firefoxRule, "308046B0AF4A39CB", @"C:\Program Files\Mozilla Firefox\firefox.exe"));
+        Check.False(MediaSourceFilter.MatchesRule(firefoxRule, "308046B0AF4A39CB"));
+        Check.True(MediaSourceFilter.MatchesRule(customRule, "com.github.th-ch.youtube-music"));
+
+        // Global mode always follows Windows' current session.
+        var globalSettings = new MediaSourceSettings
+        {
+            LockToSelectedApps = false,
+            AllowedApps = [spotifyRule]
+        };
+        var candidates = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("chrome-session", MediaSourceFilter.SelectSession(globalSettings, candidates));
+
+        // Locked to Spotify: keeps background Spotify even when Chrome takes Windows' current session.
+        var spotifyOnly = new MediaSourceSettings
+        {
+            LockToSelectedApps = true,
+            AllowedApps = [spotifyRule]
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyOnly, candidates));
+
+        // Locked to Spotify while Spotify is paused and Chrome plays: still stays on Spotify.
+        var spotifyPausedCandidates = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Paused, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyOnly, spotifyPausedCandidates));
+
+        // Locked to Spotify when only Chrome is open: drops to idle (null).
+        var chromeOnly = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false)
+        };
+        Check.Equal(null, MediaSourceFilter.SelectSession(spotifyOnly, chromeOnly));
+
+        // Locked to multiple apps: prefers playing current, then playing attached (no flapping), then paused.
+        var spotifyAndApple = new MediaSourceSettings
+        {
+            LockToSelectedApps = true,
+            AllowedApps = [spotifyRule, appleRule]
+        };
+        var switchToPlayingCurrent = new MediaSessionCandidate<string>[]
+        {
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("apple-session", "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", null, MediaSessionPlaybackKind.Paused, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyAndApple, switchToPlayingCurrent));
+
+        var bothPlayingChromeCurrent = new MediaSessionCandidate<string>[]
+        {
+            new("chrome-session", "Chrome", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: true, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: false, IsCurrentlyAttached: false),
+            new("apple-session", "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", null, MediaSessionPlaybackKind.Playing, IsCurrentWindowsSession: false, IsCurrentlyAttached: true)
+        };
+        Check.Equal("apple-session", MediaSourceFilter.SelectSession(spotifyAndApple, bothPlayingChromeCurrent));
+
+        var nonePlayingPreferPaused = new MediaSessionCandidate<string>[]
+        {
+            new("apple-session", "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App", null, MediaSessionPlaybackKind.Stopped, IsCurrentWindowsSession: false, IsCurrentlyAttached: false),
+            new("spotify-session", "Spotify.exe", null, MediaSessionPlaybackKind.Paused, IsCurrentWindowsSession: false, IsCurrentlyAttached: false)
+        };
+        Check.Equal("spotify-session", MediaSourceFilter.SelectSession(spotifyAndApple, nonePlayingPreferPaused));
+
+        // Locked with no allowed apps fails closed (allows nothing).
+        var emptyLocked = new MediaSourceSettings { LockToSelectedApps = true };
+        Check.False(MediaSourceFilter.IsAllowed(emptyLocked, "Spotify.exe"));
+        Check.Equal(null, MediaSourceFilter.SelectSession(emptyLocked, candidates));
+
+        // Idle descriptions guide the user clearly in every lock state.
+        Check.Equal("Start playback in any media app", MediaSourceFilter.CreateIdleDescription(globalSettings));
+        Check.Equal("Start playback in Spotify", MediaSourceFilter.CreateIdleDescription(spotifyOnly));
+        Check.Equal("Start playback in Spotify or Apple Music", MediaSourceFilter.CreateIdleDescription(spotifyAndApple));
+        Check.Equal(
+            "Start playback in one of 3 selected apps",
+            MediaSourceFilter.CreateIdleDescription(new MediaSourceSettings
+            {
+                LockToSelectedApps = true,
+                AllowedApps = [spotifyRule, appleRule, firefoxRule]
+            }));
+        Check.Equal("Select an app in Settings to start listening", MediaSourceFilter.CreateIdleDescription(emptyLocked));
+    }
+
+    public static void MergesAndRanksDiscoveredApps()
+    {
+        var savedChrome = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Chrome\chrome.exe", "Google Chrome")!;
+        var savedClosedSpotify = MediaSourceFilter.CreateRuleFromExecutablePath(@"C:\Spotify\Spotify.exe", "Spotify")!;
+
+        var mediaSessions = new ActiveMediaSessionInfo[]
+        {
+            new(
+                "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+                string.Empty,
+                "Apple Music",
+                MediaSessionPlaybackKind.Playing),
+            new(
+                "Chrome.UserData.Profile1",
+                string.Empty,
+                string.Empty,
+                MediaSessionPlaybackKind.Paused)
+        };
+
+        var audioApps = new ActiveAudioAppInfo[]
+        {
+            // Apple Music's helper process must merge into the Apple Music media session.
+            new(
+                new AudioSessionOwner(
+                    @"C:\Program Files\WindowsApps\AppleInc.AppleMusicWin_1.0_x64__nzyj5cx40ttqa\AMPLibraryAgent.exe",
+                    "AppleInc.AppleMusicWin_nzyj5cx40ttqa"),
+                "Apple Music",
+                "AppleInc.AppleMusicWin_nzyj5cx40ttqa!App",
+                IsActiveAudio: true),
+            // Chrome audio merges with Chrome.UserData.Profile1 media session and resolves chrome.exe.
+            new(
+                new AudioSessionOwner(@"C:\Program Files\Google\Chrome\Application\chrome.exe", string.Empty),
+                "Google Chrome",
+                string.Empty,
+                IsActiveAudio: true),
+            // Duplicate VLC audio streams collapse into one active audio entry.
+            new(
+                new AudioSessionOwner(@"C:\Program Files\VideoLAN\VLC\vlc.exe", string.Empty),
+                "VLC media player",
+                string.Empty,
+                IsActiveAudio: false),
+            new(
+                new AudioSessionOwner(@"C:\Program Files\VideoLAN\VLC\vlc.exe", string.Empty),
+                "VLC media player",
+                string.Empty,
+                IsActiveAudio: true),
+            // Inactive audio-only app ranks after active audio.
+            new(
+                new AudioSessionOwner(@"C:\Apps\Discord.exe", string.Empty),
+                "Discord",
+                string.Empty,
+                IsActiveAudio: false)
+        };
+
+        var discovered = MediaAppDiscoveryService.MergeCandidates(
+            mediaSessions,
+            audioApps,
+            selectedRules: [savedChrome, savedClosedSpotify]);
+
+        Check.Equal(5, discovered.Count);
+        Check.Equal("Apple Music", discovered[0].DisplayName);
+        Check.Equal("Playing", discovered[0].StatusText);
+        Check.Equal(MediaAppMatchKind.PackageFamily, discovered[0].Rule.Kind);
+        Check.False(discovered[0].IsSelected);
+
+        Check.Equal("Google Chrome", discovered[1].DisplayName);
+        Check.Equal("Paused", discovered[1].StatusText);
+        Check.Equal(MediaAppMatchKind.Executable, discovered[1].Rule.Kind);
+        Check.Equal("chrome.exe", discovered[1].Rule.Value);
+        Check.True(discovered[1].IsSelected);
+
+        Check.Equal("VLC media player", discovered[2].DisplayName);
+        Check.Equal("Playing audio", discovered[2].StatusText);
+        Check.False(discovered[2].IsSelected);
+
+        Check.Equal("Discord", discovered[3].DisplayName);
+        Check.Equal("Audio app", discovered[3].StatusText);
+        Check.False(discovered[3].IsSelected);
+
+        Check.Equal("Spotify", discovered[4].DisplayName);
+        Check.Equal("Not running", discovered[4].StatusText);
+        Check.True(discovered[4].IsSelected);
+
+        // A saved executable rule also matches an unresolved profile media session without Audio sessions.
+        var unresolvedProfileOnly = MediaAppDiscoveryService.MergeCandidates(
+            [new ActiveMediaSessionInfo("Chrome.UserData.Profile1", string.Empty, "Chrome", MediaSessionPlaybackKind.Playing)],
+            [],
+            selectedRules: [savedChrome]);
+        Check.Equal(1, unresolvedProfileOnly.Count);
+        Check.True(unresolvedProfileOnly[0].IsSelected);
+        Check.Equal(savedChrome.CanonicalKey, unresolvedProfileOnly[0].Rule.CanonicalKey);
+        Check.Equal("Playing", unresolvedProfileOnly[0].StatusText);
     }
 }
 
