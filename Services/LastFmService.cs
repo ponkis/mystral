@@ -1,8 +1,10 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Mystral.Configuration;
 using Mystral.Models;
 
@@ -20,6 +22,17 @@ public sealed class LastFmService : IDisposable
     private readonly AppSettingsService _settingsService;
     private readonly HttpClient _httpClient;
     private readonly Dictionary<string, LastFmTrackInfo?> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LastFmTrackEnrichment?> _trackEnrichmentCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LastFmArtistEnrichment?> _artistEnrichmentCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, LastFmAlbumEnrichment?> _albumEnrichmentCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Regex LastFmTrailingLinkPattern = new(
+        @"\s*<a\s+href\s*=\s*""[^""]*last\.fm[^""]*""[^>]*>.*?</a>\.?\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(150));
+    private static readonly Regex LastFmHtmlTagPattern = new(
+        "<[^>]*>",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(150));
     private string _sessionKey = string.Empty;
     private string _sessionCredentialKey = string.Empty;
     // The API key Last.fm last refused. Lookups stop while it is the saved key,
@@ -118,6 +131,9 @@ public sealed class LastFmService : IDisposable
     private void SettingsService_SettingsChanged(object? sender, EventArgs e)
     {
         _cache.Clear();
+        _trackEnrichmentCache.Clear();
+        _artistEnrichmentCache.Clear();
+        _albumEnrichmentCache.Clear();
         _sessionKey = string.Empty;
         _sessionCredentialKey = string.Empty;
         _refusedApiKey = string.Empty;
@@ -203,6 +219,208 @@ public sealed class LastFmService : IDisposable
         catch
         {
             _cache[key] = null;
+            return null;
+        }
+    }
+
+    public async Task<LastFmTrackEnrichment?> GetTrackEnrichmentAsync(
+        string artistName,
+        string trackName,
+        CancellationToken cancellationToken = default)
+    {
+        var credentials = _settingsService.Settings.LastFm;
+        if (!credentials.HasViewerCredentials
+            || string.IsNullOrWhiteSpace(artistName)
+            || string.IsNullOrWhiteSpace(trackName)
+            || IsKeyRefusedFor(credentials.ApiKey))
+        {
+            return null;
+        }
+
+        var key = $"{artistName.Trim().ToLowerInvariant()}|{trackName.Trim().ToLowerInvariant()}";
+        if (_trackEnrichmentCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            var url = $"{BaseUrl}?method=track.getInfo" +
+                      $"&api_key={Uri.EscapeDataString(credentials.ApiKey.Trim())}" +
+                      $"&artist={Uri.EscapeDataString(artistName.Trim())}" +
+                      $"&track={Uri.EscapeDataString(trackName.Trim())}" +
+                      $"&username={Uri.EscapeDataString(credentials.Username.Trim())}" +
+                      "&format=json&autocorrect=1";
+
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(json);
+            if (NoteRefusal(doc, credentials.ApiKey))
+            {
+                return null;
+            }
+
+            if (!response.IsSuccessStatusCode
+                || !doc.RootElement.TryGetProperty("track", out var trackElement))
+            {
+                _trackEnrichmentCache[key] = null;
+                return null;
+            }
+
+            var result = new LastFmTrackEnrichment(
+                ReadString(trackElement, "name") is { Length: > 0 } resolvedTrack ? resolvedTrack : trackName.Trim(),
+                trackElement.TryGetProperty("artist", out var artistObj) && ReadString(artistObj, "name") is { Length: > 0 } resolvedArtist
+                    ? resolvedArtist
+                    : artistName.Trim(),
+                ReadHttpsUrl(trackElement, "url"),
+                ReadCount(trackElement, "listeners"),
+                ReadCount(trackElement, "playcount"),
+                ReadOptionalCount(trackElement, "userplaycount"),
+                ReadWikiSummary(trackElement, "wiki"),
+                ReadTagNames(trackElement, "toptags"));
+            _trackEnrichmentCache[key] = result;
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            _trackEnrichmentCache[key] = null;
+            return null;
+        }
+    }
+
+    public async Task<LastFmArtistEnrichment?> GetArtistEnrichmentAsync(
+        string artistName,
+        CancellationToken cancellationToken = default)
+    {
+        var credentials = _settingsService.Settings.LastFm;
+        if (!credentials.HasViewerCredentials
+            || string.IsNullOrWhiteSpace(artistName)
+            || IsKeyRefusedFor(credentials.ApiKey))
+        {
+            return null;
+        }
+
+        var key = artistName.Trim().ToLowerInvariant();
+        if (_artistEnrichmentCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            var url = $"{BaseUrl}?method=artist.getInfo" +
+                      $"&api_key={Uri.EscapeDataString(credentials.ApiKey.Trim())}" +
+                      $"&artist={Uri.EscapeDataString(artistName.Trim())}" +
+                      $"&username={Uri.EscapeDataString(credentials.Username.Trim())}" +
+                      "&format=json&autocorrect=1";
+
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(json);
+            if (NoteRefusal(doc, credentials.ApiKey))
+            {
+                return null;
+            }
+
+            if (!response.IsSuccessStatusCode
+                || !doc.RootElement.TryGetProperty("artist", out var artistElement))
+            {
+                _artistEnrichmentCache[key] = null;
+                return null;
+            }
+
+            var hasStats = artistElement.TryGetProperty("stats", out var statsElement)
+                && statsElement.ValueKind == JsonValueKind.Object;
+            var result = new LastFmArtistEnrichment(
+                ReadString(artistElement, "name") is { Length: > 0 } resolvedName ? resolvedName : artistName.Trim(),
+                ReadHttpsUrl(artistElement, "url"),
+                hasStats ? ReadCount(statsElement, "listeners") : 0,
+                hasStats ? ReadCount(statsElement, "playcount") : 0,
+                hasStats ? ReadOptionalCount(statsElement, "userplaycount") : null,
+                ReadWikiSummary(artistElement, "bio"),
+                ReadTagNames(artistElement, "tags"),
+                ReadSimilarArtists(artistElement));
+            _artistEnrichmentCache[key] = result;
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            _artistEnrichmentCache[key] = null;
+            return null;
+        }
+    }
+
+    public async Task<LastFmAlbumEnrichment?> GetAlbumEnrichmentAsync(
+        string artistName,
+        string albumName,
+        CancellationToken cancellationToken = default)
+    {
+        var credentials = _settingsService.Settings.LastFm;
+        if (!credentials.HasViewerCredentials
+            || string.IsNullOrWhiteSpace(artistName)
+            || string.IsNullOrWhiteSpace(albumName)
+            || IsKeyRefusedFor(credentials.ApiKey))
+        {
+            return null;
+        }
+
+        var key = $"{artistName.Trim().ToLowerInvariant()}|{albumName.Trim().ToLowerInvariant()}";
+        if (_albumEnrichmentCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            var url = $"{BaseUrl}?method=album.getInfo" +
+                      $"&api_key={Uri.EscapeDataString(credentials.ApiKey.Trim())}" +
+                      $"&artist={Uri.EscapeDataString(artistName.Trim())}" +
+                      $"&album={Uri.EscapeDataString(albumName.Trim())}" +
+                      $"&username={Uri.EscapeDataString(credentials.Username.Trim())}" +
+                      "&format=json&autocorrect=1";
+
+            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = JsonDocument.Parse(json);
+            if (NoteRefusal(doc, credentials.ApiKey))
+            {
+                return null;
+            }
+
+            if (!response.IsSuccessStatusCode
+                || !doc.RootElement.TryGetProperty("album", out var albumElement))
+            {
+                _albumEnrichmentCache[key] = null;
+                return null;
+            }
+
+            var result = new LastFmAlbumEnrichment(
+                ReadString(albumElement, "name") is { Length: > 0 } resolvedAlbum ? resolvedAlbum : albumName.Trim(),
+                ReadString(albumElement, "artist") is { Length: > 0 } resolvedArtist ? resolvedArtist : artistName.Trim(),
+                ReadHttpsUrl(albumElement, "url"),
+                ReadCount(albumElement, "listeners"),
+                ReadCount(albumElement, "playcount"),
+                ReadOptionalCount(albumElement, "userplaycount"),
+                ReadWikiSummary(albumElement, "wiki"),
+                ReadTagNames(albumElement, "tags"));
+            _albumEnrichmentCache[key] = result;
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            _albumEnrichmentCache[key] = null;
             return null;
         }
     }
@@ -451,6 +669,136 @@ public sealed class LastFmService : IDisposable
 
         var text = message.GetString();
         return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    private static string ReadString(JsonElement element, string property)
+    {
+        return element.ValueKind == JsonValueKind.Object
+               && element.TryGetProperty(property, out var value)
+               && value.ValueKind == JsonValueKind.String
+            ? value.GetString()?.Trim() ?? string.Empty
+            : string.Empty;
+    }
+
+    private static string ReadHttpsUrl(JsonElement element, string property)
+    {
+        var raw = ReadString(element, property);
+        return raw.Length <= 512
+               && Uri.TryCreate(raw, UriKind.Absolute, out var uri)
+               && uri.Scheme == Uri.UriSchemeHttps
+               && uri.IsDefaultPort
+               && string.IsNullOrEmpty(uri.UserInfo)
+            ? uri.AbsoluteUri
+            : string.Empty;
+    }
+
+    private static long ReadCount(JsonElement element, string property)
+    {
+        return ReadOptionalCount(element, property) ?? 0;
+    }
+
+    private static long? ReadOptionalCount(JsonElement element, string property)
+    {
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(property, out var value))
+        {
+            return null;
+        }
+
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) && number >= 0)
+        {
+            return number;
+        }
+
+        if (value.ValueKind == JsonValueKind.String
+            && long.TryParse(value.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            && parsed >= 0)
+        {
+            return parsed;
+        }
+
+        return null;
+    }
+
+    private static string ReadWikiSummary(JsonElement element, string property)
+    {
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(property, out var wiki)
+            || wiki.ValueKind != JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        var raw = ReadString(wiki, "summary");
+        if (raw.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var withoutTail = LastFmTrailingLinkPattern.Replace(raw, string.Empty);
+        var withoutTags = LastFmHtmlTagPattern.Replace(withoutTail, " ");
+        var decoded = WebUtility.HtmlDecode(withoutTags);
+        var normalized = string.Join(' ', decoded.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return normalized.Length <= 1400 ? normalized : normalized[..1400].TrimEnd() + "…";
+    }
+
+    private static IReadOnlyList<string> ReadTagNames(JsonElement element, string containerProperty)
+    {
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(containerProperty, out var container)
+            || container.ValueKind != JsonValueKind.Object
+            || !container.TryGetProperty("tag", out var tagNode))
+        {
+            return [];
+        }
+
+        var names = new List<string>();
+        if (tagNode.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in tagNode.EnumerateArray())
+            {
+                var name = ReadString(item, "name");
+                if (name.Length > 0 && !names.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    names.Add(name);
+                }
+            }
+        }
+        else if (tagNode.ValueKind == JsonValueKind.Object)
+        {
+            var name = ReadString(tagNode, "name");
+            if (name.Length > 0)
+            {
+                names.Add(name);
+            }
+        }
+
+        return names.Take(10).ToArray();
+    }
+
+    private static IReadOnlyList<LastFmRelatedArtist> ReadSimilarArtists(JsonElement artistElement)
+    {
+        if (artistElement.ValueKind != JsonValueKind.Object
+            || !artistElement.TryGetProperty("similar", out var similar)
+            || similar.ValueKind != JsonValueKind.Object
+            || !similar.TryGetProperty("artist", out var artists)
+            || artists.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var results = new List<LastFmRelatedArtist>();
+        foreach (var item in artists.EnumerateArray())
+        {
+            var name = ReadString(item, "name");
+            var url = ReadHttpsUrl(item, "url");
+            if (name.Length > 0)
+            {
+                results.Add(new LastFmRelatedArtist(name, url));
+            }
+        }
+
+        return results.Take(8).ToArray();
     }
 
     private sealed record SignedPostResult(bool IsSuccess, string Message, string SessionKey = "")

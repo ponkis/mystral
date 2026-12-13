@@ -43,6 +43,13 @@
                           Opacity="0.48"
                           Color="#050708" />
 
+        <DropShadowEffect x:Key="FloatingPillShadow"
+                          BlurRadius="7"
+                          ShadowDepth="1.5"
+                          Direction="270"
+                          Opacity="0.45"
+                          Color="#050708" />
+
         <DropShadowEffect x:Key="TextShadow"
                           BlurRadius="2"
                           ShadowDepth="1"
@@ -569,101 +576,111 @@
                   VerticalAlignment="Top" />
         </Grid>
         <Border x:Name="RootCard"
-            CornerRadius="9"
-            BorderBrush="#A9E2EEF2"
-            BorderThickness="1"
-            Effect="{StaticResource CardShadow}"
+            Background="{x:Null}"
+            BorderThickness="0"
             Panel.ZIndex="10"
             RenderTransformOrigin="0.5,0.5"
             SizeChanged="RoundedSurface_SizeChanged">
         <Border.RenderTransform>
             <ScaleTransform x:Name="WindowScale" ScaleX="1" ScaleY="1" />
         </Border.RenderTransform>
-        <Border.Background>
-            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                <GradientStop x:Name="CardTopStop" Color="#905C686E" Offset="0" />
-                <GradientStop x:Name="CardUpperStop" Color="#82475258" Offset="0.21" />
-                <GradientStop x:Name="CardLowerStop" Color="#762D363B" Offset="0.53" />
-                <GradientStop x:Name="CardBottomStop" Color="#84394449" Offset="1" />
-            </LinearGradientBrush>
-        </Border.Background>
 
         <Grid x:Name="GlassSurface"
-              ClipToBounds="True"
-              SizeChanged="RoundedSurface_SizeChanged">
+              Background="{x:Null}"
+              ClipToBounds="False">
             <Grid.RowDefinitions>
-                <RowDefinition x:Name="CompactTitleRow" Height="25" />
-                <RowDefinition x:Name="CompactMediaRow" Height="88" />
+                <RowDefinition x:Name="CompactTitleRow" Height="26" />
+                <RowDefinition x:Name="CompactMediaRow" Height="89" />
                 <RowDefinition x:Name="CompactControlsRow" Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid.Background>
-                <RadialGradientBrush Center="0.8,1.12"
-                                     GradientOrigin="0.72,0.96"
-                                     RadiusX="0.84"
-                                     RadiusY="0.72">
-                    <GradientStop x:Name="GlowPrimaryStop" Color="#76E6F4FA" Offset="0" />
-                    <GradientStop x:Name="GlowSecondaryStop" Color="#1C8496A0" Offset="0.45" />
-                    <GradientStop Color="#00000000" Offset="1" />
-                </RadialGradientBrush>
-            </Grid.Background>
-
-            <Image x:Name="BlurredArtImage"
-                   Grid.RowSpan="3"
-                   Stretch="UniformToFill"
-                   Opacity="0.24"
-                   IsHitTestVisible="False"
-                   RenderOptions.BitmapScalingMode="LowQuality">
-                <Image.CacheMode>
-                    <BitmapCache RenderAtScale="1" />
-                </Image.CacheMode>
-                <Image.Effect>
-                    <BlurEffect Radius="18"
-                                KernelType="Gaussian" />
-                </Image.Effect>
-            </Image>
-
-            <Border x:Name="CompactGlassGlowOverlay"
-                    Grid.RowSpan="3"
-                    Opacity="0.20"
-                    IsHitTestVisible="False">
-                <Border.Background>
-                    <RadialGradientBrush Center="0.82,0.12"
-                                         GradientOrigin="0.82,0.12"
-                                         RadiusX="0.95"
-                                         RadiusY="0.9">
-                        <GradientStop Color="#FFFFFFFF" Offset="0" />
-                        <GradientStop Color="#4DFFFFFF" Offset="0.22" />
-                        <GradientStop Color="#00000000" Offset="0.72" />
-                    </RadialGradientBrush>
-                </Border.Background>
-            </Border>
-
-            <Rectangle x:Name="CompactGlassGloss"
-                       Grid.RowSpan="3"
-                       Height="66"
-                       VerticalAlignment="Top"
-                       Opacity="0.55">
-                <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#DBFFFFFF" Offset="0" />
-                        <GradientStop Color="#58FFFFFF" Offset="0.38" />
-                        <GradientStop Color="#00FFFFFF" Offset="1" />
-                    </LinearGradientBrush>
-                </Rectangle.Fill>
-            </Rectangle>
-
-            <Border x:Name="InnerGlassBorder"
-                    Grid.RowSpan="3"
-                    Margin="1"
-                    CornerRadius="8"
+            <Border x:Name="PlayerCardBorder"
+                    Grid.Row="0"
+                    Grid.RowSpan="2"
+                    CornerRadius="9"
+                    BorderBrush="#A9E2EEF2"
                     BorderThickness="1"
-                    BorderBrush="#2BFFFFFF" />
+                    SizeChanged="RoundedSurface_SizeChanged">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop x:Name="CardTopStop" Color="#905C686E" Offset="0" />
+                        <GradientStop x:Name="CardUpperStop" Color="#82475258" Offset="0.21" />
+                        <GradientStop x:Name="CardLowerStop" Color="#762D363B" Offset="0.53" />
+                        <GradientStop x:Name="CardBottomStop" Color="#84394449" Offset="1" />
+                    </LinearGradientBrush>
+                </Border.Background>
+
+                <Grid x:Name="PlayerCardSurface"
+                      ClipToBounds="True"
+                      SizeChanged="RoundedSurface_SizeChanged">
+                    <Grid.Background>
+                        <RadialGradientBrush Center="0.8,1.12"
+                                             GradientOrigin="0.72,0.96"
+                                             RadiusX="0.84"
+                                             RadiusY="0.72">
+                            <GradientStop x:Name="GlowPrimaryStop" Color="#76E6F4FA" Offset="0" />
+                            <GradientStop x:Name="GlowSecondaryStop" Color="#1C8496A0" Offset="0.45" />
+                            <GradientStop Color="#00000000" Offset="1" />
+                        </RadialGradientBrush>
+                    </Grid.Background>
+
+                    <Image x:Name="BlurredArtImage"
+                           Stretch="UniformToFill"
+                           Opacity="0.24"
+                           IsHitTestVisible="False"
+                           RenderOptions.BitmapScalingMode="LowQuality">
+                        <Image.CacheMode>
+                            <BitmapCache RenderAtScale="1" />
+                        </Image.CacheMode>
+                        <Image.Effect>
+                            <BlurEffect Radius="18"
+                                        KernelType="Gaussian" />
+                        </Image.Effect>
+                    </Image>
+
+                    <Border x:Name="CompactGlassGlowOverlay"
+                            Opacity="0.20"
+                            IsHitTestVisible="False">
+                        <Border.Background>
+                            <RadialGradientBrush Center="0.82,0.12"
+                                                 GradientOrigin="0.82,0.12"
+                                                 RadiusX="0.95"
+                                                 RadiusY="0.9">
+                                <GradientStop Color="#FFFFFFFF" Offset="0" />
+                                <GradientStop Color="#4DFFFFFF" Offset="0.22" />
+                                <GradientStop Color="#00000000" Offset="0.72" />
+                            </RadialGradientBrush>
+                        </Border.Background>
+                    </Border>
+
+                    <Rectangle x:Name="CompactGlassGloss"
+                               Height="66"
+                               VerticalAlignment="Top"
+                               Opacity="0.55"
+                               IsHitTestVisible="False">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#DBFFFFFF" Offset="0" />
+                                <GradientStop Color="#58FFFFFF" Offset="0.38" />
+                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+
+                    <Border x:Name="InnerGlassBorder"
+                            Margin="1"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            BorderBrush="#2BFFFFFF"
+                            IsHitTestVisible="False" />
+                </Grid>
+            </Border>
 
             <Grid x:Name="TitleBar"
                   Grid.Row="0"
                   Panel.ZIndex="100"
-                  Margin="0"
+                  Margin="1,1,1,0"
+                  Background="Transparent"
                   MouseLeftButtonDown="DragSurface_MouseLeftButtonDown">
                 <Border x:Name="InfoTitleBarChrome"
                         CornerRadius="8,8,0,0"
@@ -746,9 +763,10 @@
 
             <Border x:Name="MediaPanel"
                     Grid.Row="1"
-                    Margin="0,0,0,0"
+                    Margin="1,0,1,1"
+                    CornerRadius="0,0,8,8"
                     BorderBrush="#57FFFFFF"
-                    BorderThickness="0,1,0,1"
+                    BorderThickness="0,1,0,0"
                     Background="#35000000">
                 <Grid Margin="14,8,14,7">
                     <Grid.ColumnDefinitions>
@@ -905,14 +923,8 @@
 
             <Border x:Name="ActionBar"
                     Grid.Row="2"
-                    BorderBrush="#4CFFFFFF"
-                    BorderThickness="0,1,0,0">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop x:Name="ActionBarTopStop" Color="#2FFFFFFF" Offset="0" />
-                        <GradientStop x:Name="ActionBarBottomStop" Color="#30000000" Offset="1" />
-                    </LinearGradientBrush>
-                </Border.Background>
+                    Background="{x:Null}"
+                    BorderThickness="0">
 
                 <Border x:Name="LegacyPlaybackShell"
                         Height="36"
@@ -921,6 +933,7 @@
                         CornerRadius="18"
                         BorderBrush="#9EB3C8D7"
                         BorderThickness="1"
+                        Effect="{StaticResource FloatingPillShadow}"
                         ClipToBounds="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
@@ -1015,7 +1028,8 @@
 
             <Border x:Name="ExpandedPanel"
                     Grid.RowSpan="3"
-                    CornerRadius="9"
+                    Margin="1"
+                    CornerRadius="8"
                     Background="#FF141719"
                     Visibility="Collapsed"
                     Opacity="0"
@@ -1236,7 +1250,8 @@
 
             <Border x:Name="LyricsPanel"
                     Grid.RowSpan="3"
-                    CornerRadius="9"
+                    Margin="1"
+                    CornerRadius="8"
                     Background="Transparent"
                     Visibility="Collapsed"
                     Opacity="0"

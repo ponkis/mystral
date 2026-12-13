@@ -183,17 +183,15 @@ highlights remain joined to the strip with rounding only at the two outer top
 corners. The more transparent glass sheet places the Track,
 Artist, and Album tabs along the content's left edge below the lifted artwork,
 with the selected tab opening into the otherwise outlined content area. Track identity and matched
-details use a larger, aligned presentation. The views focus on essential credits,
-dates, genres, and a compact, divided album track list; multi-artist recordings
+details use a larger, aligned presentation organized into clear sections. The Track view shows matched metadata, an About description, recording and songwriting credits, other releases the track appears on, genre/tag chips, identifiers, and external links; multi-artist recordings
 also let you choose which credited artist to view. The Artist page promotes the
-artist name and first available alias into the header. The Album page promotes
-the album name into the header and the current track into its subtitle. In an album track list,
+artist name and first available alias into the header and organizes artist profile details, biography, a photo gallery, band members / associated groups, discography, genre/tag chips, and external links. The Album page promotes
+the album name into the header and the current track into its subtitle, presenting release details (labels, formats, packaging, country), an About summary, genre/tag chips, a compact multi-disc track list, and external links. Key metadata fields (such as title, artist credits, album, labels, members, discography items, and album tracks) and recognized entity mentions inside descriptions (such as an album or artist name) open their corresponding MusicBrainz, Wikipedia, or reference page in your browser. In an album track list,
 only the currently playing recording receives the vertically stretched
 `cd_thing.png` highlight, framed by original-height copies of the same fade at
-its top and bottom; the remaining rows stay plain. There is no source label or
-external-link footer.
+its top and bottom; the remaining rows stay plain.
 
-The details come from MusicBrainz and do not require an account or API key.
+The core details, biographies, and artist photos come from MusicBrainz, Wikidata, Wikimedia Commons, and Wikipedia, and do not require an account or API key. When Last.fm is configured in Settings, Mystral also enriches the Track, Artist, and Album views with Last.fm listener counts, play counts, your own plays, similar artists, and wiki fallbacks.
 The Album view keeps the cover already supplied by the active player instead of
 downloading a nearly identical replacement. Searches consider both an artist's
 current name and the name credited on the recording, and tolerate common
@@ -201,9 +199,7 @@ featured-credit, punctuation, accent, and store-edition differences while still
 requiring a confident match. Temporary lookup failures can be retried
 immediately and are tried again automatically after a short pause while the
 information surface remains open. When an artist
-has a MusicBrainz image link, Mystral shows its validated Wikimedia Commons
-thumbnail without overlaying a caption; source details remain available on
-hover. While the next artist's photo loads, the previous artist picture stays,
+has Wikimedia Commons photos (from MusicBrainz image relations, Wikidata, or a linked Commons category), Mystral shows the primary portrait without overlaying a caption and lists additional photos in the Artist tab's Photos gallery. Clicking the artist portrait or any gallery thumbnail opens a larger Aero glass photo preview panel with keyboard/arrow navigation, a thumbnail strip, higher-resolution sharpening, and attribution/Wikimedia Commons links. While the next artist's photo loads, the previous artist picture stays,
 grayed and dimmed under a busy wheel, then fades to the new photo; the next song
 by the same artist keeps its photo as it is. An artist without a photo keeps a
 simple initials tile with the artist name.
@@ -264,7 +260,7 @@ The test suite covers the vital headless app logic:
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, how paused lyrics dim, and hover-triggered marquee scrolling for truncated track text
-- MusicBrainz recording, artist/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, artist/release artwork security bounds, outcomes, and failure handling
+- MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
 - burn metadata validation, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
 

@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     private readonly LastFmService _lastFmService;
     private readonly MusicBrainzService _musicBrainzService;
     private readonly ArtistArtworkService _artistArtworkService;
+    private readonly WikimediaSummaryService _wikimediaSummaryService;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly ListenBrainzConnectionService _listenBrainzService;
     private readonly GlobeListenQueueService _globeListenQueue = new();
@@ -159,6 +160,7 @@ public partial class MainWindow : Window
     private bool _isLyricsScrollAnimating;
     private readonly DispatcherTimer _fullscreenLyricsInactivityTimer;
     private readonly DispatcherTimer _pausedLyricsScrollTimer;
+    private readonly DispatcherTimer _compactHoverLeaveTimer;
     private FrameworkElement? _lyricsFooterPanel;
     private FrameworkElement? _fullscreenLyricsFooterPanel;
     private Border? _fullscreenLyricsTopSpacer;
@@ -197,23 +199,15 @@ public partial class MainWindow : Window
     private Rect _musicInfoCompactArtworkBounds = Rect.Empty;
     private Rect _musicInfoWorkArea = Rect.Empty;
     private double _musicInfoScale = 1;
-    private Brush? _musicInfoRootBackground;
-    private Brush? _musicInfoGlassBackground;
-    private Brush? _musicInfoActionBackground;
     private Brush? _musicInfoTitleBarChromeBackground;
     private Brush? _musicInfoTitleBarChromeBorderBrush;
-    private Thickness _musicInfoRootBorderThickness;
-    private Thickness _musicInfoActionBorderThickness;
     private Thickness _musicInfoTitleBarChromeBorderThickness;
     private Thickness _musicInfoTitleBarMargin;
     private Thickness _musicInfoProgressRowMargin;
     private HorizontalAlignment _musicInfoProgressRowHorizontalAlignment;
     private VerticalAlignment _musicInfoProgressRowVerticalAlignment;
     private int _musicInfoProgressRowGridRow;
-    private Visibility _musicInfoBlurredArtVisibility;
-    private Visibility _musicInfoGlassGlowVisibility;
-    private Visibility _musicInfoGlassGlossVisibility;
-    private Visibility _musicInfoInnerBorderVisibility;
+    private Visibility _musicInfoPlayerCardVisibility;
     private Visibility _musicInfoMediaPanelVisibility;
     private bool _musicInfoControlsOnlyPresentation;
     private bool _restoreExpandedAfterMusicInfo;
@@ -222,6 +216,9 @@ public partial class MainWindow : Window
     private bool _restoreFullscreenAfterMusicInfo;
     private const double CompactWidth = 352;
     private const double CompactHeight = 172;
+    private const double CompactTitleRowHeight = 26;
+    private const double CompactMediaRowHeight = 89;
+    private const int CompactHoverLeaveDelayMilliseconds = 160;
     private const double ExpandedSize = 352;
     private const double LyricsWidth = ExpandedSize;
     private const double LyricsHeight = 620;
@@ -309,9 +306,14 @@ public partial class MainWindow : Window
         _lastFmService = new LastFmService(_settingsService);
         _musicBrainzService = new MusicBrainzService();
         _artistArtworkService = new ArtistArtworkService();
+        _wikimediaSummaryService = new WikimediaSummaryService();
         _globeConnectionService = new GlobeConnectionService(_settingsService);
         _listenBrainzService = new ListenBrainzConnectionService(_settingsService);
-        MusicInfoPanel.Initialize(_musicBrainzService, _artistArtworkService);
+        MusicInfoPanel.Initialize(
+            _musicBrainzService,
+            _artistArtworkService,
+            _wikimediaSummaryService,
+            _lastFmService);
         _mediaService.OnlineCoverArtProvider = (snapshot, cancellationToken) =>
             _musicBrainzService.FetchTrackCoverArtworkAsync(
                 snapshot.Title,
@@ -370,6 +372,20 @@ public partial class MainWindow : Window
             if (_isLyricPlaybackPaused)
             {
                 ApplyPausedScrollPresentation(surface);
+            }
+        };
+
+        _compactHoverLeaveTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(CompactHoverLeaveDelayMilliseconds)
+        };
+        _compactHoverLeaveTimer.Tick += (_, _) =>
+        {
+            _compactHoverLeaveTimer.Stop();
+            if (!IsMouseOver && IsCompactMode)
+            {
+                AnimateElementOpacity(ChromeButtons, 0, 250);
+                ShowVolumeSliders(false);
             }
         };
 
@@ -2216,25 +2232,33 @@ public partial class MainWindow : Window
             return;
         }
 
-        var radius = ReferenceEquals(element, RootCard)
-            || ReferenceEquals(element, GlassSurface)
-            || ReferenceEquals(element, ExpandedSurface)
-                ? 9.0
-                : 5.0;
-        if (_isFullscreen)
+        if (ReferenceEquals(element, RootCard))
         {
-            radius = 0.0;
+            ApplyRoundedWindowRegion();
+            return;
         }
+
+        double radius;
+        if (ReferenceEquals(element, PlayerCardBorder))
+        {
+            radius = _isFullscreen ? 0.0 : 9.0;
+        }
+        else if (ReferenceEquals(element, PlayerCardSurface)
+            || ReferenceEquals(element, ExpandedSurface)
+            || ReferenceEquals(element, LyricsSurface))
+        {
+            radius = _isFullscreen ? 0.0 : 8.0;
+        }
+        else
+        {
+            radius = 5.0;
+        }
+
         ApplyRoundedSurfaceClip(element, e.NewSize, radius);
 
         if (ReferenceEquals(element, LyricsSurface))
         {
             CenterLyricsBackgroundArtwork(e.NewSize);
-        }
-
-        if (ReferenceEquals(element, RootCard))
-        {
-            ApplyRoundedWindowRegion();
         }
     }
 
@@ -4823,9 +4847,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool IsCompactMode => !_isExpanded && !_isLyricsMode && !_isFullscreen && !_isMusicInfoMode;
+
+    private void CancelCompactHoverLeaveTimer()
+    {
+        _compactHoverLeaveTimer.Stop();
+    }
+
     private void Window_Deactivated(object sender, EventArgs e)
     {
         KeepMusicInfoChromeVisible();
+        if (_compactHoverLeaveTimer.IsEnabled && !IsMouseOver && IsCompactMode)
+        {
+            CancelCompactHoverLeaveTimer();
+            AnimateElementOpacity(ChromeButtons, 0, 250);
+            ShowVolumeSliders(false);
+        }
         if (_isBurnDiscPointerDown || _isBurnDiscDragging || _isBurnDiscInserting)
         {
             ResetCompactBurnDisc();
@@ -4840,6 +4877,7 @@ public partial class MainWindow : Window
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
     {
+        CancelCompactHoverLeaveTimer();
         if (_isMusicInfoMode)
         {
             KeepMusicInfoChromeVisible();
@@ -4860,12 +4898,23 @@ public partial class MainWindow : Window
     {
         if (_isMusicInfoMode)
         {
+            CancelCompactHoverLeaveTimer();
             KeepMusicInfoChromeVisible();
+            ShowVolumeSliders(false);
+            return;
         }
-        else
+
+        if (IsCompactMode)
         {
-            AnimateElementOpacity(ChromeButtons, 0, 250);
+            // Moving between the top card and floating pill crosses a transparent gap;
+            // hold hover chrome briefly so the title buttons and volume slider do not flicker.
+            _compactHoverLeaveTimer.Stop();
+            _compactHoverLeaveTimer.Start();
+            return;
         }
+
+        CancelCompactHoverLeaveTimer();
+        AnimateElementOpacity(ChromeButtons, 0, 250);
 
         if (_isExpanded)
         {
@@ -4911,10 +4960,12 @@ public partial class MainWindow : Window
         }
 
         _isExpanded = isExpanded;
+        CancelCompactHoverLeaveTimer();
 
         if (isExpanded)
         {
             SetCompactChromeVisible(false);
+            Grid.SetRowSpan(PlayerCardBorder, 3);
             AnimateElementOpacity(AlbumExpandHint, 0, 90);
             CollapseExpandedButton.Visibility = Visibility.Visible;
             ExpandedPanel.Visibility = Visibility.Visible;
@@ -4939,8 +4990,12 @@ public partial class MainWindow : Window
                 {
                     ExpandedPanel.Visibility = Visibility.Collapsed;
                     ExpandedPanel.IsHitTestVisible = false;
-                    SetWindowSize(CompactWidth, CompactHeight);
-                    SetCompactChromeVisible(true);
+                    if (!_isLyricsMode && !_isFullscreen && !_isMusicInfoMode)
+                    {
+                        Grid.SetRowSpan(PlayerCardBorder, 2);
+                        SetWindowSize(CompactWidth, CompactHeight);
+                        SetCompactChromeVisible(true);
+                    }
                 }
             };
             ExpandedPanel.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
@@ -4980,6 +5035,7 @@ public partial class MainWindow : Window
             }
 
             _isLyricsMode = true;
+            CancelCompactHoverLeaveTimer();
             LyricsPanel.BeginAnimation(OpacityProperty, null);
             LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
@@ -4991,6 +5047,7 @@ public partial class MainWindow : Window
             LyricsPanel.UpdateLayout();
             LyricsPanel.Opacity = 0.18;
             SetCompactChromeVisible(false);
+            Grid.SetRowSpan(PlayerCardBorder, 3);
             UpdateCompactBlurredArtVisibility();
             CollapseExpandedButton.Visibility = Visibility.Collapsed;
             LyricsPanel.IsHitTestVisible = true;
@@ -5023,8 +5080,9 @@ public partial class MainWindow : Window
             {
                 SetExpandedMode(true);
             }
-            else
+            else if (!_isFullscreen && !_isMusicInfoMode)
             {
+                Grid.SetRowSpan(PlayerCardBorder, 2);
                 SetWindowSize(CompactWidth, CompactHeight);
                 SetCompactChromeVisible(true);
             }
@@ -5558,30 +5616,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        CancelCompactHoverLeaveTimer();
         _musicInfoControlsOnlyPresentation = true;
-        _musicInfoRootBackground = RootCard.Background;
-        _musicInfoGlassBackground = GlassSurface.Background;
-        _musicInfoActionBackground = ActionBar.Background;
         _musicInfoTitleBarChromeBackground = InfoTitleBarChrome.Background;
         _musicInfoTitleBarChromeBorderBrush = InfoTitleBarChrome.BorderBrush;
-        _musicInfoRootBorderThickness = RootCard.BorderThickness;
-        _musicInfoActionBorderThickness = ActionBar.BorderThickness;
         _musicInfoTitleBarChromeBorderThickness = InfoTitleBarChrome.BorderThickness;
         _musicInfoTitleBarMargin = TitleBar.Margin;
-        _musicInfoBlurredArtVisibility = BlurredArtImage.Visibility;
-        _musicInfoGlassGlowVisibility = CompactGlassGlowOverlay.Visibility;
-        _musicInfoGlassGlossVisibility = CompactGlassGloss.Visibility;
-        _musicInfoInnerBorderVisibility = InnerGlassBorder.Visibility;
+        _musicInfoPlayerCardVisibility = PlayerCardBorder.Visibility;
         _musicInfoMediaPanelVisibility = MediaPanel.Visibility;
 
         CompactTitleRow.Height = new GridLength(25);
         CompactMediaRow.Height = new GridLength(MusicInfoTitleBarGapHeight);
         CompactControlsRow.Height = new GridLength(1, GridUnitType.Star);
-        RootCard.Background = null;
-        RootCard.BorderThickness = new Thickness(0);
-        GlassSurface.Background = null;
-        ActionBar.Background = null;
-        ActionBar.BorderThickness = new Thickness(0);
         TitleBar.Margin = new Thickness(12, 0, 12, 0);
         InfoTitleBarChrome.Background = new VisualBrush(MusicInfoPanel.ShellMaterialVisual)
         {
@@ -5594,10 +5640,7 @@ public partial class MainWindow : Window
         };
         InfoTitleBarChrome.BorderBrush = MusicInfoPanel.ShellBorderBrush;
         InfoTitleBarChrome.BorderThickness = new Thickness(1, 1, 1, 0);
-        BlurredArtImage.Visibility = Visibility.Collapsed;
-        CompactGlassGlowOverlay.Visibility = Visibility.Collapsed;
-        CompactGlassGloss.Visibility = Visibility.Collapsed;
-        InnerGlassBorder.Visibility = Visibility.Collapsed;
+        PlayerCardBorder.Visibility = Visibility.Collapsed;
         MediaPanel.Visibility = Visibility.Collapsed;
         KeepMusicInfoChromeVisible();
         ActionBar.BeginAnimation(OpacityProperty, null);
@@ -5616,30 +5659,20 @@ public partial class MainWindow : Window
             return;
         }
 
-        RootCard.Background = _musicInfoRootBackground;
-        RootCard.BorderThickness = _musicInfoRootBorderThickness;
-        GlassSurface.Background = _musicInfoGlassBackground;
-        ActionBar.Background = _musicInfoActionBackground;
-        ActionBar.BorderThickness = _musicInfoActionBorderThickness;
         TitleBar.Margin = _musicInfoTitleBarMargin;
         InfoTitleBarChrome.Background = _musicInfoTitleBarChromeBackground;
         InfoTitleBarChrome.BorderBrush = _musicInfoTitleBarChromeBorderBrush;
         InfoTitleBarChrome.BorderThickness = _musicInfoTitleBarChromeBorderThickness;
-        BlurredArtImage.Visibility = _musicInfoBlurredArtVisibility;
-        CompactGlassGlowOverlay.Visibility = _musicInfoGlassGlowVisibility;
-        CompactGlassGloss.Visibility = _musicInfoGlassGlossVisibility;
-        InnerGlassBorder.Visibility = _musicInfoInnerBorderVisibility;
+        PlayerCardBorder.Visibility = _musicInfoPlayerCardVisibility;
+        Grid.SetRowSpan(PlayerCardBorder, 2);
         MediaPanel.Visibility = _musicInfoMediaPanelVisibility;
-        CompactTitleRow.Height = new GridLength(25);
-        CompactMediaRow.Height = new GridLength(88);
+        CompactTitleRow.Height = new GridLength(CompactTitleRowHeight);
+        CompactMediaRow.Height = new GridLength(CompactMediaRowHeight);
         CompactControlsRow.Height = new GridLength(1, GridUnitType.Star);
         MusicInfoTimelinePanel.Visibility = Visibility.Collapsed;
         MusicInfoTimelinePanel.BeginAnimation(OpacityProperty, null);
         MusicInfoTimelinePanel.Opacity = 1;
         RestoreCompactTimelineToMediaPanel();
-        _musicInfoRootBackground = null;
-        _musicInfoGlassBackground = null;
-        _musicInfoActionBackground = null;
         _musicInfoTitleBarChromeBackground = null;
         _musicInfoTitleBarChromeBorderBrush = null;
         _musicInfoControlsOnlyPresentation = false;
@@ -5748,8 +5781,6 @@ public partial class MainWindow : Window
         AnimateColor(CardBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.22), 0x84));
         AnimateColor(GlowPrimaryStop, WithAlpha(Blend(tint, Colors.White, 0.56), 0x76));
         AnimateColor(GlowSecondaryStop, WithAlpha(Blend(tint, Colors.White, 0.10), 0x1C));
-        AnimateColor(ActionBarTopStop, WithAlpha(Blend(tint, Colors.White, 0.20), 0x2F));
-        AnimateColor(ActionBarBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.40), 0x34));
         if (!_isMusicInfoMode)
         {
             ApplyPlaybackPillTint(tint);
@@ -5761,7 +5792,7 @@ public partial class MainWindow : Window
         AnimateColor(ExpandedControlsTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.78), 0x78));
         AnimateColor(ExpandedControlsTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.88), 0xD8));
         AnimateBrushColor(MediaPanel.Background, WithAlpha(Blend(tint, Colors.Black, 0.45), 0x30));
-        AnimateBrushColor(RootCard.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), 0xA5));
+        AnimateBrushColor(PlayerCardBorder.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), 0xA5));
         AnimateColor(LyricsTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.72), 0xC6));
         AnimateColor(LyricsTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.68), 0xB8));
         AnimateColor(LyricsTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.82), 0xD3));
@@ -8359,6 +8390,7 @@ public partial class MainWindow : Window
         _mediaPollTimer.Stop();
         _fullscreenLyricsInactivityTimer.Stop();
         _pausedLyricsScrollTimer.Stop();
+        _compactHoverLeaveTimer.Stop();
         StopLyricsScrollAnimation();
         StopMusicInfoLyricsScrollAnimation();
         _loadingIconTimer.Stop();
@@ -8393,6 +8425,7 @@ public partial class MainWindow : Window
         _lastFmService.Dispose();
         _musicBrainzService.Dispose();
         _artistArtworkService.Dispose();
+        _wikimediaSummaryService.Dispose();
         _globeConnectionService.Dispose();
         _listenBrainzService.Dispose();
         _lyricsService.Dispose();
@@ -8415,7 +8448,7 @@ public partial class MainWindow : Window
 
     private void ApplyRoundedWindowRegion()
     {
-        if (_isFullscreen || _isMusicInfoMode)
+        if (_isFullscreen || _isMusicInfoMode || _isBurnDiscOverflowActive)
         {
             return;
         }
@@ -8651,8 +8684,12 @@ public partial class MainWindow : Window
             FullscreenButton.ToolTip = "Exit Fullscreen";
 
             // Remove immersion borders
-            RootCard.BorderThickness = new Thickness(0);
+            CancelCompactHoverLeaveTimer();
+            Grid.SetRowSpan(PlayerCardBorder, 3);
+            PlayerCardBorder.BorderThickness = new Thickness(0);
+            PlayerCardBorder.CornerRadius = new CornerRadius(0);
             InnerGlassBorder.BorderThickness = new Thickness(0);
+            TitleBar.Margin = new Thickness(0);
 
             HideCompactContentImmediately();
             ExpandedPanel.Visibility = Visibility.Collapsed;
@@ -8702,8 +8739,11 @@ public partial class MainWindow : Window
                     FullscreenButton.ToolTip = "Fullscreen";
 
                     // Restore immersion borders
-                    RootCard.BorderThickness = new Thickness(1);
+                    PlayerCardBorder.BorderThickness = new Thickness(1);
+                    PlayerCardBorder.CornerRadius = new CornerRadius(9);
                     InnerGlassBorder.BorderThickness = new Thickness(1);
+                    TitleBar.Margin = new Thickness(1, 1, 1, 0);
+                    Grid.SetRowSpan(PlayerCardBorder, (_preFullscreenLyrics || _preFullscreenExpanded) ? 3 : 2);
                     
                     MinWidth = 218;
                     MinHeight = 144;

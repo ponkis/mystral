@@ -64,10 +64,15 @@ internal static class Program
             ("MusicBrainz finds historical credits after an artist rename", MusicBrainzServiceTests.FindsHistoricalCreditAfterArtistRename),
             ("MusicBrainz rejects mismatched titles and checks lower-ranked candidates", MusicBrainzServiceTests.ChoosesConfidentRecordingCandidate),
             ("MusicBrainz maps artist details by MBID", MusicBrainzServiceTests.MapsArtistInformation),
+            ("MusicBrainz maps recording credits, works, artist relations, discography, and curated links", MusicBrainzServiceTests.MapsRecordingDetailsAndArtistRelations),
             ("artist artwork resolves trusted Commons photos and caches them", ArtistArtworkServiceTests.ResolvesTrustedCommonsArtwork),
             ("artist artwork rejects unsafe URLs and invalid responses", ArtistArtworkServiceTests.RejectsUnsafeAndInvalidResponses),
             ("artist artwork falls back to the Wikidata P18 image", ArtistArtworkServiceTests.FallsBackToWikidataImage),
             ("artist artwork parses Wikidata IDs and P18 claims safely", ArtistArtworkServiceTests.ParsesWikidataInputsSafely),
+            ("artist artwork resolves photo galleries, filters category noise, and fetches large previews", ArtistArtworkServiceTests.ResolvesGalleryAndFiltersCategoryPhotos),
+            ("Wikimedia summary service fetches Wikipedia and Wikidata metadata safely", WikimediaSummaryServiceTests.FetchesWikipediaAndWikidataSummariesSafely),
+            ("music info links validate HTTPS addresses and link descriptions safely", MusicInfoLinksTests.ValidatesUrlsAndLinksDescriptionEntitiesSafely),
+            ("Last.fm optional enrichments parse stats, bios, similar artists, and honor configuration", LastFmEnrichmentTests.FetchesOptionalEnrichmentsSafely),
             ("MusicBrainz maps release details, tracks, labels, genres, and cover art", MusicBrainzServiceTests.MapsAlbumInformation),
             ("MusicBrainz retries transient API and transport failures", MusicBrainzServiceTests.RetriesTransientApiFailures),
             ("music information failures keep accurate retry states", MusicBrainzServiceTests.ClassifiesLookupFailures),
@@ -3648,6 +3653,166 @@ static class MusicBrainzServiceTests
         Check.Equal(1, handler.Count);
     }
 
+    public static void MapsRecordingDetailsAndArtistRelations()
+    {
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            if (uri.AbsolutePath.Equals("/ws/2/recording/rec-1", StringComparison.Ordinal))
+            {
+                Check.Contains("artist-rels", uri.Query);
+                Check.Contains("work-rels+work-level-rels", uri.Query);
+                Check.Contains("ratings", uri.Query);
+                return JsonText("""
+                    {
+                      "id": "rec-1",
+                      "title": "Digital Love",
+                      "annotation": "Recorded in Paris. [https://musicbrainz.org/release/rel-1|Discovery]",
+                      "rating": { "value": 4.6, "votes-count": 32 },
+                      "releases": [
+                        { "id": "rel-1", "title": "Discovery", "status": "Official", "date": "2001-03-12", "release-group": { "id": "rg-1", "primary-type": "Album" } },
+                        { "id": "rel-2", "title": "Discovery", "status": "Official", "date": "2001-03-13", "release-group": { "id": "rg-1", "primary-type": "Album" } },
+                        { "id": "rel-3", "title": "Alive 2007", "status": "Official", "date": "2007-11-19", "release-group": { "id": "rg-2", "primary-type": "Album" } },
+                        { "id": "rel-boot", "title": "Unofficial Tape", "status": "Bootleg", "date": "2002" }
+                      ],
+                      "relations": [
+                        {
+                          "type": "producer",
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" },
+                          "attributes": ["co-producer"]
+                        },
+                        {
+                          "type": "instrument",
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" },
+                          "attributes": ["synthesizer"]
+                        },
+                        {
+                          "type": "instrument",
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" },
+                          "attributes": ["keyboard"]
+                        },
+                        {
+                          "type": "work",
+                          "work": {
+                            "id": "work-1",
+                            "title": "Digital Love",
+                            "type": "Song",
+                            "languages": ["eng"],
+                            "iswcs": ["T-000.000.001-0"],
+                            "relations": [
+                              { "type": "composer", "artist": { "id": "artist-gm", "name": "Guy-Manuel de Homem-Christo" } },
+                              { "type": "wikipedia", "ended": false, "url": { "resource": "https://en.wikipedia.org/wiki/Digital_Love_(Daft_Punk_song)" } },
+                              { "type": "wikidata", "ended": false, "url": { "resource": "https://www.wikidata.org/wiki/Q23456" } }
+                            ]
+                          }
+                        },
+                        {
+                          "type": "discogs",
+                          "ended": false,
+                          "url": { "resource": "https://www.discogs.com/release/123" }
+                        },
+                        {
+                          "type": "official homepage",
+                          "ended": false,
+                          "url": { "resource": "http://insecure.example/" }
+                        }
+                      ]
+                    }
+                    """);
+            }
+
+            if (uri.AbsolutePath.Equals("/ws/2/artist/artist-dp", StringComparison.Ordinal))
+            {
+                Check.Contains("artist-rels+release-groups+ratings", uri.Query);
+                return JsonText("""
+                    {
+                      "id": "artist-dp",
+                      "name": "Daft Punk",
+                      "type": "Group",
+                      "country": "FR",
+                      "rating": { "value": 4.8, "votes-count": 120 },
+                      "relations": [
+                        { "type": "image", "ended": false, "url": { "resource": "https://commons.wikimedia.org/wiki/File:Daft_1.jpg" } },
+                        { "type": "image", "ended": false, "url": { "resource": "https://commons.wikimedia.org/wiki/File:Daft_2.jpg" } },
+                        { "type": "wikipedia", "ended": false, "url": { "resource": "https://fr.wikipedia.org/wiki/Daft_Punk" } },
+                        { "type": "wikipedia", "ended": false, "url": { "resource": "https://en.wikipedia.org/wiki/Daft_Punk" } },
+                        { "type": "official homepage", "ended": false, "url": { "resource": "https://daftpunk.com/" } },
+                        { "type": "streaming", "ended": false, "url": { "resource": "https://open.spotify.com/artist/4tZwfgrHOc3mvqYlEYSvVi" } },
+                        {
+                          "type": "member of band",
+                          "direction": "backward",
+                          "begin": "1993",
+                          "end": "2021",
+                          "ended": true,
+                          "attributes": ["synthesizer"],
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" }
+                        },
+                        {
+                          "type": "member of band",
+                          "direction": "backward",
+                          "begin": "1993",
+                          "end": "2021",
+                          "ended": true,
+                          "attributes": ["vocals"],
+                          "artist": { "id": "artist-tb", "name": "Thomas Bangalter" }
+                        }
+                      ],
+                      "release-groups": [
+                        { "id": "rg-single", "title": "Get Lucky", "primary-type": "Single", "first-release-date": "2013-04-19" },
+                        { "id": "rg-ram", "title": "Random Access Memories", "primary-type": "Album", "first-release-date": "2013-05-17" },
+                        { "id": "rg-disc", "title": "Discovery", "primary-type": "Album", "first-release-date": "2001-03-12" }
+                      ]
+                    }
+                    """);
+            }
+
+            throw new InvalidOperationException("Unexpected URI: " + uri);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new MusicBrainzService(client);
+
+        var trackDetails = service.FetchTrackDetailsAsync("rec-1").GetAwaiter().GetResult();
+        Check.Equal("rec-1", trackDetails.RecordingId);
+        Check.NotNull(trackDetails.Rating);
+        Check.Equal(32, trackDetails.Rating!.VotesCount);
+        Check.Equal(2, trackDetails.Credits.Count);
+        Check.Equal("Producer", trackDetails.Credits[0].Role);
+        Check.Equal("Instruments", trackDetails.Credits[1].Role);
+        Check.Sequence(new[] { "synthesizer", "keyboard" }, trackDetails.Credits[1].Attributes);
+        Check.Equal(1, trackDetails.Works.Count);
+        Check.Equal("Composer", trackDetails.Works[0].Credits[0].Role);
+        Check.Equal("https://en.wikipedia.org/wiki/Digital_Love_(Daft_Punk_song)", trackDetails.WikipediaUrl);
+        Check.Equal("https://www.wikidata.org/wiki/Q23456", trackDetails.WikidataUrl);
+        Check.Equal(2, trackDetails.Releases.Count);
+        Check.Equal("Discovery", trackDetails.Releases[0].Title);
+        Check.Equal("Alive 2007", trackDetails.Releases[1].Title);
+        Check.True(trackDetails.ExternalLinks.Any(link => link.Label == "Discogs"));
+        Check.False(trackDetails.ExternalLinks.Any(link => link.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)));
+
+        var artist = service.FetchArtistInfoAsync("artist-dp").GetAwaiter().GetResult();
+        Check.Equal("https://commons.wikimedia.org/wiki/File:Daft_1.jpg", artist.ImagePageUrl);
+        Check.Sequence(new[] { "https://commons.wikimedia.org/wiki/File:Daft_2.jpg" }, artist.AdditionalImagePageUrls!);
+        Check.Equal("https://en.wikipedia.org/wiki/Daft_Punk", artist.WikipediaUrl);
+        Check.NotNull(artist.Rating);
+        Check.Equal(1, artist.ArtistRelations!.Count);
+        Check.False(artist.ArtistRelations[0].IsMemberOfTarget);
+        Check.Sequence(new[] { "synthesizer", "vocals" }, artist.ArtistRelations[0].Attributes);
+        Check.Equal(3, artist.ReleaseGroups!.Count);
+        Check.Equal("Random Access Memories", artist.ReleaseGroups[0].Title);
+        Check.Equal("Discovery", artist.ReleaseGroups[1].Title);
+        Check.Equal("Get Lucky", artist.ReleaseGroups[2].Title);
+        Check.True(artist.ExternalLinks!.Any(link => link.Label == "Official website"));
+        Check.True(artist.ExternalLinks!.Any(link => link.Label == "Spotify"));
+        Check.Equal(1, artist.ExternalLinks!.Count(link => link.Label == "Wikipedia"));
+
+        Check.Equal("https://musicbrainz.org/recording/rec-1", MusicBrainzService.BuildRecordingUrl("rec-1"));
+        Check.Equal("https://musicbrainz.org/artist/artist-dp", MusicBrainzService.BuildArtistUrl("artist-dp"));
+        Check.Equal("https://musicbrainz.org/release/rel-1", MusicBrainzService.BuildReleaseUrl("rel-1"));
+        Check.Equal("https://musicbrainz.org/release-group/rg-ram", MusicBrainzService.BuildReleaseGroupUrl("rg-ram"));
+        Check.Equal("https://musicbrainz.org/label/lbl-1", MusicBrainzService.BuildLabelUrl("lbl-1"));
+    }
+
     public static void MapsAlbumInformation()
     {
         var coverBytes = new byte[] { 8, 6, 7, 5, 3, 0, 9 };
@@ -4971,6 +5136,372 @@ static class ArtistArtworkServiceTests
                 }
             }
         });
+    }
+
+    public static void ResolvesGalleryAndFiltersCategoryPhotos()
+    {
+        Check.True(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Artist_live_2023.jpg", "image/jpeg", 512, 340));
+        Check.True(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Concert_wide.jpg", "image/jpeg", 512, 224));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Artist_logo.svg", "image/svg+xml", 512, 512));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Artist_logo.png", "image/png", 512, 512));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Signature.jpg", "image/jpeg", 512, 300));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Tiny_icon.png", "image/png", 64, 64));
+        Check.False(ArtistArtworkService.IsLikelyArtistCategoryPhoto("Wide_banner.jpg", "image/jpeg", 512, 120));
+
+        var png1 = Png(2, 2, [10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255]);
+        var png2 = Png(2, 2, [40, 50, 60, 255, 40, 50, 60, 255, 40, 50, 60, 255, 40, 50, 60, 255]);
+        var pngLarge = Png(3, 2, [90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255]);
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            var query = Uri.UnescapeDataString(uri.Query);
+            if (uri.Host.Equals("commons.wikimedia.org", StringComparison.OrdinalIgnoreCase))
+            {
+                if (query.Contains("generator=categorymembers", StringComparison.Ordinal))
+                {
+                    return Json(new
+                    {
+                        query = new
+                        {
+                            pages = new object[]
+                            {
+                                new
+                                {
+                                    title = "File:Band_Logo.svg",
+                                    imageinfo = new[]
+                                    {
+                                        new
+                                        {
+                                            thumburl = "https://upload.wikimedia.org/logo.png",
+                                            thumbwidth = 512,
+                                            thumbheight = 512,
+                                            mime = "image/svg+xml",
+                                            thumbmime = "image/png"
+                                        }
+                                    }
+                                },
+                                new
+                                {
+                                    title = "File:Artist_Concert_2022.png",
+                                    imageinfo = new[]
+                                    {
+                                        new
+                                        {
+                                            thumburl = "https://upload.wikimedia.org/concert.png",
+                                            thumbwidth = 512,
+                                            thumbheight = 384,
+                                            mime = "image/png",
+                                            thumbmime = "image/png",
+                                            extmetadata = new Dictionary<string, object>
+                                            {
+                                                ["Artist"] = new { value = "Photographer B" },
+                                                ["LicenseShortName"] = new { value = "CC BY 4.0" }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+
+                if (query.Contains("iiurlwidth=1024", StringComparison.Ordinal))
+                {
+                    return CommonsMetadata("https://thumb.wikimedia.org/large.png");
+                }
+
+                return CommonsMetadata("https://upload.wikimedia.org/primary.png");
+            }
+
+            byte[] bytes = uri.AbsolutePath switch
+            {
+                "/primary.png" => png1,
+                "/concert.png" => png2,
+                "/large.png" => pngLarge,
+                _ => throw new InvalidOperationException("Unexpected image URI: " + uri)
+            };
+            var response = Bytes(bytes);
+            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+            return response;
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new ArtistArtworkService(client);
+
+        var gallery = service.FetchGalleryAsync(
+                "artist-gal",
+                ["https://commons.wikimedia.org/wiki/File:Primary.png"],
+                string.Empty,
+                commonsCategory: "Example Band",
+                maxPhotos: 4)
+            .GetAwaiter()
+            .GetResult();
+
+        Check.Equal(2, gallery.Count);
+        Check.Equal("https://commons.wikimedia.org/wiki/File:Primary.png", gallery[0].SourcePageUrl);
+        Check.Equal("https://commons.wikimedia.org/wiki/File:Artist_Concert_2022.png", gallery[1].SourcePageUrl);
+        Check.Equal("Photographer B", gallery[1].Attribution);
+
+        // Cached gallery returns without extra HTTP requests.
+        var countBefore = handler.Count;
+        var cachedGallery = service.FetchGalleryAsync(
+                "artist-gal",
+                ["https://commons.wikimedia.org/wiki/File:Primary.png"],
+                string.Empty,
+                commonsCategory: "Example Band",
+                maxPhotos: 4)
+            .GetAwaiter()
+            .GetResult();
+        Check.Equal(2, cachedGallery.Count);
+        Check.Equal(countBefore, handler.Count);
+
+        var large = service.FetchLargePreviewAsync("https://commons.wikimedia.org/wiki/File:Primary.png")
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(large);
+        Check.Sequence(pngLarge, large!);
+        Check.Null(service.FetchLargePreviewAsync("https://evil.example/wiki/File:Primary.png").GetAwaiter().GetResult());
+    }
+}
+
+static class WikimediaSummaryServiceTests
+{
+    public static void FetchesWikipediaAndWikidataSummariesSafely()
+    {
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            if (uri.Host.Equals("www.wikidata.org", StringComparison.OrdinalIgnoreCase))
+            {
+                Check.Contains("action=wbgetentities", uri.Query);
+                return JsonText("""
+                    {
+                      "entities": {
+                        "Q185828": {
+                          "labels": { "en": { "value": "Daft Punk" } },
+                          "descriptions": { "en": { "value": "French electronic music duo" } },
+                          "sitelinks": { "enwiki": { "title": "Daft Punk" } },
+                          "claims": {
+                            "P18": [
+                              { "rank": "preferred", "mainsnak": { "snaktype": "value", "datavalue": { "value": "Daft Punk.jpg" } } }
+                            ],
+                            "P373": [
+                              { "rank": "normal", "mainsnak": { "snaktype": "value", "datavalue": { "value": "Daft Punk" } } }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                    """);
+            }
+
+            if (uri.Host.Equals("en.wikipedia.org", StringComparison.OrdinalIgnoreCase))
+            {
+                Check.Equal("/api/rest_v1/page/summary/Daft_Punk", uri.AbsolutePath);
+                return JsonText("""
+                    {
+                      "type": "standard",
+                      "title": "Daft Punk",
+                      "description": "French electronic music duo",
+                      "extract": "Daft Punk were a French electronic music duo formed in 1993 in Paris.",
+                      "content_urls": {
+                        "desktop": { "page": "https://en.wikipedia.org/wiki/Daft_Punk" }
+                      }
+                    }
+                    """);
+            }
+
+            throw new InvalidOperationException("Unexpected URI: " + uri);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new WikimediaSummaryService(client);
+        var summary = service.FetchSummaryAsync(string.Empty, "https://www.wikidata.org/wiki/Q185828")
+            .GetAwaiter()
+            .GetResult();
+
+        Check.NotNull(summary);
+        Check.Equal("Daft Punk", summary!.Title);
+        Check.Equal("Wikipedia", summary.SourceName);
+        Check.Contains("French electronic music duo", summary.Extract);
+        Check.Equal("https://en.wikipedia.org/wiki/Daft_Punk", summary.PageUrl);
+        Check.Equal("Daft Punk", summary.CommonsCategory);
+        Check.Sequence(new[] { "https://commons.wikimedia.org/wiki/File:Daft_Punk.jpg" }, summary.WikidataImagePageUrls!);
+        Check.Equal(2, handler.Count);
+
+        // Cached on repeat calls.
+        var cached = service.FetchSummaryAsync(string.Empty, "https://www.wikidata.org/wiki/Q185828")
+            .GetAwaiter()
+            .GetResult();
+        Check.Same(summary, cached);
+        Check.Equal(2, handler.Count);
+
+        // Disambiguation pages are skipped, and untrusted hosts never issue requests.
+        var disambigHandler = new FakeHttpMessageHandler(_ => JsonText("""
+            { "type": "disambiguation", "title": "Closer", "extract": "Closer may refer to:" }
+            """));
+        using var disambigClient = new HttpClient(disambigHandler);
+        using var disambigService = new WikimediaSummaryService(disambigClient);
+        Check.Null(disambigService.FetchSummaryAsync("https://en.wikipedia.org/wiki/Closer", string.Empty).GetAwaiter().GetResult());
+        Check.Null(disambigService.FetchSummaryAsync("https://evil.example/wiki/Closer", "http://www.wikidata.org/wiki/Q1").GetAwaiter().GetResult());
+        Check.Equal(1, disambigHandler.Count);
+    }
+}
+
+static class MusicInfoLinksTests
+{
+    public static void ValidatesUrlsAndLinksDescriptionEntitiesSafely()
+    {
+        Check.True(MusicInfoLinks.TryNormalizeExternalUri("https://musicbrainz.org/release/abc", out var valid));
+        Check.Equal("https://musicbrainz.org/release/abc", valid.AbsoluteUri);
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("http://musicbrainz.org/release/abc", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("javascript:alert(1)", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("file:///C:/Windows/win.ini", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("https://user@musicbrainz.org/release/abc", out _));
+        Check.False(MusicInfoLinks.TryNormalizeExternalUri("https://musicbrainz.org:8443/release/abc", out _));
+
+        // Explicit MusicBrainz markup and bare HTTPS URLs.
+        var markupSegments = MusicInfoLinks.ParseDescriptionSegments(
+            "From [https://musicbrainz.org/release/rel-1|Discovery], see https://daftpunk.com/news.");
+        Check.Equal(5, markupSegments.Count);
+        Check.Equal("From ", markupSegments[0].Text);
+        Check.Equal("Discovery", markupSegments[1].Text);
+        Check.Equal("https://musicbrainz.org/release/rel-1", markupSegments[1].Url);
+        Check.Equal(", see ", markupSegments[2].Text);
+        Check.Equal("daftpunk.com", markupSegments[3].Text);
+        Check.Equal("https://daftpunk.com/news", markupSegments[3].Url);
+        Check.Equal(".", markupSegments[4].Text);
+
+        // Known entity linking (album mention in bio, whole-word guard, once per URL, short/common word guard).
+        var entities = new[]
+        {
+            new MusicInfoLinkedEntity("Random Access Memories", "https://musicbrainz.org/release/ram", "Open album"),
+            new MusicInfoLinkedEntity("Live", "https://musicbrainz.org/release/live", "Ambiguous common word"),
+            new MusicInfoLinkedEntity("In", "https://musicbrainz.org/release/in", "Too short")
+        };
+        var bioSegments = MusicInfoLinks.ParseDescriptionSegments(
+            "Their fourth album Random Access Memories won Album of the Year. Random Access Memories was recorded live in Paris, and \"Live\" was also released.",
+            entities);
+        var linked = bioSegments.Where(segment => !string.IsNullOrEmpty(segment.Url)).ToArray();
+        Check.Equal(2, linked.Length);
+        Check.Equal("Random Access Memories", linked[0].Text);
+        Check.Equal("https://musicbrainz.org/release/ram", linked[0].Url);
+        // Unquoted "live" is skipped; quoted "Live" is safely linked.
+        Check.Equal("Live", linked[1].Text);
+        Check.Equal("https://musicbrainz.org/release/live", linked[1].Url);
+    }
+}
+
+static class LastFmEnrichmentTests
+{
+    public static void FetchesOptionalEnrichmentsSafely()
+    {
+        using var temp = TempDir.Create();
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var settingsService = new AppSettingsService(settingsPath);
+
+        // Unconfigured Last.fm must issue zero network requests.
+        var untouchedHandler = new FakeHttpMessageHandler(_ =>
+            throw new InvalidOperationException("Unconfigured Last.fm must not send requests."));
+        using (var unconfiguredClient = new HttpClient(untouchedHandler))
+        using (var unconfiguredService = new LastFmService(settingsService, unconfiguredClient))
+        {
+            Check.Null(unconfiguredService.GetTrackEnrichmentAsync("Daft Punk", "Digital Love").GetAwaiter().GetResult());
+            Check.Null(unconfiguredService.GetArtistEnrichmentAsync("Daft Punk").GetAwaiter().GetResult());
+            Check.Null(unconfiguredService.GetAlbumEnrichmentAsync("Daft Punk", "Discovery").GetAwaiter().GetResult());
+            Check.Equal(0, untouchedHandler.Count);
+        }
+
+        settingsService.Save(new AppSettings
+        {
+            LastFm = new LastFmCredentials
+            {
+                Enabled = true,
+                ApiKey = "valid-key",
+                Username = "listener"
+            }
+        });
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            if (query.Contains("method=track.getInfo", StringComparison.Ordinal))
+            {
+                return JsonText("""
+                    {
+                      "track": {
+                        "name": "Digital Love",
+                        "url": "https://www.last.fm/music/Daft+Punk/_/Digital+Love",
+                        "listeners": "950000",
+                        "playcount": "8200000",
+                        "userplaycount": "42",
+                        "artist": { "name": "Daft Punk" },
+                        "toptags": { "tag": [{ "name": "electronic" }, { "name": "french house" }] },
+                        "wiki": { "summary": "A track from Discovery. <a href=\"https://www.last.fm/music/Daft+Punk/_/Digital+Love\">Read more on Last.fm</a>." }
+                      }
+                    }
+                    """);
+            }
+
+            if (query.Contains("method=artist.getInfo", StringComparison.Ordinal))
+            {
+                return JsonText("""
+                    {
+                      "artist": {
+                        "name": "Daft Punk",
+                        "url": "https://www.last.fm/music/Daft+Punk",
+                        "stats": { "listeners": "4100000", "playcount": "250000000", "userplaycount": "300" },
+                        "similar": {
+                          "artist": [
+                            { "name": "Justice", "url": "https://www.last.fm/music/Justice" }
+                          ]
+                        },
+                        "tags": { "tag": [{ "name": "electronic" }] },
+                        "bio": { "summary": "French duo. <a href=\"https://www.last.fm/music/Daft+Punk\">Read more on Last.fm</a>" }
+                      }
+                    }
+                    """);
+            }
+
+            return JsonText("""
+                {
+                  "album": {
+                    "name": "Discovery",
+                    "artist": "Daft Punk",
+                    "url": "https://www.last.fm/music/Daft+Punk/Discovery",
+                    "listeners": "2100000",
+                    "playcount": "65000000",
+                    "userplaycount": "120",
+                    "tags": { "tag": [{ "name": "house" }] },
+                    "wiki": { "summary": "Second studio album." }
+                  }
+                }
+                """);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new LastFmService(settingsService, client);
+
+        var track = service.GetTrackEnrichmentAsync("Daft Punk", "Digital Love").GetAwaiter().GetResult();
+        Check.NotNull(track);
+        Check.Equal(950000L, track!.Listeners);
+        Check.Equal(8200000L, track.PlayCount);
+        Check.Equal(42L, track.UserPlayCount!.Value);
+        Check.Equal("A track from Discovery.", track.Summary);
+        Check.Sequence(new[] { "electronic", "french house" }, track.Tags);
+
+        var artist = service.GetArtistEnrichmentAsync("Daft Punk").GetAwaiter().GetResult();
+        Check.NotNull(artist);
+        Check.Equal(4100000L, artist!.Listeners);
+        Check.Equal("French duo.", artist.Summary);
+        Check.Equal(1, artist.SimilarArtists.Count);
+        Check.Equal("Justice", artist.SimilarArtists[0].Name);
+
+        var album = service.GetAlbumEnrichmentAsync("Daft Punk", "Discovery").GetAwaiter().GetResult();
+        Check.NotNull(album);
+        Check.Equal(2100000L, album!.Listeners);
+        Check.Equal("Second studio album.", album.Summary);
+        Check.Equal(3, handler.Count);
     }
 }
 

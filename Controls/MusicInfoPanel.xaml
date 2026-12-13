@@ -447,7 +447,8 @@
                        RenderOptions.BitmapScalingMode="HighQuality" />
                 <Image x:Name="HeroArtworkImage"
                        Stretch="UniformToFill"
-                       RenderOptions.BitmapScalingMode="HighQuality" />
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       MouseLeftButtonUp="HeroArtworkImage_MouseLeftButtonUp" />
                 <Image x:Name="HeroArtVideoImage"
                        Stretch="UniformToFill"
                        Opacity="0"

@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Mystral.Configuration;
+using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Services;
 
@@ -43,7 +44,7 @@ public partial class SettingsWindow : Window
     private CancellationTokenSource? _socialSignInCancellation;
     private GlobeProfile? _socialProfile;
     private ImageSource? _socialProfileImage;
-    private bool _isSocialFrameOnline;
+    private SocialProfilePresence _socialFramePresence;
     private int _socialAvatarGeneration;
     private Color _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
 
@@ -250,6 +251,18 @@ public partial class SettingsWindow : Window
     private void SettingsControl_Changed(object sender, RoutedEventArgs e)
     {
         UpdateLastFmFieldStates();
+        RefreshDirtyState();
+    }
+
+    private void SendPlaysToGlobeCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateSocialProfileFrame(animate: true);
+        RefreshDirtyState();
+    }
+
+    private void SendPlaysToServerCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateScrobblingProfileFrame(animate: true);
         RefreshDirtyState();
     }
 
@@ -553,10 +566,30 @@ public partial class SettingsWindow : Window
             ScrobblingMessageText.Text = string.IsNullOrWhiteSpace(state.Message) ? "No server connected" : state.Message;
         }
 
+        UpdateScrobblingProfileFrame(animate);
+    }
+
+    private SocialProfilePresence GetScrobblingFramePresence(bool connected)
+    {
+        if (!connected)
+        {
+            return SocialProfilePresence.Offline;
+        }
+
+        return SendPlaysToServerCheckBox.IsChecked == true
+            ? SocialProfilePresence.Online
+            : SocialProfilePresence.DoNotDisturb;
+    }
+
+    private void UpdateScrobblingProfileFrame(bool animate)
+    {
+        var state = _listenBrainzService.State;
+        var connecting = _isScrobblingConnecting || state.Status == ListenBrainzConnectionStatus.Connecting;
+        var connected = state.IsConnected && !connecting;
         var picture = connected && _scrobblingPicture is not null && _scrobblingPictureFor == state.AvatarUri
             ? _scrobblingPicture
             : IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png");
-        ScrobblingProfileFrame.SetProfile(connected, picture, animate);
+        ScrobblingProfileFrame.SetProfile(GetScrobblingFramePresence(connected), picture, animate);
     }
 
     private async void ConnectScrobbling_Click(object sender, RoutedEventArgs e)
@@ -1045,10 +1078,10 @@ public partial class SettingsWindow : Window
             _socialProfileImage = TryLoadCachedSocialAvatar(_socialProfile);
         }
 
-        var isNowFrameOnline = e.State.IsLinked && !e.State.IsOffline;
+        var nextFramePresence = GetSocialFramePresence();
         UpdateSocialPanel(
             animate: wasLinked != _isSocialAccountLinked
-                || _isSocialFrameOnline != isNowFrameOnline);
+                || _socialFramePresence != nextFramePresence);
         if (_socialProfile is not null
             && !e.State.IsChecking
             && string.IsNullOrWhiteSpace(e.State.ErrorMessage))
@@ -1304,15 +1337,9 @@ public partial class SettingsWindow : Window
         SocialCdCountText.Text = profile is null && _isSocialAccountLinked
             ? "Account details will refresh when globe reconnects."
             : $"{cdCount} {(cdCount == 1 ? "CD" : "CDs")} burned total";
-        // The frame reflects reachability, not just the link: an unreachable
-        // globe settles it into the offline presence until the server returns.
-        var isFrameOnline = _isSocialAccountLinked && !isGlobeOffline;
-        SocialProfileFrame.SetProfile(
-            isFrameOnline,
-            _socialProfileImage
-            ?? IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png"),
-            animate);
-        _isSocialFrameOnline = isFrameOnline;
+        // The frame reflects reachability and scrobbling state: an unreachable
+        // globe settles into offline, while linked + paused scrobbling shows DND.
+        UpdateSocialProfileFrame(animate);
 
         var transitionId = ++_socialProfileTransitionId;
         SocialProfileDetailsHost.BeginAnimation(OpacityProperty, null);
@@ -1342,6 +1369,29 @@ public partial class SettingsWindow : Window
                 });
         };
         SocialProfileDetailsHost.BeginAnimation(OpacityProperty, fadeOut);
+    }
+
+    private SocialProfilePresence GetSocialFramePresence()
+    {
+        if (!_isSocialAccountLinked || _globeConnectionService.State.IsOffline)
+        {
+            return SocialProfilePresence.Offline;
+        }
+
+        return SendPlaysToGlobeCheckBox.IsChecked == true
+            ? SocialProfilePresence.Online
+            : SocialProfilePresence.DoNotDisturb;
+    }
+
+    private void UpdateSocialProfileFrame(bool animate)
+    {
+        var presence = GetSocialFramePresence();
+        SocialProfileFrame.SetProfile(
+            presence,
+            _socialProfileImage
+            ?? IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png"),
+            animate);
+        _socialFramePresence = presence;
     }
 
     private void ApplySocialProfileDetailsVisibility()
