@@ -401,6 +401,11 @@
                               Content="Prefer online cover art"
                               ToolTip="Show the album's cover from MusicBrainz or iTunes instead of the one the media app provides. Keeps the app's cover unless the same artist and album are found."
                               Click="SettingsControl_Changed" />
+                    <CheckBox x:Name="ShowLyricOffsetOverlayCheckBox"
+                              Margin="0,8,0,0"
+                              Content="Show lyric timing offset on hover"
+                              ToolTip="Show a floating offset control when hovering synced lyrics and remember per-track timing offsets."
+                              Click="SettingsControl_Changed" />
                     <TextBlock Margin="0,18,0,0"
                                FontWeight="Bold"
                                Text="Burn lyrics" />

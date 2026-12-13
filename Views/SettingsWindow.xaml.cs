@@ -165,6 +165,7 @@ public partial class SettingsWindow : Window
         StartWithWindowsInTrayCheckBox.IsChecked = settings.Behavior.StartWithWindowsInTray;
         CheckForUpdatesOnStartupCheckBox.IsChecked = settings.Behavior.CheckForUpdatesOnStartup;
         PreferOnlineCoverArtCheckBox.IsChecked = settings.Behavior.PreferOnlineCoverArt;
+        ShowLyricOffsetOverlayCheckBox.IsChecked = settings.Behavior.ShowLyricOffsetOverlay;
         BurnLyricsProviderComboBox.SelectedIndex = settings.Behavior.BurnLyricsProvider == BurnLyricsProvider.Lrclib
             ? 1
             : 0;
@@ -600,6 +601,7 @@ public partial class SettingsWindow : Window
                 StartWithWindowsInTray = StartWithWindowsInTrayCheckBox.IsChecked == true,
                 CheckForUpdatesOnStartup = CheckForUpdatesOnStartupCheckBox.IsChecked == true,
                 PreferOnlineCoverArt = PreferOnlineCoverArtCheckBox.IsChecked == true,
+                ShowLyricOffsetOverlay = ShowLyricOffsetOverlayCheckBox.IsChecked == true,
                 BurnLyricsProvider = BurnLyricsProviderComboBox.SelectedIndex == 1
                     ? BurnLyricsProvider.Lrclib
                     : BurnLyricsProvider.MusicBrainzAssisted

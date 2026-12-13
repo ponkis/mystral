@@ -57,6 +57,7 @@ internal static class Program
             ("media source lock matches app rules and selects the best open session", MediaSourceFilterTests.MatchesRulesAndSelectsBestSession),
             ("media app discovery merges media sessions, audio apps, and saved rules", MediaSourceFilterTests.MergesAndRanksDiscoveredApps),
             ("paused lyrics gray the active row and dim the rest", LyricPlaybackDimmingTests.GraysOnlyWhilePaused),
+            ("lyric offset store persists offsets, parses inputs, and applies timeline math", LyricOffsetStoreTests.PersistsOffsetsParsesInputsAndAppliesTimelineMath),
             ("marquee scroll policy plans continuous loop motion, edge fades, and smooth returns", MarqueeScrollPolicyTests.PlansLoopMotionFadeAndReturns),
             ("marquee text measures truncation, inherits typography, loops, returns, and resets cleanly", MarqueeScrollPolicyTests.ControlTracksTruncationLoopAndReset),
             ("CD artwork compositor masks and blends the Photoshop layer stack", CdArtworkComposerTests.ComposesMaskedLayerStack),
@@ -465,6 +466,7 @@ static class AppSettingsServiceTests
             Behavior = new BehaviorSettings
             {
                 AlwaysOnTop = false,
+                ShowLyricOffsetOverlay = true,
                 BurnLyricsProvider = BurnLyricsProvider.Lrclib
             },
             Appearance = new AppearanceSettings
@@ -486,6 +488,7 @@ static class AppSettingsServiceTests
         Check.Equal("user", service.Settings.LastFm.Username);
         Check.Equal(" pass ", service.Settings.LastFm.Password);
         Check.False(service.Settings.Behavior.AlwaysOnTop);
+        Check.True(service.Settings.Behavior.ShowLyricOffsetOverlay);
         Check.Equal(BurnLyricsProvider.Lrclib, service.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", service.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, service.Settings.Appearance.GlassTransparency);
@@ -504,6 +507,7 @@ static class AppSettingsServiceTests
         var reloaded = new AppSettingsService(path, credentialStore);
         Check.True(reloaded.Settings.LastFm.IsConfigured);
         Check.False(reloaded.Settings.Behavior.AlwaysOnTop);
+        Check.True(reloaded.Settings.Behavior.ShowLyricOffsetOverlay);
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, reloaded.Settings.Appearance.GlassTransparency);
@@ -3167,6 +3171,76 @@ static class LyricPlaybackDimmingTests
         var (plainOpacity, pausedPlainColor) = LyricPlaybackDimming.ApplyToPlainLyrics(true, 0.72, plainColor);
         Check.Equal(LyricPlaybackDimming.PausedPlainColor, pausedPlainColor);
         Check.True(plainOpacity < 0.72);
+    }
+}
+
+static class LyricOffsetStoreTests
+{
+    public static void PersistsOffsetsParsesInputsAndAppliesTimelineMath()
+    {
+        using var temp = TempDir.Create();
+        var path = Path.Combine(temp.Path, "lyric-offsets.json");
+
+        var store = new LyricOffsetStore(path);
+        Check.Equal(TimeSpan.Zero, store.GetOffset(string.Empty));
+        Check.Equal(TimeSpan.Zero, store.GetOffset("song|artist|album"));
+
+        store.SetOffset("song|artist|album", TimeSpan.FromSeconds(1.25));
+        store.SetOffset("other|artist|album", TimeSpan.FromSeconds(-0.5));
+        Check.Equal(TimeSpan.FromSeconds(1.25), store.GetOffset("song|artist|album"));
+        Check.Equal(TimeSpan.FromSeconds(-0.5), store.GetOffset("other|artist|album"));
+
+        var reloaded = new LyricOffsetStore(path);
+        Check.Equal(TimeSpan.FromSeconds(1.25), reloaded.GetOffset("song|artist|album"));
+        Check.Equal(TimeSpan.FromSeconds(-0.5), reloaded.GetOffset("other|artist|album"));
+
+        reloaded.SetOffset("song|artist|album", TimeSpan.Zero);
+        Check.Equal(TimeSpan.Zero, new LyricOffsetStore(path).GetOffset("song|artist|album"));
+        Check.Equal(TimeSpan.FromSeconds(-0.5), new LyricOffsetStore(path).GetOffset("other|artist|album"));
+
+        var corruptPath = Path.Combine(temp.Path, "corrupt-offsets.json");
+        File.WriteAllText(corruptPath, "{not valid json");
+        Check.Equal(TimeSpan.Zero, new LyricOffsetStore(corruptPath).GetOffset("song|artist|album"));
+
+        // Verify MaxEntries eviction drops the oldest entry while retaining newer ones.
+        var cappedPath = Path.Combine(temp.Path, "capped-offsets.json");
+        var baseTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var seed = Enumerable.Range(0, LyricOffsetStore.MaxEntries)
+            .Select(i => new
+            {
+                Key = $"track-{i}",
+                OffsetSeconds = 0.25,
+                UpdatedUtc = baseTime.AddSeconds(i)
+            })
+            .ToList();
+        File.WriteAllText(cappedPath, JsonSerializer.Serialize(seed));
+        var cappedStore = new LyricOffsetStore(cappedPath);
+        cappedStore.SetOffset("track-newest", TimeSpan.FromSeconds(2.0));
+        var cappedReloaded = new LyricOffsetStore(cappedPath);
+        Check.Equal(TimeSpan.Zero, cappedReloaded.GetOffset("track-0"));
+        Check.Equal(TimeSpan.FromSeconds(0.25), cappedReloaded.GetOffset("track-1"));
+        Check.Equal(TimeSpan.FromSeconds(2.0), cappedReloaded.GetOffset("track-newest"));
+
+        // Stepping, clamping, parsing, and formatting.
+        Check.Equal(TimeSpan.FromSeconds(0.25), LyricOffsetStore.StepOffset(TimeSpan.Zero, 1));
+        Check.Equal(TimeSpan.FromSeconds(-0.25), LyricOffsetStore.StepOffset(TimeSpan.Zero, -1));
+        Check.Equal(TimeSpan.FromSeconds(LyricOffsetStore.MaxOffsetSeconds), LyricOffsetStore.NormalizeOffset(TimeSpan.FromSeconds(120)));
+        Check.Equal(TimeSpan.FromSeconds(LyricOffsetStore.MinOffsetSeconds), LyricOffsetStore.NormalizeOffset(TimeSpan.FromSeconds(-120)));
+
+        Check.True(LyricOffsetStore.TryParseOffsetText(" +1.5s ", out var parsedPos) && parsedPos == TimeSpan.FromSeconds(1.5));
+        Check.True(LyricOffsetStore.TryParseOffsetText("-0.75", out var parsedNeg) && parsedNeg == TimeSpan.FromSeconds(-0.75));
+        Check.True(LyricOffsetStore.TryParseOffsetText("0,25", out var parsedComma) && parsedComma == TimeSpan.FromSeconds(0.25));
+        Check.False(LyricOffsetStore.TryParseOffsetText("abc", out _));
+        Check.False(LyricOffsetStore.TryParseOffsetText("NaN", out _));
+        Check.Equal("+1.25s", LyricOffsetStore.FormatOffsetText(TimeSpan.FromSeconds(1.25)));
+        Check.Equal("-0.50s", LyricOffsetStore.FormatOffsetText(TimeSpan.FromSeconds(-0.5)));
+        Check.Equal("0.00s", LyricOffsetStore.FormatOffsetText(TimeSpan.Zero));
+        Check.Equal("+0.25", LyricOffsetStore.FormatOffsetText(TimeSpan.FromSeconds(0.25), includeUnitSuffix: false));
+
+        // Timeline math: positive offset delays lyrics (effective lookup time is earlier; seek target is later).
+        Check.Equal(TimeSpan.FromSeconds(-2), LyricOffsetStore.ApplyOffsetToPlaybackPosition(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3)));
+        Check.Equal(TimeSpan.FromSeconds(8), LyricOffsetStore.ApplyOffsetToPlaybackPosition(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(2)));
+        Check.Equal(TimeSpan.FromSeconds(12), LyricOffsetStore.GetSeekTarget(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(2)));
     }
 }
 

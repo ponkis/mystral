@@ -114,6 +114,7 @@ For packaged development builds:
 - Switch tracks and confirm old lyrics do not remain stuck.
 - Test lyrics mode, back navigation, scrolling, and fullscreen lyrics if artwork is present.
 - Play a track with no lyrics and confirm the empty/not-found state is readable.
+- With `Settings → Behavior → Show lyric timing offset on hover` off (default), hover synced lyrics in all three lyric views and confirm no offset control appears and any previously saved offsets are ignored. Turn the setting on, hover the regular lyrics viewport, the Music Information sidecar lyrics, and fullscreen lyrics: confirm the floating offset control fades in on hover and hides on leave. Adjust the offset via the side arrows, arrow keys while hovering, and manual text input (`Enter` to apply, `Escape` to cancel) while both playing and paused, and confirm lyrics highlight/scroll immediately, line-click seeks account for the offset, and switching away and back to the same track restores its saved offset.
 
 ## Volume
 
