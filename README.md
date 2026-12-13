@@ -57,11 +57,12 @@ the key again after settings are saved or the app restarts.
    enable `Enable Discord Rich Presence` and paste the Application ID of an app
    you created in the Discord Developer Portal. Whatever name you give that
    Discord app is what Discord displays as `Listening to <App Name>` on your
-   activity card (while your compact member-list status shows the artist name),
-   alongside online cover art (MusicBrainz / Cover Art Archive with
+   activity card, while `Member list status` chooses whether server member lists
+   show the **Artist** (default), **Song title**, or **App name**. Presence
+   includes online cover art (MusicBrainz / Cover Art Archive with
    iTunes fallback, always resolved online even if `Prefer online cover art` is
    off), track title, artist, album, and a live progress bar (or elapsed timer
-   when duration is unknown). Presence clears automatically while paused. Turn
+   when duration is unknown), and clears automatically while paused. Turn
    on `Treat composer as artist for classical music` to display the MusicBrainz
    composer instead of the performer on Discord for classical pieces.
 
@@ -80,7 +81,10 @@ a fallback when Cover Art Archive has no match) instead of the one the media app
 provides. The cover is used only when it belongs to the same artist and album,
 allowing for edition names such as "(Deluxe)"; when the track only turns up on a
 compilation, a remix, or another artist's song with the same name, the media
-app's cover stays.
+app's cover stays. Under `Behavior`, enabling `Start Mystral with Windows`
+defaults to `Start in tray` (launching silently into the system tray with
+`--start-in-tray` without opening the window at Windows login; uncheck `Start in
+tray` to open the window on login).
 
 When the track changes, the player keeps the previous cover, grayed and dimmed
 under a busy wheel, until the new cover is ready, then fades to it. This covers
@@ -322,7 +326,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.0</VersionPrefix>
+<VersionPrefix>2.4.1</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

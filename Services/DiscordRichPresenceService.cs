@@ -264,7 +264,8 @@ public sealed class DiscordRichPresenceService : IDisposable
         string? onlineCoverArtUrl,
         TimeSpan position,
         TimeSpan duration,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        DiscordStatusDisplayMode statusDisplayMode = DiscordStatusDisplayMode.Artist)
     {
         var details = FormatDiscordText(track.Title) ?? "Listening";
         var effectiveArtist = !string.IsNullOrWhiteSpace(composerOverride)
@@ -296,9 +297,14 @@ public sealed class DiscordRichPresenceService : IDisposable
             ? new DiscordActivityAssets(validImageUrl, largeText)
             : null;
 
-        var statusDisplayType = !string.IsNullOrEmpty(state)
-            ? StatusDisplayTypeState
-            : StatusDisplayTypeName;
+        var statusDisplayType = statusDisplayMode switch
+        {
+            DiscordStatusDisplayMode.TrackTitle => StatusDisplayTypeDetails,
+            DiscordStatusDisplayMode.AppName => StatusDisplayTypeName,
+            _ => !string.IsNullOrEmpty(state)
+                ? StatusDisplayTypeState
+                : StatusDisplayTypeName
+        };
 
         return new DiscordActivity(
             Type: ActivityTypeListening,
@@ -531,7 +537,8 @@ public sealed class DiscordRichPresenceService : IDisposable
             coverUrl,
             projectedPosition,
             snapshot.Duration,
-            now);
+            now,
+            settings.StatusDisplayMode);
 
         if (_isActivityActive && IsEquivalentActivity(_lastPublishedActivity, activity))
         {
@@ -984,10 +991,14 @@ public sealed class DiscordRichPresenceService : IDisposable
 
     private static DiscordRichPresenceSettings NormalizeSettings(DiscordRichPresenceSettings? settings)
     {
+        var displayMode = settings is not null && Enum.IsDefined(settings.StatusDisplayMode)
+            ? settings.StatusDisplayMode
+            : DiscordStatusDisplayMode.Artist;
         return new DiscordRichPresenceSettings
         {
             Enabled = settings?.Enabled == true,
             ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(settings?.ApplicationId),
+            StatusDisplayMode = displayMode,
             TreatComposerAsArtist = settings?.TreatComposerAsArtist == true
         };
     }

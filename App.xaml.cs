@@ -13,10 +13,12 @@ public partial class App : Application
     private bool _ownsInstanceMutex;
     private CancellationTokenSource? _activationListenerCancellation;
     private string? _pendingActivationArgument;
+    private bool _isMainWindowReady;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         if (DesktopActivationService.IsProtocolRegistrationRequest(e.Args))
         {
@@ -28,6 +30,8 @@ public partial class App : Application
         // this launch only needs to forward activation to an existing instance.
         _ = DesktopActivationService.TryRegisterProtocol();
 
+        var startInTray = DesktopActivationService.IsStartInTrayRequest(e.Args);
+
         _instanceMutex = new Mutex(
             initiallyOwned: true,
             DesktopActivationService.InstanceMutexName,
@@ -35,15 +39,19 @@ public partial class App : Application
 
         if (!isFirstInstance)
         {
-            DesktopActivationService.TryForwardToRunningInstance(
-                e.Args.FirstOrDefault() ?? DesktopActivationService.ActivateMessage);
+            if (!startInTray)
+            {
+                DesktopActivationService.TryForwardToRunningInstance(
+                    e.Args.FirstOrDefault() ?? DesktopActivationService.ActivateMessage);
+            }
+
             Shutdown();
             return;
         }
 
         _ownsInstanceMutex = true;
 
-        if (e.Args.FirstOrDefault() is { } activationArgument)
+        if (!startInTray && e.Args.FirstOrDefault() is { } activationArgument)
         {
             QueueOrActivateMainWindow(activationArgument);
         }
@@ -57,7 +65,16 @@ public partial class App : Application
         var mainWindow = new MainWindow();
         MainWindow = mainWindow;
         mainWindow.Loaded += MainWindow_ActivationReady;
-        mainWindow.Show();
+        if (startInTray)
+        {
+            mainWindow.StartInTray();
+            _isMainWindowReady = true;
+            FlushPendingActivation();
+        }
+        else
+        {
+            mainWindow.Show();
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -114,6 +131,12 @@ public partial class App : Application
             mainWindow.Loaded -= MainWindow_ActivationReady;
         }
 
+        _isMainWindowReady = true;
+        FlushPendingActivation();
+    }
+
+    private void FlushPendingActivation()
+    {
         var activationArgument = _pendingActivationArgument;
         _pendingActivationArgument = null;
         if (activationArgument is not null)
@@ -124,7 +147,7 @@ public partial class App : Application
 
     private void QueueOrActivateMainWindow(string activationArgument)
     {
-        if (MainWindow is not MainWindow { IsLoaded: true })
+        if (MainWindow is not MainWindow mainWindow || (!mainWindow.IsLoaded && !_isMainWindowReady))
         {
             _pendingActivationArgument = DesktopActivationService.PreferActivation(
                 _pendingActivationArgument,

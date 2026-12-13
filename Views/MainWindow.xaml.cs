@@ -297,6 +297,8 @@ public partial class MainWindow : Window
     private bool _hasAppliedArtworkTint;
     private BitmapSource? _lastArtworkTintSource;
     private bool _isExitingFromTray;
+    private bool _hasStartedBackgroundServices;
+    private bool _hasShownWindow;
     private string _lastNotificationTrackTitle = string.Empty;
     private string _lastNotificationTrackArtist = string.Empty;
     private bool _globeRevocationWarningPending;
@@ -421,26 +423,51 @@ public partial class MainWindow : Window
         InitializeTrayIcon();
     }
 
-    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    internal void StartInTray()
     {
+        ShowInTaskbar = false;
+        EnsureBackgroundServicesStarted();
+    }
+
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        _hasShownWindow = true;
         RestoreWindowPlacement();
         Topmost = _settingsService.Settings.Behavior.AlwaysOnTop;
         SetTopmostUi();
-        SetStartup(_settingsService.Settings.Behavior.StartWithWindows);
         if (IsCompactMode)
         {
             SetCompactHoverControlsVisible(ShouldKeepCompactHoverControlsOpen(), animate: false);
         }
         PlayOpenAnimation();
         CompositionTarget.Rendering += TimelineCompositionTarget_Rendering;
-        _mediaPollTimer.Start();
         ShowUpdatedSuccessfullyIfNeeded();
-        _ = StartGlobeConnectionAsync();
         if (_settingsService.Settings.Behavior.CheckForUpdatesOnStartup)
         {
             _ = SettingsWindow.CheckForUpdatesAsync(this, showNoUpdateMessage: false, showErrors: false);
         }
 
+        EnsureBackgroundServicesStarted();
+    }
+
+    private void EnsureBackgroundServicesStarted()
+    {
+        if (_hasStartedBackgroundServices)
+        {
+            return;
+        }
+
+        _hasStartedBackgroundServices = true;
+        SetStartup(
+            _settingsService.Settings.Behavior.StartWithWindows,
+            _settingsService.Settings.Behavior.StartWithWindowsInTray);
+        _mediaPollTimer.Start();
+        _ = StartGlobeConnectionAsync();
+        _ = StartMediaServiceAsync();
+    }
+
+    private async Task StartMediaServiceAsync()
+    {
         try
         {
             await _mediaService.StartAsync();
@@ -6480,6 +6507,10 @@ public partial class MainWindow : Window
 
     private void SetTopmostUi()
     {
+        SetStartup(
+            _settingsService.Settings.Behavior.StartWithWindows,
+            _settingsService.Settings.Behavior.StartWithWindowsInTray);
+
         var alwaysOnTop = _settingsService.Settings.Behavior.AlwaysOnTop;
         TopmostButton.Opacity = alwaysOnTop
             ? 1
@@ -6602,11 +6633,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_isFullscreen)
+        if (_isFullscreen || !IsVisible)
         {
             if (ShouldCloseToTray())
             {
-                HideToTray();
+                if (IsVisible)
+                {
+                    HideToTray();
+                }
+
                 return;
             }
 
@@ -8385,18 +8420,7 @@ public partial class MainWindow : Window
         bool openSocialSettings,
         bool startSocialLinking = false)
     {
-        if (!IsVisible)
-        {
-            Show();
-        }
-
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = WindowState.Normal;
-        }
-
-        ShowInTaskbar = true;
-        Activate();
+        RestoreFromTray();
 
         if (!openSocialSettings)
         {
@@ -8478,6 +8502,10 @@ public partial class MainWindow : Window
         {
             _ = _mediaService.RefreshAsync();
         }
+
+        SetStartup(
+            _settingsService.Settings.Behavior.StartWithWindows,
+            _settingsService.Settings.Behavior.StartWithWindowsInTray);
 
         var alwaysOnTop = _settingsService.Settings.Behavior.AlwaysOnTop;
         if (_openDialogCount > 0)
@@ -8825,18 +8853,28 @@ public partial class MainWindow : Window
     {
         if (IsVisible)
         {
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+            }
+
+            ShowInTaskbar = true;
             Activate();
             return;
         }
 
+        var alreadyShownOnce = _hasShownWindow;
         _isClosing = false;
         _allowClose = false;
         ShowInTaskbar = true;
         WindowState = WindowState.Normal;
         Show();
         Activate();
-        ResetAfterMinimizeAnimation();
-        PlayOpenAnimation();
+        if (alreadyShownOnce)
+        {
+            ResetAfterMinimizeAnimation();
+            PlayOpenAnimation();
+        }
     }
 
     private void ExitApplication()
@@ -8905,6 +8943,11 @@ public partial class MainWindow : Window
 
     private void SaveWindowPlacement()
     {
+        if (!_hasShownWindow)
+        {
+            return;
+        }
+
         var placementLeft = _isMusicInfoMode && !_musicInfoCompactBounds.IsEmpty
             ? UseCompactSideActionButtons
                 ? _musicInfoCompactBounds.Left - CompactSideRailWidth
@@ -9008,6 +9051,7 @@ public partial class MainWindow : Window
         _animatedArtworkService.Dispose();
         _mediaService.Dispose();
         base.OnClosed(e);
+        Application.Current?.Shutdown();
     }
 
     private async Task<OnlineCoverArtLookupResult?> ResolveOnlineCoverArtAsync(
@@ -9652,23 +9696,29 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void SetStartup(bool enable)
+    private static void SetStartup(bool enable, bool startInTray)
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key != null)
+            if (key is null)
             {
-                var appPath = Environment.ProcessPath ?? System.IO.Path.Combine(System.AppContext.BaseDirectory, "Mystral.exe");
+                return;
+            }
 
-                if (enable)
-                {
-                    key.SetValue("Mystral", $"\"{appPath}\"");
-                }
-                else
-                {
-                    key.DeleteValue("Mystral", throwOnMissingValue: false);
-                }
+            if (!enable)
+            {
+                key.DeleteValue("Mystral", throwOnMissingValue: false);
+                return;
+            }
+
+            var command = DesktopActivationService.BuildStartupCommand(
+                Environment.ProcessPath,
+                System.Reflection.Assembly.GetEntryAssembly()?.Location,
+                startInTray);
+            if (!string.IsNullOrWhiteSpace(command))
+            {
+                key.SetValue("Mystral", command);
             }
         }
         catch

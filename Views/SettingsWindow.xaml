@@ -386,6 +386,12 @@
                               Margin="0,8,0,0"
                               Content="Start Mystral with Windows"
                               Click="SettingsControl_Changed" />
+                    <CheckBox x:Name="StartWithWindowsInTrayCheckBox"
+                              Margin="18,6,0,0"
+                              Content="Start in tray"
+                              ToolTip="Launch Mystral silently in the system tray when Windows starts."
+                              IsEnabled="{Binding IsChecked, ElementName=StartWithWindowsCheckBox}"
+                              Click="SettingsControl_Changed" />
                     <CheckBox x:Name="CheckForUpdatesOnStartupCheckBox"
                               Margin="0,8,0,0"
                               Content="Check for updates on startup"
@@ -850,6 +856,25 @@
                                TextWrapping="Wrap">
                         Create an app in the <Hyperlink Click="OpenDiscordDeveloperPortal_Click">Discord Developer Portal</Hyperlink> and paste its Application ID here. Whatever name you give that app in Discord is what appears as &quot;Listening to &lt;App Name&gt;&quot; on your profile.
                     </TextBlock>
+
+                    <TextBlock Text="Member list status"
+                               IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
+                    <ComboBox x:Name="DiscordStatusDisplayComboBox"
+                              Width="245"
+                              Height="23"
+                              Margin="0,4,0,4"
+                              HorizontalAlignment="Left"
+                              SelectionChanged="SettingsControl_Changed"
+                              IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}">
+                        <ComboBoxItem Content="Artist (default)" />
+                        <ComboBoxItem Content="Song title" />
+                        <ComboBoxItem Content="App name" />
+                    </ComboBox>
+                    <TextBlock Margin="0,0,0,12"
+                               FontSize="11"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Controls what Discord shows next to your name in server member lists." />
 
                     <CheckBox x:Name="DiscordTreatComposerAsArtistCheckBox"
                               Margin="0,0,0,4"

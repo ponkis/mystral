@@ -288,6 +288,10 @@ public sealed class AppSettingsService
         settings.DiscordRichPresence ??= new DiscordRichPresenceSettings();
         settings.DiscordRichPresence.ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(
             settings.DiscordRichPresence.ApplicationId);
+        if (!Enum.IsDefined(settings.DiscordRichPresence.StatusDisplayMode))
+        {
+            settings.DiscordRichPresence.StatusDisplayMode = DiscordStatusDisplayMode.Artist;
+        }
         settings.MediaSource ??= new MediaSourceSettings();
         settings.MediaSource.AllowedApps = MediaSourceSettings.NormalizeAllowedApps(
             settings.MediaSource.AllowedApps);

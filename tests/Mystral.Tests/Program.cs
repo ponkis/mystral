@@ -227,6 +227,35 @@ static class DesktopActivationServiceTests
         Check.False(DesktopActivationService.IsProtocolRegistrationRequest(Array.Empty<string>()));
         Check.False(DesktopActivationService.IsProtocolRegistrationRequest(
             new[] { DesktopActivationService.RegisterProtocolArgument, "unexpected" }));
+        Check.True(DesktopActivationService.IsStartInTrayRequest(
+            new[] { DesktopActivationService.StartInTrayArgument }));
+        Check.True(DesktopActivationService.IsStartInTrayRequest(
+            new[] { "--START-IN-TRAY" }));
+        Check.False(DesktopActivationService.IsStartInTrayRequest(Array.Empty<string>()));
+        Check.False(DesktopActivationService.IsStartInTrayRequest(
+            new[] { DesktopActivationService.StartInTrayArgument, "extra" }));
+        Check.Equal(
+            "\"C:\\Program Files\\Mystral\\Mystral.exe\" --start-in-tray",
+            DesktopActivationService.BuildStartupCommand(
+                "C:\\Program Files\\Mystral\\Mystral.exe",
+                null,
+                startInTray: true));
+        Check.Equal(
+            "\"C:\\Program Files\\Mystral\\Mystral.exe\"",
+            DesktopActivationService.BuildStartupCommand(
+                "C:\\Program Files\\Mystral\\Mystral.exe",
+                null,
+                startInTray: false));
+        Check.Equal(
+            "\"C:\\Program Files\\dotnet\\dotnet.exe\" exec \"C:\\Dev Builds\\Mystral.dll\" --start-in-tray",
+            DesktopActivationService.BuildStartupCommand(
+                "C:\\Program Files\\dotnet\\dotnet.exe",
+                "C:\\Dev Builds\\Mystral.dll",
+                startInTray: true));
+        Check.Null(DesktopActivationService.BuildStartupCommand(
+            "C:\\Program Files\\dotnet\\dotnet.exe",
+            null,
+            startInTray: true));
         Check.True(DesktopActivationService.IsSocialSettingsActivation($"{scheme}://settings/social"));
         Check.True(DesktopActivationService.IsSocialSettingsActivation($"{scheme}:///settings/social"));
         Check.False(DesktopActivationService.IsSocialSettingsActivation("activate"));
@@ -7047,9 +7076,14 @@ static class DiscordRichPresenceTests
         var defaults = new DiscordRichPresenceSettings();
         Check.False(defaults.Enabled);
         Check.Equal(string.Empty, defaults.ApplicationId);
+        Check.Equal(DiscordStatusDisplayMode.Artist, defaults.StatusDisplayMode);
         Check.False(defaults.TreatComposerAsArtist);
         Check.False(defaults.HasValidApplicationId);
         Check.True(defaults.IsValid);
+
+        var behaviorDefaults = new BehaviorSettings();
+        Check.False(behaviorDefaults.StartWithWindows);
+        Check.True(behaviorDefaults.StartWithWindowsInTray);
 
         Check.True(DiscordRichPresenceSettings.IsValidApplicationId(SyntheticAppId));
         Check.True(DiscordRichPresenceSettings.IsValidApplicationId($"  {SyntheticAppId}  "));
@@ -7071,19 +7105,33 @@ static class DiscordRichPresenceTests
         var service = new AppSettingsService(settingsPath, store);
         service.Save(new AppSettings
         {
+            Behavior = new BehaviorSettings
+            {
+                StartWithWindows = true,
+                StartWithWindowsInTray = false
+            },
             DiscordRichPresence = new DiscordRichPresenceSettings
             {
                 Enabled = true,
                 ApplicationId = $"  {SyntheticAppId}  ",
+                StatusDisplayMode = DiscordStatusDisplayMode.TrackTitle,
                 TreatComposerAsArtist = true
             }
         });
 
         var reloaded = new AppSettingsService(settingsPath, store);
+        Check.True(reloaded.Settings.Behavior.StartWithWindows);
+        Check.False(reloaded.Settings.Behavior.StartWithWindowsInTray);
         Check.True(reloaded.Settings.DiscordRichPresence.Enabled);
         Check.Equal(SyntheticAppId, reloaded.Settings.DiscordRichPresence.ApplicationId);
+        Check.Equal(DiscordStatusDisplayMode.TrackTitle, reloaded.Settings.DiscordRichPresence.StatusDisplayMode);
         Check.True(reloaded.Settings.DiscordRichPresence.TreatComposerAsArtist);
         Check.True(reloaded.Settings.DiscordRichPresence.IsValid);
+
+        // Invalid enum value normalizes safely back to Artist.
+        File.WriteAllText(settingsPath, """{"DiscordRichPresence":{"Enabled":false,"StatusDisplayMode":99}}""");
+        var normalized = new AppSettingsService(settingsPath, store);
+        Check.Equal(DiscordStatusDisplayMode.Artist, normalized.Settings.DiscordRichPresence.StatusDisplayMode);
     }
 
     public static void ResolvesMusicBrainzFinalOnlineCoverUrls()
@@ -7305,15 +7353,37 @@ static class DiscordRichPresenceTests
         Check.Null(durationless.Timestamps.EndUnixSeconds);
         Check.Equal(DiscordRichPresenceService.StatusDisplayTypeState, durationless.StatusDisplayType);
 
-        // Without an artist, status_display_type falls back to Name (0).
+        // Without an artist, Artist mode falls back to Name (0).
         var artistless = DiscordRichPresenceService.BuildActivity(
             new DiscordRichPresenceService.BroadcastTrackMetadata("Solo Track", "", ""),
             composerOverride: null,
             onlineCoverArtUrl: null,
             position: TimeSpan.Zero,
             duration: TimeSpan.FromSeconds(60),
-            now: liveNow);
+            now: liveNow,
+            statusDisplayMode: DiscordStatusDisplayMode.Artist);
         Check.Equal(DiscordRichPresenceService.StatusDisplayTypeName, artistless.StatusDisplayType);
+
+        // TrackTitle and AppName display modes map directly to Details (2) and Name (0).
+        var titleMode = DiscordRichPresenceService.BuildActivity(
+            new DiscordRichPresenceService.BroadcastTrackMetadata("Live Set", "Artist", ""),
+            composerOverride: null,
+            onlineCoverArtUrl: null,
+            position: TimeSpan.Zero,
+            duration: TimeSpan.FromSeconds(60),
+            now: liveNow,
+            statusDisplayMode: DiscordStatusDisplayMode.TrackTitle);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeDetails, titleMode.StatusDisplayType);
+
+        var appNameMode = DiscordRichPresenceService.BuildActivity(
+            new DiscordRichPresenceService.BroadcastTrackMetadata("Live Set", "Artist", ""),
+            composerOverride: null,
+            onlineCoverArtUrl: null,
+            position: TimeSpan.Zero,
+            duration: TimeSpan.FromSeconds(60),
+            now: liveNow,
+            statusDisplayMode: DiscordStatusDisplayMode.AppName);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeName, appNameMode.StatusDisplayType);
 
         // Full service lifecycle with mock transport, online cover URL fallback, composer override, seek, pause clear, and App ID swap.
         var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
