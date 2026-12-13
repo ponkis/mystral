@@ -15,6 +15,7 @@ internal static class DesktopActivationService
 
     internal const string ActivateMessage = "activate";
     internal const string RegisterProtocolArgument = "--register-protocol";
+    internal const string StartInTrayArgument = "--start-in-tray";
     internal const int MaximumActivationLength = 2048;
 
     internal static string ProtocolScheme =>
@@ -36,6 +37,47 @@ internal static class DesktopActivationService
                 arguments[0],
                 RegisterProtocolArgument,
                 StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsStartInTrayRequest(IReadOnlyList<string>? arguments)
+    {
+        return arguments is { Count: 1 }
+            && string.Equals(
+                arguments[0],
+                StartInTrayArgument,
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string? BuildStartupCommand(
+        string? processPath,
+        string? entryAssemblyPath,
+        bool startInTray)
+    {
+        if (string.IsNullOrWhiteSpace(processPath)
+            || !Path.IsPathFullyQualified(processPath)
+            || processPath.Contains('"'))
+        {
+            return null;
+        }
+
+        var suffix = startInTray ? $" {StartInTrayArgument}" : string.Empty;
+        var isDotnetHost = string.Equals(
+            Path.GetFileName(processPath),
+            "dotnet.exe",
+            StringComparison.OrdinalIgnoreCase);
+        if (!isDotnetHost)
+        {
+            return $"\"{processPath}\"{suffix}";
+        }
+
+        if (string.IsNullOrWhiteSpace(entryAssemblyPath)
+            || !Path.IsPathFullyQualified(entryAssemblyPath)
+            || entryAssemblyPath.Contains('"'))
+        {
+            return null;
+        }
+
+        return $"\"{processPath}\" exec \"{entryAssemblyPath}\"{suffix}";
     }
 
     internal static string? BuildProtocolOpenCommand(

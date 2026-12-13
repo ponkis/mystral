@@ -162,6 +162,7 @@ public partial class SettingsWindow : Window
         CloseToTrayCheckBox.IsChecked = settings.Behavior.CloseToTray;
         EnableNotificationsCheckBox.IsChecked = settings.Behavior.EnableNotifications;
         StartWithWindowsCheckBox.IsChecked = settings.Behavior.StartWithWindows;
+        StartWithWindowsInTrayCheckBox.IsChecked = settings.Behavior.StartWithWindowsInTray;
         CheckForUpdatesOnStartupCheckBox.IsChecked = settings.Behavior.CheckForUpdatesOnStartup;
         PreferOnlineCoverArtCheckBox.IsChecked = settings.Behavior.PreferOnlineCoverArt;
         BurnLyricsProviderComboBox.SelectedIndex = settings.Behavior.BurnLyricsProvider == BurnLyricsProvider.Lrclib
@@ -200,6 +201,12 @@ public partial class SettingsWindow : Window
         UpdateScrobblingPanel(animate: false);
         EnableDiscordRichPresenceCheckBox.IsChecked = settings.DiscordRichPresence.Enabled;
         DiscordApplicationIdBox.Text = settings.DiscordRichPresence.ApplicationId;
+        DiscordStatusDisplayComboBox.SelectedIndex = settings.DiscordRichPresence.StatusDisplayMode switch
+        {
+            DiscordStatusDisplayMode.TrackTitle => 1,
+            DiscordStatusDisplayMode.AppName => 2,
+            _ => 0
+        };
         DiscordTreatComposerAsArtistCheckBox.IsChecked = settings.DiscordRichPresence.TreatComposerAsArtist;
         ListenToAllAppsRadio.IsChecked = !settings.MediaSource.LockToSelectedApps;
         LockToSelectedAppsRadio.IsChecked = settings.MediaSource.LockToSelectedApps;
@@ -590,6 +597,7 @@ public partial class SettingsWindow : Window
                 EnableNotifications = EnableNotificationsCheckBox.IsChecked == true,
                 AlwaysOnTop = _settingsService.Settings.Behavior.AlwaysOnTop,
                 StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
+                StartWithWindowsInTray = StartWithWindowsInTrayCheckBox.IsChecked == true,
                 CheckForUpdatesOnStartup = CheckForUpdatesOnStartupCheckBox.IsChecked == true,
                 PreferOnlineCoverArt = PreferOnlineCoverArtCheckBox.IsChecked == true,
                 BurnLyricsProvider = BurnLyricsProviderComboBox.SelectedIndex == 1
@@ -624,6 +632,12 @@ public partial class SettingsWindow : Window
             {
                 Enabled = EnableDiscordRichPresenceCheckBox.IsChecked == true,
                 ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(DiscordApplicationIdBox.Text),
+                StatusDisplayMode = DiscordStatusDisplayComboBox.SelectedIndex switch
+                {
+                    1 => DiscordStatusDisplayMode.TrackTitle,
+                    2 => DiscordStatusDisplayMode.AppName,
+                    _ => DiscordStatusDisplayMode.Artist
+                },
                 TreatComposerAsArtist = DiscordTreatComposerAsArtistCheckBox.IsChecked == true
             },
             MediaSource = new MediaSourceSettings

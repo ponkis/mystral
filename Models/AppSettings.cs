@@ -65,6 +65,12 @@ public sealed record class BehaviorSettings
     public bool EnableNotifications { get; set; } = true;
     public bool AlwaysOnTop { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
+
+    /// <summary>
+    /// When <see cref="StartWithWindows"/> is enabled, launch silently in the
+    /// system tray (default on) instead of opening the player window on login.
+    /// </summary>
+    public bool StartWithWindowsInTray { get; set; } = true;
     public bool CheckForUpdatesOnStartup { get; set; } = true;
 
     /// <summary>
@@ -195,6 +201,13 @@ public sealed record class ListenBrainzSettings
     public bool SendPlays { get; set; } = true;
 }
 
+public enum DiscordStatusDisplayMode
+{
+    Artist = 0,
+    TrackTitle = 1,
+    AppName = 2
+}
+
 /// <summary>
 /// Live "Listening to" status broadcast over Discord's local Rich Presence IPC
 /// using the user's own Discord Application ID (Settings → Discord).
@@ -208,6 +221,12 @@ public sealed record class DiscordRichPresenceSettings
     /// Discord Developer Portal. Public identifier, not a secret token.
     /// </summary>
     public string ApplicationId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Controls which field Discord displays in the compact member-list status
+    /// line (Artist/composer by default, matching Spotify / AMWin-RP).
+    /// </summary>
+    public DiscordStatusDisplayMode StatusDisplayMode { get; set; } = DiscordStatusDisplayMode.Artist;
 
     /// <summary>
     /// When enabled, classical pieces display their MusicBrainz work/recording
