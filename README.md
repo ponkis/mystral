@@ -57,7 +57,8 @@ the key again after settings are saved or the app restarts.
    enable `Enable Discord Rich Presence` and paste the Application ID of an app
    you created in the Discord Developer Portal. Whatever name you give that
    Discord app is what Discord displays as `Listening to <App Name>` on your
-   profile, alongside online cover art (MusicBrainz / Cover Art Archive with
+   activity card (while your compact member-list status shows the artist name),
+   alongside online cover art (MusicBrainz / Cover Art Archive with
    iTunes fallback, always resolved online even if `Prefer online cover art` is
    off), track title, artist, album, and a live progress bar (or elapsed timer
    when duration is unknown). Presence clears automatically while paused. Turn

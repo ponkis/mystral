@@ -13,6 +13,8 @@ public sealed class DiscordRichPresenceService : IDisposable
 {
     public const int ActivityTypeListening = 2;
     public const int StatusDisplayTypeName = 0;
+    public const int StatusDisplayTypeState = 1;
+    public const int StatusDisplayTypeDetails = 2;
 
     private const int MinDiscordTextLength = 2;
     private const int MaxDiscordTextLength = 128;
@@ -294,9 +296,13 @@ public sealed class DiscordRichPresenceService : IDisposable
             ? new DiscordActivityAssets(validImageUrl, largeText)
             : null;
 
+        var statusDisplayType = !string.IsNullOrEmpty(state)
+            ? StatusDisplayTypeState
+            : StatusDisplayTypeName;
+
         return new DiscordActivity(
             Type: ActivityTypeListening,
-            StatusDisplayType: StatusDisplayTypeName,
+            StatusDisplayType: statusDisplayType,
             Details: details,
             State: state,
             Timestamps: new DiscordActivityTimestamps(startUnix, endUnix),

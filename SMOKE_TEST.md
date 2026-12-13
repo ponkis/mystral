@@ -163,7 +163,7 @@ For packaged development builds:
 - Open Settings → Discord and confirm it defaults to off with the Developer Portal hint explaining that the Discord app's name appears as `Listening to <App Name>`.
 - Enable Discord Rich Presence with an empty or non-numeric Application ID and confirm Save is blocked with a clear validation warning.
 - Enter your Discord Application ID, save with Discord desktop running, and confirm Settings reports `Connected to Discord as <user>`.
-- Play a track with duration: confirm Discord shows `Listening to <App Name>`, online cover art (even when `Prefer online cover art` is off in Behavior), track title, artist, album, and a live progress bar. Seek forward/backward and confirm the progress bar updates to match.
+- Play a track with duration: confirm Discord shows `Listening to <App Name>` on the activity card, the artist name in your compact member-list status, online cover art (even when `Prefer online cover art` is off in Behavior), track title, artist, album, and a live progress bar. Seek forward/backward and confirm the progress bar updates to match.
 - Pause playback or stop the media app and confirm the Rich Presence disappears immediately from Discord; resume and confirm it reappears.
 - Enable `Treat composer as artist for classical music`, save, play a classical recording (for example Beethoven's Symphony No. 9 performed by an orchestra), and confirm Discord displays the composer instead of the performer while a pop track still displays its regular artist.
 - Close Discord while Mystral is running, then reopen Discord while a track is playing, and confirm Mystral reconnects automatically and restores Rich Presence.

@@ -7115,7 +7115,7 @@ static class DiscordRichPresenceTests
 
         var activity = new DiscordActivity(
             Type: DiscordRichPresenceService.ActivityTypeListening,
-            StatusDisplayType: DiscordRichPresenceService.StatusDisplayTypeName,
+            StatusDisplayType: DiscordRichPresenceService.StatusDisplayTypeState,
             Details: "Last Friday Night (T.G.I.F.)",
             State: "Katy Perry",
             Timestamps: new DiscordActivityTimestamps(1700000000, 1700000231),
@@ -7132,7 +7132,7 @@ static class DiscordRichPresenceTests
             Check.Equal(4242, args.GetProperty("pid").GetInt32());
             var act = args.GetProperty("activity");
             Check.Equal(2, act.GetProperty("type").GetInt32());
-            Check.Equal(0, act.GetProperty("status_display_type").GetInt32());
+            Check.Equal(1, act.GetProperty("status_display_type").GetInt32());
             Check.Equal("Last Friday Night (T.G.I.F.)", act.GetProperty("details").GetString());
             Check.Equal("Katy Perry", act.GetProperty("state").GetString());
             Check.Equal(1700000000L, act.GetProperty("timestamps").GetProperty("start").GetInt64());
@@ -7195,6 +7195,17 @@ static class DiscordRichPresenceTests
             now: liveNow);
         Check.Equal((liveNow - TimeSpan.FromSeconds(141)).ToUnixTimeSeconds(), durationless.Timestamps!.StartUnixSeconds);
         Check.Null(durationless.Timestamps.EndUnixSeconds);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeState, durationless.StatusDisplayType);
+
+        // Without an artist, status_display_type falls back to Name (0).
+        var artistless = DiscordRichPresenceService.BuildActivity(
+            new DiscordRichPresenceService.BroadcastTrackMetadata("Solo Track", "", ""),
+            composerOverride: null,
+            onlineCoverArtUrl: null,
+            position: TimeSpan.Zero,
+            duration: TimeSpan.FromSeconds(60),
+            now: liveNow);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeName, artistless.StatusDisplayType);
 
         // Full service lifecycle with mock transport, online cover URL fallback, composer override, seek, pause clear, and App ID swap.
         var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
@@ -7262,6 +7273,7 @@ static class DiscordRichPresenceTests
         var firstTransport = transports[0];
         var enrichedActivity = firstTransport.GetSetActivities().Last(a => a is not null)!;
         Check.Equal(2, enrichedActivity.Type);
+        Check.Equal(DiscordRichPresenceService.StatusDisplayTypeState, enrichedActivity.StatusDisplayType);
         Check.Equal("Symphony No. 9 in D minor, Op. 125", enrichedActivity.Details);
         Check.Equal("Ludwig van Beethoven", enrichedActivity.State);
         Check.Equal("Beethoven: 9 Symphonien", enrichedActivity.Assets!.LargeText);
