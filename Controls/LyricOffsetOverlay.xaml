@@ -1,0 +1,130 @@
+<UserControl x:Class="Mystral.Controls.LyricOffsetOverlay"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="136"
+             Height="28"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <UserControl.Resources>
+        <DropShadowEffect x:Key="FloatingElementShadow"
+                          Color="#000000"
+                          BlurRadius="6"
+                          ShadowDepth="1"
+                          Opacity="0.88" />
+
+        <Style x:Key="OffsetArrowButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Opacity" Value="0.78" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ArrowPlate"
+                                Width="24"
+                                Height="24"
+                                CornerRadius="12"
+                                Background="#01000000">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Opacity" Value="1" />
+                                <Setter TargetName="ArrowPlate" Property="Background" Value="#1CFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Opacity" Value="1" />
+                                <Setter TargetName="ArrowPlate" Property="Background" Value="#32FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.35" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border x:Name="RootHitSurface"
+            Background="#01000000"
+            MouseLeftButtonDown="RootHitSurface_MouseLeftButtonDown"
+            MouseLeftButtonUp="RootHitSurface_MouseLeftButtonUp">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="26" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="26" />
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="PrevButton"
+                    Grid.Column="0"
+                    Style="{StaticResource OffsetArrowButtonStyle}"
+                    Click="PrevButton_Click"
+                    ToolTip="Earlier (-0.25s)">
+                <Path Width="7"
+                      Height="11"
+                      Stretch="Uniform"
+                      Stroke="#F5FAF9"
+                      StrokeThickness="1.9"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"
+                      Effect="{StaticResource FloatingElementShadow}"
+                      Data="M 6,1 L 1,5.5 L 6,10" />
+            </Button>
+
+            <Border x:Name="OffsetInputBorder"
+                    Grid.Column="1"
+                    Margin="2,2"
+                    CornerRadius="7"
+                    BorderThickness="1"
+                    BorderBrush="Transparent"
+                    Background="Transparent">
+                <TextBox x:Name="OffsetTextBox"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="2,0"
+                         Foreground="#F7FAF7"
+                         CaretBrush="#F7FAF7"
+                         SelectionBrush="#668ED9A8"
+                         FontSize="12.5"
+                         FontWeight="SemiBold"
+                         HorizontalContentAlignment="Center"
+                         VerticalContentAlignment="Center"
+                         MaxLength="10"
+                         Text="0.00s"
+                         Effect="{StaticResource FloatingElementShadow}"
+                         ToolTip="Lyric timing offset in seconds (+ delays lyrics, - advances). Click to type a number or use arrow keys."
+                         PreviewMouseLeftButtonDown="OffsetTextBox_PreviewMouseLeftButtonDown"
+                         GotKeyboardFocus="OffsetTextBox_GotKeyboardFocus"
+                         LostKeyboardFocus="OffsetTextBox_LostKeyboardFocus"
+                         PreviewKeyDown="OffsetTextBox_PreviewKeyDown" />
+            </Border>
+
+            <Button x:Name="NextButton"
+                    Grid.Column="2"
+                    Style="{StaticResource OffsetArrowButtonStyle}"
+                    Click="NextButton_Click"
+                    ToolTip="Later (+0.25s)">
+                <Path Width="7"
+                      Height="11"
+                      Stretch="Uniform"
+                      Stroke="#F5FAF9"
+                      StrokeThickness="1.9"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      StrokeLineJoin="Round"
+                      Effect="{StaticResource FloatingElementShadow}"
+                      Data="M 1,1 L 6,5.5 L 1,10" />
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>

@@ -29,7 +29,29 @@
         SnapsToDevicePixels="True"
         UseLayoutRounding="True"
         StateChanged="Window_StateChanged"
+        PreviewKeyDown="Window_PreviewKeyDown"
         KeyDown="Window_KeyDown">
+    <Window.TaskbarItemInfo>
+        <TaskbarItemInfo x:Name="WindowTaskbarItemInfo">
+            <TaskbarItemInfo.ThumbButtonInfos>
+                <ThumbButtonInfo x:Name="TaskbarPreviousButton"
+                                 Description="Previous"
+                                 Visibility="Collapsed"
+                                 IsEnabled="False"
+                                 Click="TaskbarPreviousButton_Click" />
+                <ThumbButtonInfo x:Name="TaskbarPlayPauseButton"
+                                 Description="Play"
+                                 Visibility="Collapsed"
+                                 IsEnabled="False"
+                                 Click="TaskbarPlayPauseButton_Click" />
+                <ThumbButtonInfo x:Name="TaskbarNextButton"
+                                 Description="Next"
+                                 Visibility="Collapsed"
+                                 IsEnabled="False"
+                                 Click="TaskbarNextButton_Click" />
+            </TaskbarItemInfo.ThumbButtonInfos>
+        </TaskbarItemInfo>
+    </Window.TaskbarItemInfo>
     <Window.Resources>
         <DropShadowEffect x:Key="CardShadow"
                           BlurRadius="22"
@@ -555,8 +577,12 @@
                         BorderThickness="0,1,1,1"
                         IsHitTestVisible="False" />
 
-                <Grid Margin="24,12,14,12"
+                <Grid x:Name="MusicInfoLyricsViewport"
+                      Margin="24,12,14,12"
+                      Background="Transparent"
                       ClipToBounds="True"
+                      MouseEnter="LyricsSection_MouseEnter"
+                      MouseLeave="LyricsSection_MouseLeave"
                       PreviewMouseWheel="MusicInfoLyricsViewport_PreviewMouseWheel">
                     <ScrollViewer x:Name="MusicInfoLyricsScrollViewer"
                                   HorizontalScrollBarVisibility="Disabled"
@@ -613,6 +639,14 @@
                                        Text="Looking for lyrics" />
                         </Grid>
                     </Border>
+
+                    <controls:LyricOffsetOverlay x:Name="MusicInfoLyricsOffsetOverlay"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Bottom"
+                                                 Margin="0,0,0,4"
+                                                 Visibility="Collapsed"
+                                                 Opacity="0"
+                                                 IsHitTestVisible="False" />
                 </Grid>
                 </Grid>
             </Border>
@@ -1517,7 +1551,10 @@
                         <Grid x:Name="LyricsViewport"
                               Grid.Row="1"
                               Margin="30,4,30,12"
+                              Background="Transparent"
                               ClipToBounds="True"
+                              MouseEnter="LyricsSection_MouseEnter"
+                              MouseLeave="LyricsSection_MouseLeave"
                               PreviewMouseWheel="LyricsViewport_PreviewMouseWheel">
                             <ScrollViewer x:Name="LyricsScrollViewer"
                                           HorizontalScrollBarVisibility="Disabled"
@@ -1575,6 +1612,14 @@
                                                Text="Looking for lyrics" />
                                 </Grid>
                             </Border>
+
+                            <controls:LyricOffsetOverlay x:Name="LyricsOffsetOverlay"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Bottom"
+                                                         Margin="0,0,0,6"
+                                                         Visibility="Collapsed"
+                                                         Opacity="0"
+                                                         IsHitTestVisible="False" />
                         </Grid>
 
                         <Grid Grid.Row="2"
@@ -1967,8 +2012,11 @@
                         <!-- Scrollable Lyrics Pane on the right -->
                         <Grid x:Name="FullscreenLyricsPanel"
                               Grid.Column="2"
+                              Background="Transparent"
                               Visibility="Collapsed"
-                              Opacity="0">
+                              Opacity="0"
+                              MouseEnter="LyricsSection_MouseEnter"
+                              MouseLeave="LyricsSection_MouseLeave">
 
                             <ScrollViewer x:Name="FullscreenLyricsScrollViewer"
                                           HorizontalScrollBarVisibility="Disabled"
@@ -2028,6 +2076,14 @@
                                                Text="Looking for lyrics" />
                                 </Grid>
                             </Border>
+
+                            <controls:LyricOffsetOverlay x:Name="FullscreenLyricsOffsetOverlay"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Bottom"
+                                                         Margin="0,0,0,28"
+                                                         Visibility="Collapsed"
+                                                         Opacity="0"
+                                                         IsHitTestVisible="False" />
                         </Grid>
                     </Grid>
                 </Grid>

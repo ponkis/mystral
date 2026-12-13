@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Mystral.Configuration;
 using Mystral.Controls;
@@ -131,6 +132,7 @@ public partial class MainWindow : Window
     private bool _isMinimizing;
     private bool _isClosing;
     private bool _allowClose;
+    private HwndSource? _windowHwndSource;
     private bool _progressSliderUpdating;
     private bool _isBurnDiscPointerDown;
     private bool _isBurnDiscDragging;
@@ -345,6 +347,7 @@ public partial class MainWindow : Window
         _settingsService.SettingsChanged += OnSettingsChanged;
         _globeConnectionService.LinkRevoked += GlobeConnectionService_LinkRevoked;
         _globeConnectionService.ServerUnavailable += GlobeConnectionService_ServerUnavailable;
+        InitializeLyricOffsetOverlays();
 
         _mediaPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _mediaPollTimer.Tick += async (_, _) =>
@@ -419,8 +422,10 @@ public partial class MainWindow : Window
         WindowScale.ScaleY = 0.96;
         InitializeInteractiveToolTips();
         ApplyPlayerAppearance();
+        HandleLyricOffsetSettingsChanged();
         ShowInfoButtons();
         InitializeTrayIcon();
+        UpdateTaskbarPlaybackButtons(MediaSnapshot.Empty);
     }
 
     internal void StartInTray()
@@ -2117,6 +2122,7 @@ public partial class MainWindow : Window
         }
 
         SetPlayPauseButtonState(snapshot.IsPlaying);
+        UpdateTaskbarPlaybackButtons(snapshot);
         var canSeek = snapshot.CanSeek && snapshot.Duration > TimeSpan.Zero;
         foreach (var slider in ProgressSliders)
         {
@@ -2275,6 +2281,43 @@ public partial class MainWindow : Window
     private static ImageSource GetSiteImageSource(string relativePath)
     {
         return IconImageSource.LoadSiteImage(relativePath);
+    }
+
+    private void UpdateTaskbarPlaybackButtons(MediaSnapshot snapshot)
+    {
+        var state = TaskbarPlaybackPolicy.FromSnapshot(snapshot);
+        var theme = TaskbarPlaybackPolicy.DetectTaskbarTheme();
+        ApplyTaskbarPlaybackButtonState(TaskbarPreviousButton, state.Previous, theme);
+        ApplyTaskbarPlaybackButtonState(TaskbarPlayPauseButton, state.PlayPause, theme);
+        ApplyTaskbarPlaybackButtonState(TaskbarNextButton, state.Next, theme);
+    }
+
+    private static void ApplyTaskbarPlaybackButtonState(
+        ThumbButtonInfo button,
+        TaskbarPlaybackButtonState state,
+        TaskbarPlaybackTheme theme)
+    {
+        var visibility = state.IsVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (button.Visibility != visibility)
+        {
+            button.Visibility = visibility;
+        }
+
+        if (button.IsEnabled != state.IsEnabled)
+        {
+            button.IsEnabled = state.IsEnabled;
+        }
+
+        if (!string.Equals(button.Description, state.Description, StringComparison.Ordinal))
+        {
+            button.Description = state.Description;
+        }
+
+        var icon = IconImageSource.CreateTaskbarPlaybackIcon(state.Glyph, state.IsEnabled, theme);
+        if (!ReferenceEquals(button.ImageSource, icon))
+        {
+            button.ImageSource = icon;
+        }
     }
 
     private static void SetImageSourceIfChanged(Image image, ImageSource? source)
@@ -2472,7 +2515,8 @@ public partial class MainWindow : Window
 
     private void ResetLyricsForPlaybackRestart()
     {
-        _lastLyricsPosition = TimeSpan.Zero;
+        var initialPosition = GetEffectiveLyricPosition(TimeSpan.Zero);
+        _lastLyricsPosition = initialPosition;
         _activeLyricIndex = -1;
         _activeFullscreenLyricIndex = -1;
         _activeMusicInfoLyricIndex = -1;
@@ -2491,9 +2535,9 @@ public partial class MainWindow : Window
             ApplyLyricBlockVisualState(-1);
             ApplyLyricBlockVisualState(-1, isFullscreen: true);
             ApplyMusicInfoLyricBlockVisualState(-1);
-            UpdateLyricWaitIndicators(TimeSpan.Zero);
-            UpdateFullscreenLyricWaitIndicators(TimeSpan.Zero);
-            UpdateMusicInfoLyricWaitIndicators(TimeSpan.Zero);
+            UpdateLyricWaitIndicators(initialPosition);
+            UpdateFullscreenLyricWaitIndicators(initialPosition);
+            UpdateMusicInfoLyricWaitIndicators(initialPosition);
         }
     }
 
@@ -2534,8 +2578,9 @@ public partial class MainWindow : Window
         }
 
         _lyricsTrackKey = key;
+        LoadLyricOffsetForTrack(key);
         _activeLyricIndex = -1;
-        _lastLyricsPosition = TimeSpan.Zero;
+        _lastLyricsPosition = GetEffectiveLyricPosition(TimeSpan.Zero);
         _lyricsRefreshCts?.Cancel();
         _lyricsRefreshCts?.Dispose();
         _lyricsRefreshCts = null;
@@ -3272,7 +3317,7 @@ public partial class MainWindow : Window
         _activeLyricWaitIndicatorIndex = -1;
         _isUserBrowsingLyrics = false;
         ClearPausedScrollLighting();
-        _lastLyricsPosition = TimeSpan.Zero;
+        _lastLyricsPosition = GetEffectiveLyricPosition(TimeSpan.Zero);
         StopLyricsScrollAnimation();
         LyricsScrollViewer.ScrollToVerticalOffset(0);
         SetLyricsMessageIcon(Lyrics.Status);
@@ -3306,6 +3351,7 @@ public partial class MainWindow : Window
                 _lyricWaitIndicators,
                 isFullscreen: false);
             AddLyricsInfoFooter();
+            UpdateAllLyricOffsetOverlayVisibility();
             Dispatcher.BeginInvoke(() => UpdateSyncedLyricsUi(GetCurrentPosition()), DispatcherPriority.Loaded);
             if (_isFullscreen && _isFullscreenLyrics)
             {
@@ -3313,6 +3359,8 @@ public partial class MainWindow : Window
             }
             return;
         }
+
+        UpdateAllLyricOffsetOverlayVisibility();
 
         if (Lyrics.Status == LyricsStatus.Plain)
         {
@@ -4079,6 +4127,8 @@ public partial class MainWindow : Window
         {
             position = TimeSpan.Zero;
         }
+
+        position = GetEffectiveLyricPosition(position);
 
         if (!Snapshot.IsPlaying)
         {
@@ -5462,12 +5512,14 @@ public partial class MainWindow : Window
                 Top = aligned.Y;
             }
             AnimateLyricsPanel(true);
+            UpdateAllLyricOffsetOverlayVisibility();
             return;
         }
 
         _isLyricsMode = false;
         ClearPausedScrollLighting(LyricSurface.Regular);
         LyricsPanel.IsHitTestVisible = false;
+        UpdateAllLyricOffsetOverlayVisibility();
         var restoreExpanded = _restoreExpandedAfterLyrics;
         _restoreExpandedAfterLyrics = false;
 
@@ -5624,6 +5676,7 @@ public partial class MainWindow : Window
                 SetMusicInfoLyricsRestingLayer();
                 ApplyMusicInfoWindowRegion();
                 UpdateMusicInfoSyncedLyricsUi(GetCurrentPosition());
+                UpdateAllLyricOffsetOverlayVisibility();
             }
 
             var reveal = new RectAnimation
@@ -5647,6 +5700,7 @@ public partial class MainWindow : Window
 
         FreezeMusicInfoWindowLeftAnimation();
         MusicInfoLyricsPanel.IsHitTestVisible = false;
+        UpdateAllLyricOffsetOverlayVisibility();
         if (MusicInfoLyricsPanel.Visibility != Visibility.Visible || !IsLoaded)
         {
             ResetMusicInfoLyricsSidecar();
@@ -5962,6 +6016,7 @@ public partial class MainWindow : Window
         _musicInfoLyricsRestingTranslateX = 0;
         ApplyMusicInfoLyricsDockingChrome();
         _wasMusicInfoLyricsWindowDragged = false;
+        UpdateAllLyricOffsetOverlayVisibility();
     }
 
     private void CollapseExpandedImmediatelyForLyrics()
@@ -6332,6 +6387,7 @@ public partial class MainWindow : Window
             ? AppearanceSettings.FormatPlayerThemeColor(value.R, value.G, value.B)
             : null;
         ApplyPlayerAppearance();
+        HandleLyricOffsetSettingsChanged();
     }
 
     /// <summary>
@@ -6495,6 +6551,24 @@ public partial class MainWindow : Window
     private async void PreviousButton_Click(object sender, RoutedEventArgs e)
     {
         if (IsControlDisabled(sender)) return;
+        await _mediaService.PreviousAsync();
+    }
+
+    private async void TaskbarPlayPauseButton_Click(object? sender, EventArgs e)
+    {
+        if (!TaskbarPlayPauseButton.IsEnabled || !Snapshot.HasSession) return;
+        await _mediaService.TogglePlayPauseAsync();
+    }
+
+    private async void TaskbarNextButton_Click(object? sender, EventArgs e)
+    {
+        if (!TaskbarNextButton.IsEnabled || !Snapshot.HasSession) return;
+        await _mediaService.NextAsync();
+    }
+
+    private async void TaskbarPreviousButton_Click(object? sender, EventArgs e)
+    {
+        if (!TaskbarPreviousButton.IsEnabled || !Snapshot.HasSession) return;
         await _mediaService.PreviousAsync();
     }
 
@@ -6887,7 +6961,7 @@ public partial class MainWindow : Window
 
     private void PrepareLyricsForExplicitSeek(TimeSpan target)
     {
-        _lastLyricsPosition = target;
+        _lastLyricsPosition = GetEffectiveLyricPosition(target);
         _isUserBrowsingLyrics = false;
         _isUserBrowsingFullscreenLyrics = false;
         _isUserBrowsingMusicInfoLyrics = false;
@@ -6973,20 +7047,21 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void UpdateSyncedLyricBlockSeekability(TextBlock block, MediaSnapshot snapshot)
+    private void UpdateSyncedLyricBlockSeekability(TextBlock block, MediaSnapshot snapshot)
     {
         var canSeek = block.Tag is TimeSpan timestamp
             && CanSeekToSyncedLyric(snapshot, timestamp);
         block.Cursor = canSeek ? Cursors.Hand : Cursors.Arrow;
     }
 
-    private static bool CanSeekToSyncedLyric(MediaSnapshot snapshot, TimeSpan timestamp)
+    private bool CanSeekToSyncedLyric(MediaSnapshot snapshot, TimeSpan timestamp)
     {
+        var seekTarget = GetLyricSeekTarget(timestamp);
         return snapshot.HasSession
             && snapshot.CanSeek
             && snapshot.Duration > TimeSpan.Zero
-            && timestamp >= TimeSpan.Zero
-            && timestamp <= snapshot.Duration;
+            && seekTarget >= TimeSpan.Zero
+            && seekTarget <= snapshot.Duration;
     }
 
     private void SyncedLyricLine_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -7007,7 +7082,7 @@ public partial class MainWindow : Window
         }
 
         e.Handled = true;
-        await SeekToPositionAsync(timestamp);
+        await SeekToPositionAsync(GetLyricSeekTarget(timestamp));
     }
 
     private void RenderPlainLyrics(Panel panel, ICollection<TextBlock> blocks, bool isFullscreen)
@@ -8485,6 +8560,7 @@ public partial class MainWindow : Window
                 now);
         }
         ApplyPlayerAppearance();
+        HandleLyricOffsetSettingsChanged();
         var refreshMedia = false;
         var preferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         if (_mediaService.PreferOnlineCoverArt != preferOnlineCoverArt)
@@ -8870,6 +8946,7 @@ public partial class MainWindow : Window
         WindowState = WindowState.Normal;
         Show();
         Activate();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => UpdateTaskbarPlaybackButtons(Snapshot));
         if (alreadyShownOnce)
         {
             ResetAfterMinimizeAnimation();
@@ -8895,7 +8972,44 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         EnableShellMinimizeStyles();
+        AttachWindowShellHook();
         InitializeVolume();
+    }
+
+    private void AttachWindowShellHook()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _windowHwndSource?.RemoveHook(WindowShellHook);
+        _windowHwndSource = HwndSource.FromHwnd(handle);
+        _windowHwndSource?.AddHook(WindowShellHook);
+    }
+
+    private IntPtr WindowShellHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg is WmThemeChanged or WmSysColorChange
+            || (msg == WmSettingChange && IsTaskbarThemeSettingChange(lParam)))
+        {
+            UpdateTaskbarPlaybackButtons(Snapshot);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private static bool IsTaskbarThemeSettingChange(IntPtr lParam)
+    {
+        if (lParam == IntPtr.Zero)
+        {
+            return true;
+        }
+
+        var area = Marshal.PtrToStringUni(lParam);
+        return string.Equals(area, "ImmersiveColorSet", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(area, "WindowsThemeElement", StringComparison.OrdinalIgnoreCase);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -8996,6 +9110,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _windowHwndSource?.RemoveHook(WindowShellHook);
+        _windowHwndSource = null;
         CompositionTarget.Rendering -= TimelineCompositionTarget_Rendering;
         CancelMusicInfoExitRenderingWait();
         _burnDiscArtworkCts.Cancel();
@@ -9237,6 +9353,9 @@ public partial class MainWindow : Window
     private const int WsMinimizeBox = 0x00020000;
     private const int SwMinimize = 6;
     private const int RgnOr = 2;
+    private const int WmSysColorChange = 0x0015;
+    private const int WmSettingChange = 0x001A;
+    private const int WmThemeChanged = 0x031A;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -9328,6 +9447,7 @@ public partial class MainWindow : Window
 
         _isFullscreen = isFullscreen;
         ClearPausedScrollLighting();
+        UpdateAllLyricOffsetOverlayVisibility();
 
         if (isFullscreen)
         {
@@ -9520,11 +9640,13 @@ public partial class MainWindow : Window
             
             RenderFullscreenLyricsState();
             UpdateSyncedLyricsUi(GetCurrentPosition(), isFullscreen: true);
+            UpdateAllLyricOffsetOverlayVisibility();
         }
         else
         {
             _fullscreenLyricsInactivityTimer.Stop();
             ClearPausedScrollLighting(LyricSurface.Fullscreen);
+            UpdateAllLyricOffsetOverlayVisibility();
             var fade = new DoubleAnimation(0, duration) { EasingFunction = easing };
             fade.Completed += (_, _) =>
             {

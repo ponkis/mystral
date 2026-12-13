@@ -78,6 +78,14 @@ public sealed record class BehaviorSettings
     /// media session's thumbnail, falling back to the thumbnail when none is found.
     /// </summary>
     public bool PreferOnlineCoverArt { get; set; } = true;
+
+    /// <summary>
+    /// When enabled, hovering any synced-lyrics view reveals a floating offset
+    /// control and applies saved per-track lyric offsets. When disabled, saved
+    /// offsets are ignored and lyrics play with zero offset.
+    /// </summary>
+    public bool ShowLyricOffsetOverlay { get; set; }
+
     public BurnLyricsProvider BurnLyricsProvider { get; set; } = BurnLyricsProvider.MusicBrainzAssisted;
 }
 
