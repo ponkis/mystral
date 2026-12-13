@@ -127,9 +127,15 @@ public sealed class ListenBrainzClient : IDisposable
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server, "1/validate-token"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Token", token);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
         using var response = await SendAsync(request, cancellationToken);
         var body = await ReadJsonAsync(response, cancellationToken);
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             throw new ListenBrainzUnauthorizedException("The server refused the token.");
         }
@@ -208,6 +214,12 @@ public sealed class ListenBrainzClient : IDisposable
 
         using var request = new HttpRequestMessage(HttpMethod.Get, avatar);
         request.Headers.Authorization = new AuthenticationHeaderValue("Token", token);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
         using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (!response.IsSuccessStatusCode
             || response.Content.Headers.ContentLength is > MaximumAvatarBytes

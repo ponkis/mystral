@@ -31,6 +31,8 @@ public enum ListenBrainzConnectionStatus
 {
     Disconnected,
     Connecting,
+    Validating,
+    Offline,
     Connected
 }
 
@@ -41,9 +43,24 @@ public sealed record ListenBrainzConnectionState(
     string UserName = "",
     string? SiteName = null,
     Uri? AvatarUri = null,
-    string Message = "")
+    string Message = "",
+    bool IsChecking = false)
 {
-    public bool IsConnected => Status == ListenBrainzConnectionStatus.Connected;
+    /// <summary>
+    /// True when Mystral has a stored connection. An offline server stays
+    /// connected locally so finished plays wait in the queue until it returns.
+    /// </summary>
+    public bool IsConnected => Status is ListenBrainzConnectionStatus.Connected
+        or ListenBrainzConnectionStatus.Offline
+        || (Server is not null && Status == ListenBrainzConnectionStatus.Validating);
+
+    public bool IsOffline => Status == ListenBrainzConnectionStatus.Offline;
+
+    /// <summary>True when the server is reachable and ready to take plays now.</summary>
+    public bool CanSend => Status == ListenBrainzConnectionStatus.Connected;
+
+    public bool IsBusy => Status is ListenBrainzConnectionStatus.Connecting or ListenBrainzConnectionStatus.Validating
+                          || IsChecking;
 
     /// <summary>The server's host, as the settings show it ("listenbrainz.org").</summary>
     public string Host => SiteName is { Length: > 0 } siteName
@@ -51,4 +68,23 @@ public sealed record ListenBrainzConnectionState(
         : Server is null
             ? string.Empty
             : Server.IsDefaultPort ? Server.Host : $"{Server.Host}:{Server.Port}";
+}
+
+public sealed record class ListenBrainzConnectionOptions
+{
+    public TimeSpan StatusPollInterval { get; init; } = TimeSpan.FromMinutes(5);
+}
+
+public sealed class ListenBrainzTokenRevokedEventArgs(string host, string message) : EventArgs
+{
+    public string Host { get; } = host;
+
+    public string Message { get; } = message;
+}
+
+public sealed class ListenBrainzServerUnavailableEventArgs(string host, string message) : EventArgs
+{
+    public string Host { get; } = host;
+
+    public string Message { get; } = message;
 }

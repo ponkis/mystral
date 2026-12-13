@@ -1,13 +1,21 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Mystral.Configuration;
 using Mystral.Models;
 
 namespace Mystral.Services;
 
 /// <summary>
-/// Manages Mystral's Discord Rich Presence lifecycle: filters active tracks,
-/// builds Discord <c>Listening</c> (<c>type: 2</c>) activities with online cover
-/// art and live progress-bar timestamps, optionally resolves classical composers
-/// via MusicBrainz, clears immediately on pause/idle/exit, and reconnects
-/// automatically when Discord opens or restarts.
+/// Manages Mystral's Discord Rich Presence lifecycle: validates that the
+/// configured Application ID is alive on Discord (pausing Rich Presence until
+/// the next periodic recheck if Discord is down or the ID is invalid), filters
+/// active tracks, builds Discord <c>Listening</c> (<c>type: 2</c>) activities
+/// with online cover art and live progress-bar timestamps, optionally resolves
+/// classical composers via MusicBrainz, clears immediately on pause/idle/exit,
+/// and reconnects automatically when Discord opens or restarts.
 /// </summary>
 public sealed class DiscordRichPresenceService : IDisposable
 {
@@ -15,16 +23,24 @@ public sealed class DiscordRichPresenceService : IDisposable
     public const int StatusDisplayTypeName = 0;
     public const int StatusDisplayTypeState = 1;
     public const int StatusDisplayTypeDetails = 2;
+    internal const string InvalidApplicationIdMessage =
+        "Discord could not find that Application ID. Rich Presence is paused until the next check.";
+    internal const string DiscordUnavailableMessage =
+        "Discord might be offline. Rich Presence is paused until the next check.";
 
     private const int MinDiscordTextLength = 2;
     private const int MaxDiscordTextLength = 128;
     private const int MaxDiscordImageUrlLength = 256;
+    private const int MaxApplicationNameLength = 100;
     private const int MaxCacheEntries = 64;
+    private const int MaxValidationResponseBytes = 256 * 1024;
     private const long TimestampDriftThresholdSeconds = 3;
 
     private static readonly TimeSpan DefaultEnrichmentSettleDelay = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan DefaultReconnectInitialDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultHealthCheckInterval = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan ValidationHttpTimeout = TimeSpan.FromSeconds(10);
 
     private static readonly string[] NonSongTitles =
     [
@@ -45,9 +61,12 @@ public sealed class DiscordRichPresenceService : IDisposable
     private readonly DiscordIpcClient _ipcClient;
     private readonly Func<MediaSnapshot, CancellationToken, Task<string?>>? _onlineCoverArtUrlProvider;
     private readonly Func<MediaSnapshot, CancellationToken, Task<string?>>? _classicalComposerResolver;
+    private readonly Func<string, CancellationToken, Task<DiscordApplicationValidationResult>> _applicationIdValidator;
+    private readonly HttpClient? _validationHttpClient;
     private readonly Func<DateTimeOffset> _clock;
     private readonly TimeSpan _enrichmentSettleDelay;
     private readonly TimeSpan _reconnectInitialDelay;
+    private readonly TimeSpan _healthCheckInterval;
 
     private readonly object _stateLock = new();
     private readonly Dictionary<string, string?> _coverUrlCache = new(StringComparer.Ordinal);
@@ -60,6 +79,7 @@ public sealed class DiscordRichPresenceService : IDisposable
     private TimeSpan _latestPosition = TimeSpan.Zero;
     private DateTimeOffset _latestObservedAt;
     private bool _hasLatestPlayback;
+    private bool _started;
     private bool _syncRequested;
     private bool _isSyncRunning;
     private bool _disposed;
@@ -69,6 +89,14 @@ public sealed class DiscordRichPresenceService : IDisposable
     private bool _isActivityActive;
     private int _reconnectAttempts;
     private CancellationTokenSource? _reconnectCts;
+    private string _validatedApplicationId = string.Empty;
+    private DiscordApplicationValidationStatus? _lastValidationStatus;
+    private string _validatedApplicationName = string.Empty;
+    private DateTimeOffset _nextHealthCheckAt = DateTimeOffset.MinValue;
+    private bool _forceHealthCheckRequested;
+    private bool _unavailableWarningRaised;
+    private bool _invalidAppWarningRaised;
+    private CancellationTokenSource? _healthCheckCts;
     private string _activeEnrichmentKey = string.Empty;
     private CancellationTokenSource? _enrichmentCts;
     private readonly CancellationTokenSource _lifetimeCts = new();
@@ -83,7 +111,10 @@ public sealed class DiscordRichPresenceService : IDisposable
         Func<DateTimeOffset>? clock = null,
         TimeSpan? enrichmentSettleDelay = null,
         TimeSpan? reconnectInitialDelay = null,
-        int? processId = null)
+        int? processId = null,
+        Func<string, CancellationToken, Task<DiscordApplicationValidationResult>>? applicationIdValidator = null,
+        TimeSpan? healthCheckInterval = null,
+        bool deferStart = false)
     {
         _settings = NormalizeSettings(initialSettings);
         _onlineCoverArtUrlProvider = onlineCoverArtUrlProvider;
@@ -91,16 +122,45 @@ public sealed class DiscordRichPresenceService : IDisposable
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _enrichmentSettleDelay = enrichmentSettleDelay ?? DefaultEnrichmentSettleDelay;
         _reconnectInitialDelay = reconnectInitialDelay ?? DefaultReconnectInitialDelay;
+        _healthCheckInterval = healthCheckInterval is { } interval && interval > TimeSpan.Zero
+            ? interval
+            : DefaultHealthCheckInterval;
+        if (applicationIdValidator is null)
+        {
+            _validationHttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            {
+                Timeout = ValidationHttpTimeout,
+                MaxResponseContentBufferSize = MaxValidationResponseBytes
+            };
+            _validationHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
+            _applicationIdValidator = (appId, ct) => ValidateApplicationIdWithHttpAsync(_validationHttpClient, appId, ct);
+        }
+        else
+        {
+            _applicationIdValidator = applicationIdValidator;
+        }
+
         _ipcClient = new DiscordIpcClient(transportFactory, processId);
 
         _state = CreateInitialState(_settings);
-        if (_settings.Enabled && _settings.HasValidApplicationId)
+        if (!deferStart)
         {
-            RequestSyncLocked();
+            _started = true;
+            if (_settings.Enabled && _settings.HasValidApplicationId)
+            {
+                RequestSyncLocked();
+            }
         }
     }
 
     public event EventHandler? StateChanged;
+
+    /// <summary>
+    /// Raised once when the configured Discord Application ID is rejected or
+    /// Discord cannot be reached to verify it. Resets after a successful check
+    /// or settings update.
+    /// </summary>
+    public event EventHandler<DiscordPresenceUnavailableEventArgs>? PresenceUnavailable;
 
     public DiscordPresenceState State
     {
@@ -110,6 +170,42 @@ public sealed class DiscordRichPresenceService : IDisposable
             {
                 return _state;
             }
+        }
+    }
+
+    /// <summary>Starts initial validation and Rich Presence syncing when constructed with <c>deferStart: true</c>.</summary>
+    public void Start()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || _started)
+            {
+                return;
+            }
+
+            _started = true;
+            if (_settings.Enabled && _settings.HasValidApplicationId)
+            {
+                RequestSyncLocked();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Requests an immediate Application ID recheck without clearing the
+    /// once-per-outage warning latch.
+    /// </summary>
+    public void RequestRecheck()
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || !_started || !_settings.Enabled || !_settings.HasValidApplicationId)
+            {
+                return;
+            }
+
+            _forceHealthCheckRequested = true;
+            RequestSyncLocked();
         }
     }
 
@@ -123,7 +219,8 @@ public sealed class DiscordRichPresenceService : IDisposable
                 return;
             }
 
-            var changed = _settings != normalized;
+            var previous = _settings;
+            var changed = previous != normalized;
             _settings = normalized;
             if (!changed)
             {
@@ -135,14 +232,33 @@ public sealed class DiscordRichPresenceService : IDisposable
 
             if (!_settings.Enabled || !_settings.HasValidApplicationId)
             {
+                CancelHealthCheckLocked();
                 CancelEnrichmentLocked();
+                ResetHealthValidationLocked(resetWarnings: true);
             }
-            else if (_hasLatestPlayback)
+            else
             {
-                MaybeStartEnrichmentLocked(_latestSnapshot);
+                var appIdChanged = !string.Equals(previous.ApplicationId, _settings.ApplicationId, StringComparison.Ordinal);
+                var enabledJustTurnedOn = !previous.Enabled && _settings.Enabled;
+                if (appIdChanged
+                    || enabledJustTurnedOn
+                    || _lastValidationStatus != DiscordApplicationValidationStatus.Valid)
+                {
+                    CancelHealthCheckLocked();
+                    CancelEnrichmentLocked();
+                    ResetHealthValidationLocked(resetWarnings: true);
+                    _forceHealthCheckRequested = true;
+                }
+                else if (_hasLatestPlayback)
+                {
+                    MaybeStartEnrichmentLocked(_latestSnapshot);
+                }
             }
 
-            RequestSyncLocked();
+            if (_started)
+            {
+                RequestSyncLocked();
+            }
         }
     }
 
@@ -165,7 +281,19 @@ public sealed class DiscordRichPresenceService : IDisposable
             _latestObservedAt = observedAt;
             _hasLatestPlayback = true;
 
-            if (_settings.Enabled && _settings.HasValidApplicationId)
+            if (!_started || !_settings.Enabled || !_settings.HasValidApplicationId)
+            {
+                return;
+            }
+
+            var isPausedByHealthCheck = _lastValidationStatus is DiscordApplicationValidationStatus.Invalid
+                or DiscordApplicationValidationStatus.Unavailable;
+            if (isPausedByHealthCheck && !_forceHealthCheckRequested && _clock() < _nextHealthCheckAt)
+            {
+                return;
+            }
+
+            if (_lastValidationStatus == DiscordApplicationValidationStatus.Valid)
             {
                 if (IsBroadcastableTrack(snapshot, out _))
                 {
@@ -175,9 +303,9 @@ public sealed class DiscordRichPresenceService : IDisposable
                 {
                     CancelEnrichmentLocked();
                 }
-
-                RequestSyncLocked();
             }
+
+            RequestSyncLocked();
         }
     }
 
@@ -190,6 +318,7 @@ public sealed class DiscordRichPresenceService : IDisposable
         lock (_stateLock)
         {
             CancelReconnectLocked();
+            CancelHealthCheckLocked();
             CancelEnrichmentLocked();
             _syncRequested = false;
         }
@@ -211,6 +340,90 @@ public sealed class DiscordRichPresenceService : IDisposable
         }
         catch
         {
+        }
+    }
+
+    internal static async Task<DiscordApplicationValidationResult> ValidateApplicationIdWithHttpAsync(
+        HttpClient httpClient,
+        string applicationId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(httpClient);
+        var cleanId = DiscordRichPresenceSettings.NormalizeApplicationId(applicationId);
+        if (!DiscordRichPresenceSettings.IsValidApplicationId(cleanId))
+        {
+            return DiscordApplicationValidationResult.Invalid(InvalidApplicationIdMessage);
+        }
+
+        var endpoint = new Uri($"https://discord.com/api/v10/applications/{cleanId}/rpc", UriKind.Absolute);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await httpClient.SendAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return DiscordApplicationValidationResult.Unavailable(DiscordUnavailableMessage);
+        }
+
+        using (response)
+        {
+            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
+            {
+                return DiscordApplicationValidationResult.Invalid(InvalidApplicationIdMessage);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return DiscordApplicationValidationResult.Unavailable(DiscordUnavailableMessage);
+            }
+
+            try
+            {
+                var body = await response.Content.ReadAsStringAsync(cancellationToken);
+                using var document = JsonDocument.Parse(body);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("id", out var idProp)
+                    || idProp.ValueKind != JsonValueKind.String
+                    || !string.Equals(idProp.GetString()?.Trim(), cleanId, StringComparison.Ordinal))
+                {
+                    return DiscordApplicationValidationResult.Unavailable(DiscordUnavailableMessage);
+                }
+
+                var appName = string.Empty;
+                if (root.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
+                {
+                    var cleaned = new string((nameProp.GetString() ?? string.Empty)
+                        .Where(c => !char.IsControl(c))
+                        .ToArray()).Trim();
+                    appName = cleaned.Length > MaxApplicationNameLength
+                        ? cleaned[..MaxApplicationNameLength]
+                        : cleaned;
+                }
+
+                return DiscordApplicationValidationResult.Valid(appName);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                return DiscordApplicationValidationResult.Unavailable(DiscordUnavailableMessage);
+            }
         }
     }
 
@@ -469,22 +682,35 @@ public sealed class DiscordRichPresenceService : IDisposable
         bool hasPlayback,
         CancellationToken cancellationToken)
     {
-        // 1. Disabled or invalid configuration: clear and disconnect cleanly.
+        // 1. Disabled or syntactically invalid configuration: clear and disconnect cleanly.
         if (!settings.Enabled || !settings.HasValidApplicationId)
         {
+            lock (_stateLock)
+            {
+                CancelReconnectLocked();
+                CancelHealthCheckLocked();
+                CancelEnrichmentLocked();
+            }
+
             await ClearAndDisconnectCoreAsync(cancellationToken);
             PublishState(CreateInitialState(settings));
             return;
         }
 
-        // 2. If Application ID changed, clear and disconnect old pipe before reconnecting.
+        // 2. Verify that the Discord Application ID is alive and Discord is reachable.
+        if (!await EnsureApplicationHealthyCoreAsync(settings.ApplicationId, cancellationToken))
+        {
+            return;
+        }
+
+        // 3. If Application ID changed, clear and disconnect old pipe before reconnecting.
         if (_ipcClient.IsConnected
             && !string.Equals(_ipcClient.ConnectedApplicationId, settings.ApplicationId, StringComparison.Ordinal))
         {
             await ClearAndDisconnectCoreAsync(cancellationToken);
         }
 
-        // 3. Ensure IPC connection to Discord desktop client.
+        // 4. Ensure IPC connection to Discord desktop client.
         if (!_ipcClient.IsConnected)
         {
             var connected = await TryConnectCoreAsync(settings.ApplicationId, cancellationToken);
@@ -494,7 +720,7 @@ public sealed class DiscordRichPresenceService : IDisposable
             }
         }
 
-        // 4. Not playing or non-song: clear Rich Presence immediately so it disappears on pause.
+        // 5. Not playing or non-song: clear Rich Presence immediately so it disappears on pause.
         if (!hasPlayback || !IsBroadcastableTrack(snapshot, out var metadata))
         {
             if (_isActivityActive)
@@ -512,11 +738,12 @@ public sealed class DiscordRichPresenceService : IDisposable
                 DiscordPresenceConnectionStatus.Connected,
                 _connectedUsername,
                 FormatConnectedStatus(_connectedUsername, isActivityActive: false),
-                IsActivityActive: false));
+                IsActivityActive: false,
+                ApplicationName: GetValidatedApplicationName()));
             return;
         }
 
-        // 5. Playing: project live position forward from observedAt and build activity.
+        // 6. Playing: project live position forward from observedAt and build activity.
         var now = _clock();
         var elapsed = now > observedAt ? now - observedAt : TimeSpan.Zero;
         var projectedPosition = position + elapsed;
@@ -556,7 +783,155 @@ public sealed class DiscordRichPresenceService : IDisposable
             DiscordPresenceConnectionStatus.Connected,
             _connectedUsername,
             FormatConnectedStatus(_connectedUsername, isActivityActive: true),
-            IsActivityActive: true));
+            IsActivityActive: true,
+            ApplicationName: GetValidatedApplicationName()));
+    }
+
+    private async Task<bool> EnsureApplicationHealthyCoreAsync(
+        string applicationId,
+        CancellationToken cancellationToken)
+    {
+        bool needsCheck;
+        bool isFirstCheckForId;
+        DiscordApplicationValidationStatus? currentStatus;
+        lock (_stateLock)
+        {
+            var sameId = string.Equals(_validatedApplicationId, applicationId, StringComparison.Ordinal);
+            isFirstCheckForId = !sameId || _lastValidationStatus is null;
+            needsCheck = isFirstCheckForId
+                || _forceHealthCheckRequested
+                || _clock() >= _nextHealthCheckAt;
+            currentStatus = sameId ? _lastValidationStatus : null;
+            if (needsCheck)
+            {
+                _forceHealthCheckRequested = false;
+            }
+        }
+
+        if (!needsCheck)
+        {
+            if (currentStatus == DiscordApplicationValidationStatus.Valid)
+            {
+                return true;
+            }
+
+            if (_ipcClient.IsConnected || _isActivityActive)
+            {
+                await ClearAndDisconnectCoreAsync(cancellationToken);
+            }
+
+            ScheduleHealthCheck(resetExisting: false);
+            return false;
+        }
+
+        if (isFirstCheckForId)
+        {
+            PublishState(new DiscordPresenceState(
+                DiscordPresenceConnectionStatus.Validating,
+                string.Empty,
+                "Checking Discord Application ID...",
+                IsActivityActive: false));
+        }
+
+        DiscordApplicationValidationResult validation;
+        try
+        {
+            validation = await _applicationIdValidator(applicationId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            validation = DiscordApplicationValidationResult.Unavailable(DiscordUnavailableMessage);
+        }
+
+        DiscordPresenceUnavailableEventArgs? warningToRaise = null;
+        var shouldContinue = false;
+        lock (_stateLock)
+        {
+            // Settings may have changed while the validation request was in flight.
+            if (_disposed
+                || !_settings.Enabled
+                || !string.Equals(_settings.ApplicationId, applicationId, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            _validatedApplicationId = applicationId;
+            _lastValidationStatus = validation.Status;
+            _nextHealthCheckAt = _clock() + _healthCheckInterval;
+
+            if (validation.Status == DiscordApplicationValidationStatus.Valid)
+            {
+                _validatedApplicationName = validation.ApplicationName;
+                _unavailableWarningRaised = false;
+                _invalidAppWarningRaised = false;
+                shouldContinue = true;
+                if (_hasLatestPlayback && IsBroadcastableTrack(_latestSnapshot, out _))
+                {
+                    MaybeStartEnrichmentLocked(_latestSnapshot);
+                }
+            }
+            else
+            {
+                _validatedApplicationName = string.Empty;
+                CancelReconnectLocked();
+                CancelEnrichmentLocked();
+                var isInvalid = validation.Status == DiscordApplicationValidationStatus.Invalid;
+                var message = string.IsNullOrWhiteSpace(validation.Message)
+                    ? (isInvalid ? InvalidApplicationIdMessage : DiscordUnavailableMessage)
+                    : validation.Message;
+                if (isInvalid)
+                {
+                    if (!_invalidAppWarningRaised)
+                    {
+                        _invalidAppWarningRaised = true;
+                        warningToRaise = new DiscordPresenceUnavailableEventArgs(
+                            "Invalid Discord Application ID",
+                            message,
+                            isInvalidApplicationId: true);
+                    }
+                }
+                else if (!_unavailableWarningRaised)
+                {
+                    _unavailableWarningRaised = true;
+                    warningToRaise = new DiscordPresenceUnavailableEventArgs(
+                        "Discord connection unavailable",
+                        message,
+                        isInvalidApplicationId: false);
+                }
+            }
+        }
+
+        ScheduleHealthCheck(resetExisting: true);
+
+        if (shouldContinue)
+        {
+            return true;
+        }
+
+        await ClearAndDisconnectCoreAsync(cancellationToken);
+        var failedStatus = validation.Status == DiscordApplicationValidationStatus.Invalid
+            ? DiscordPresenceConnectionStatus.InvalidApplicationId
+            : DiscordPresenceConnectionStatus.Unavailable;
+        var failedMessage = string.IsNullOrWhiteSpace(validation.Message)
+            ? (failedStatus == DiscordPresenceConnectionStatus.InvalidApplicationId
+                ? InvalidApplicationIdMessage
+                : DiscordUnavailableMessage)
+            : validation.Message;
+        PublishState(new DiscordPresenceState(
+            failedStatus,
+            string.Empty,
+            failedMessage,
+            IsActivityActive: false));
+        if (warningToRaise is not null)
+        {
+            RaisePresenceUnavailable(warningToRaise);
+        }
+
+        return false;
     }
 
     private async Task<bool> TryConnectCoreAsync(string applicationId, CancellationToken cancellationToken)
@@ -565,7 +940,8 @@ public sealed class DiscordRichPresenceService : IDisposable
             DiscordPresenceConnectionStatus.Connecting,
             string.Empty,
             "Connecting to Discord...",
-            IsActivityActive: false));
+            IsActivityActive: false,
+            ApplicationName: GetValidatedApplicationName()));
 
         try
         {
@@ -583,7 +959,8 @@ public sealed class DiscordRichPresenceService : IDisposable
                 DiscordPresenceConnectionStatus.Connected,
                 username,
                 FormatConnectedStatus(username, isActivityActive: false),
-                IsActivityActive: false));
+                IsActivityActive: false,
+                ApplicationName: GetValidatedApplicationName()));
             return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -599,7 +976,8 @@ public sealed class DiscordRichPresenceService : IDisposable
                 DiscordPresenceConnectionStatus.WaitingForDiscord,
                 string.Empty,
                 "Waiting for Discord desktop app...",
-                IsActivityActive: false));
+                IsActivityActive: false,
+                ApplicationName: GetValidatedApplicationName()));
             ScheduleReconnect();
             return false;
         }
@@ -608,12 +986,43 @@ public sealed class DiscordRichPresenceService : IDisposable
             _connectedUsername = string.Empty;
             _isActivityActive = false;
             _lastPublishedActivity = null;
+            var message = string.IsNullOrWhiteSpace(ex.Message)
+                ? InvalidApplicationIdMessage
+                : $"{ex.Message} Rich Presence is paused until the next check.";
+
+            DiscordPresenceUnavailableEventArgs? warningToRaise = null;
+            lock (_stateLock)
+            {
+                CancelReconnectLocked();
+                CancelEnrichmentLocked();
+                if (string.Equals(_settings.ApplicationId, applicationId, StringComparison.Ordinal))
+                {
+                    _validatedApplicationId = applicationId;
+                    _lastValidationStatus = DiscordApplicationValidationStatus.Invalid;
+                    _validatedApplicationName = string.Empty;
+                    _nextHealthCheckAt = _clock() + _healthCheckInterval;
+                    if (!_invalidAppWarningRaised)
+                    {
+                        _invalidAppWarningRaised = true;
+                        warningToRaise = new DiscordPresenceUnavailableEventArgs(
+                            "Invalid Discord Application ID",
+                            message,
+                            isInvalidApplicationId: true);
+                    }
+                }
+            }
+
+            ScheduleHealthCheck(resetExisting: true);
             PublishState(new DiscordPresenceState(
-                DiscordPresenceConnectionStatus.Error,
+                DiscordPresenceConnectionStatus.InvalidApplicationId,
                 string.Empty,
-                ex.Message,
+                message,
                 IsActivityActive: false));
-            ScheduleReconnect();
+            if (warningToRaise is not null)
+            {
+                RaisePresenceUnavailable(warningToRaise);
+            }
+
             return false;
         }
         catch (Exception ex)
@@ -625,7 +1034,8 @@ public sealed class DiscordRichPresenceService : IDisposable
                 DiscordPresenceConnectionStatus.WaitingForDiscord,
                 string.Empty,
                 $"Could not connect to Discord: {ex.Message}",
-                IsActivityActive: false));
+                IsActivityActive: false,
+                ApplicationName: GetValidatedApplicationName()));
             ScheduleReconnect();
             return false;
         }
@@ -706,7 +1116,11 @@ public sealed class DiscordRichPresenceService : IDisposable
     {
         lock (_stateLock)
         {
-            if (_disposed || !_settings.Enabled || !_settings.HasValidApplicationId)
+            if (_disposed
+                || !_started
+                || !_settings.Enabled
+                || !_settings.HasValidApplicationId
+                || _lastValidationStatus != DiscordApplicationValidationStatus.Valid)
             {
                 return;
             }
@@ -744,7 +1158,11 @@ public sealed class DiscordRichPresenceService : IDisposable
 
                     _reconnectCts = null;
                     cts.Dispose();
-                    if (!_disposed && _settings.Enabled && _settings.HasValidApplicationId)
+                    if (!_disposed
+                        && _started
+                        && _settings.Enabled
+                        && _settings.HasValidApplicationId
+                        && _lastValidationStatus == DiscordApplicationValidationStatus.Valid)
                     {
                         RequestSyncLocked();
                     }
@@ -768,6 +1186,95 @@ public sealed class DiscordRichPresenceService : IDisposable
             }
 
             cts.Dispose();
+        }
+    }
+
+    private void ScheduleHealthCheck(bool resetExisting)
+    {
+        lock (_stateLock)
+        {
+            if (_disposed || !_started || !_settings.Enabled || !_settings.HasValidApplicationId)
+            {
+                return;
+            }
+
+            if (!resetExisting && _healthCheckCts is not null)
+            {
+                return;
+            }
+
+            CancelHealthCheckLocked();
+            var delay = _healthCheckInterval;
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            _healthCheckCts = cts;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(delay, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                lock (_stateLock)
+                {
+                    if (!ReferenceEquals(_healthCheckCts, cts))
+                    {
+                        return;
+                    }
+
+                    _healthCheckCts = null;
+                    cts.Dispose();
+                    if (!_disposed && _started && _settings.Enabled && _settings.HasValidApplicationId)
+                    {
+                        _forceHealthCheckRequested = true;
+                        RequestSyncLocked();
+                    }
+                }
+            });
+        }
+    }
+
+    private void CancelHealthCheckLocked()
+    {
+        var cts = _healthCheckCts;
+        _healthCheckCts = null;
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch
+            {
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private void ResetHealthValidationLocked(bool resetWarnings)
+    {
+        _validatedApplicationId = string.Empty;
+        _lastValidationStatus = null;
+        _validatedApplicationName = string.Empty;
+        _nextHealthCheckAt = DateTimeOffset.MinValue;
+        _forceHealthCheckRequested = false;
+        if (resetWarnings)
+        {
+            _unavailableWarningRaised = false;
+            _invalidAppWarningRaised = false;
+        }
+    }
+
+    private string GetValidatedApplicationName()
+    {
+        lock (_stateLock)
+        {
+            return _validatedApplicationName;
         }
     }
 
@@ -985,7 +1492,31 @@ public sealed class DiscordRichPresenceService : IDisposable
 
         if (changed)
         {
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            foreach (EventHandler handler in StateChanged?.GetInvocationList() ?? [])
+            {
+                try
+                {
+                    handler(this, EventArgs.Empty);
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
+    private void RaisePresenceUnavailable(DiscordPresenceUnavailableEventArgs args)
+    {
+        foreach (EventHandler<DiscordPresenceUnavailableEventArgs> handler
+                 in PresenceUnavailable?.GetInvocationList() ?? [])
+        {
+            try
+            {
+                handler(this, args);
+            }
+            catch
+            {
+            }
         }
     }
 
@@ -1055,6 +1586,7 @@ public sealed class DiscordRichPresenceService : IDisposable
 
             _disposed = true;
             CancelReconnectLocked();
+            CancelHealthCheckLocked();
             CancelEnrichmentLocked();
         }
 
@@ -1062,6 +1594,7 @@ public sealed class DiscordRichPresenceService : IDisposable
         ClearAndDisconnectForExit();
         _lifetimeCts.Dispose();
         _ipcClient.Dispose();
+        _validationHttpClient?.Dispose();
     }
 
     public readonly record struct BroadcastTrackMetadata(
