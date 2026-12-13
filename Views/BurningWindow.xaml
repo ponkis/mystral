@@ -168,7 +168,8 @@
                     </Image.Effect>
                 </Image>
 
-                <Rectangle Height="82"
+                <Rectangle x:Name="HeaderGlassGloss"
+                           Height="82"
                            VerticalAlignment="Top"
                            Opacity="0.52"
                            IsHitTestVisible="False">

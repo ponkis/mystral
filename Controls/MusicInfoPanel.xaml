@@ -32,6 +32,9 @@
                               Opacity="0.48"
                               Color="#000000" />
 
+            <SolidColorBrush x:Key="InfoContentWellBrush" Color="#58101619" />
+            <SolidColorBrush x:Key="InfoInactiveTabBrush" Color="#26000000" />
+
             <Style x:Key="InfoTabItemStyle" TargetType="TabItem">
                 <Setter Property="Width" Value="86" />
                 <Setter Property="Height" Value="32" />
@@ -48,7 +51,7 @@
                             <Border x:Name="TabChrome"
                                     Padding="{TemplateBinding Padding}"
                                     CornerRadius="0"
-                                    Background="#26000000"
+                                    Background="{DynamicResource InfoInactiveTabBrush}"
                                     BorderBrush="#62DDEBF0"
                                     BorderThickness="1,1,0,1"
                                     Cursor="Hand">
@@ -62,7 +65,7 @@
                                     <Setter Property="Foreground" Value="#FFFFFFFF" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="TabChrome" Property="Background" Value="#58101619" />
+                                    <Setter TargetName="TabChrome" Property="Background" Value="{DynamicResource InfoContentWellBrush}" />
                                     <Setter TargetName="TabChrome" Property="BorderBrush" Value="#62DDEBF0" />
                                     <Setter TargetName="TabChrome" Property="BorderThickness" Value="1,1,0,0" />
                                     <Setter Property="Foreground" Value="#FFFFFFFF" />
@@ -120,7 +123,7 @@
                                         CornerRadius="0,0,7,7"
                                         BorderBrush="#62DDEBF0"
                                         BorderThickness="1,0,1,1"
-                                        Background="#58101619"
+                                        Background="{DynamicResource InfoContentWellBrush}"
                                         Cursor="Arrow"
                                         ClipToBounds="True">
                                     <ContentPresenter x:Name="PART_SelectedContentHost"
@@ -166,10 +169,12 @@
                 CornerRadius="9"
                 BorderBrush="#9BCFE2E8"
                 BorderThickness="1,0,1,1"
-                Background="#20232B30"
                 Effect="{StaticResource InfoShellShadow}"
                 Opacity="0"
                 RenderTransformOrigin="0.5,0.5">
+            <Border.Background>
+                <SolidColorBrush x:Name="InfoShellBaseBrush" Color="#20232B30" />
+            </Border.Background>
             <Border.RenderTransform>
                 <ScaleTransform x:Name="InfoShellScale" ScaleX="0.985" ScaleY="0.985" />
             </Border.RenderTransform>
@@ -213,7 +218,9 @@
                         </Image.Effect>
                     </Image>
 
-                    <Border Opacity="0.42" IsHitTestVisible="False">
+                    <Border x:Name="ShellGlowOverlay"
+                            Opacity="0.42"
+                            IsHitTestVisible="False">
                         <Border.Background>
                             <RadialGradientBrush Center="0.10,0.05"
                                                  GradientOrigin="0.10,0.05"
@@ -225,7 +232,8 @@
                         </Border.Background>
                     </Border>
 
-                    <Rectangle Height="66"
+                    <Rectangle x:Name="ShellGlossOverlay"
+                               Height="66"
                                VerticalAlignment="Top"
                                Opacity="0.32"
                                IsHitTestVisible="False">

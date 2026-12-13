@@ -158,7 +158,9 @@
                     </Image.Effect>
                 </Image>
 
-                <Border Opacity="0.36" IsHitTestVisible="False">
+                <Border x:Name="CardGlowOverlay"
+                        Opacity="0.36"
+                        IsHitTestVisible="False">
                     <Border.Background>
                         <RadialGradientBrush Center="0.15,0.06"
                                              GradientOrigin="0.15,0.06"
@@ -170,7 +172,8 @@
                     </Border.Background>
                 </Border>
 
-                <Rectangle Height="60"
+                <Rectangle x:Name="CardGlossOverlay"
+                           Height="60"
                            VerticalAlignment="Top"
                            Opacity="0.32"
                            IsHitTestVisible="False">

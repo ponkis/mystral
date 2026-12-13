@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using Mystral.Models;
 using Mystral.Services;
 using static Mystral.Services.ArtworkTint;
 
@@ -36,24 +37,52 @@ public partial class ArtistPhotoPreviewWindow : Window
     private bool _isCloseAnimationRunning;
     private bool _isCloseCommitted;
     private bool _isClosed;
+    private int _glassTransparency;
+    private BitmapSource? _lastTintSource;
 
     internal ArtistPhotoPreviewWindow(
         string artistName,
         IReadOnlyList<ArtistPreviewPhotoItem> photos,
         int initialIndex,
-        ArtistArtworkService? artworkService)
+        ArtistArtworkService? artworkService,
+        int glassTransparency = AppearanceSettings.DefaultGlassTransparency)
     {
         InitializeComponent();
         _photos = photos ?? throw new ArgumentNullException(nameof(photos));
         _artworkService = artworkService;
+        _glassTransparency = AppearanceSettings.NormalizeGlassTransparency(glassTransparency);
         HeaderTitleText.Text = string.IsNullOrWhiteSpace(artistName) ? "Artist photo" : artistName.Trim();
         Title = HeaderTitleText.Text;
 
+        ApplyGlassOverlayOpacities(_glassTransparency);
         BuildThumbnailStrip();
         if (_photos.Count > 0)
         {
             ShowPhoto(Math.Clamp(initialIndex, 0, _photos.Count - 1));
         }
+        else
+        {
+            ApplyTint(null);
+        }
+    }
+
+    internal void SetGlassTransparency(int transparency)
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _glassTransparency = AppearanceSettings.NormalizeGlassTransparency(transparency);
+        ApplyGlassOverlayOpacities(_glassTransparency);
+        ApplyTint(_lastTintSource);
+    }
+
+    private void ApplyGlassOverlayOpacities(int transparency)
+    {
+        BlurredPhotoImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.18, transparency);
+        CardGlowOverlay.Opacity = GlassTransparency.ScaleGlowOpacity(0.36, transparency);
+        CardGlossOverlay.Opacity = GlassTransparency.ScaleGlossOpacity(0.32, transparency);
     }
 
     internal void CloseImmediately()
@@ -367,13 +396,15 @@ public partial class ArtistPhotoPreviewWindow : Window
 
     private void ApplyTint(BitmapSource? source)
     {
+        _lastTintSource = source;
         var tint = ExtractDominantTint(source) ?? DefaultTint;
-        CardTopStop.Color = WithAlpha(Blend(tint, Colors.White, 0.16), 0xC2);
-        CardUpperStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.12), 0xBC);
-        CardLowerStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.48), 0xCC);
-        CardBottomStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.70), 0xD8);
-        GlowStop.Color = WithAlpha(Blend(tint, Colors.White, 0.56), 0x70);
-        RootCard.BorderBrush = CreateFrozenBrush(WithAlpha(Blend(tint, Colors.White, 0.62), 0xA5));
+        var transparency = _glassTransparency;
+        CardTopStop.Color = WithAlpha(Blend(tint, Colors.White, 0.16), GlassTransparency.ScaleBackingAlpha(0xC2, transparency));
+        CardUpperStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.12), GlassTransparency.ScaleBackingAlpha(0xBC, transparency));
+        CardLowerStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.48), GlassTransparency.ScaleBackingAlpha(0xCC, transparency));
+        CardBottomStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.70), GlassTransparency.ScaleBackingAlpha(0xD8, transparency));
+        GlowStop.Color = WithAlpha(Blend(tint, Colors.White, 0.56), GlassTransparency.ScaleGlowAlpha(0x70, transparency));
+        RootCard.BorderBrush = CreateFrozenBrush(WithAlpha(Blend(tint, Colors.White, 0.62), GlassTransparency.ScaleBorderAlpha(0xA5, transparency)));
     }
 
     private void PreviousButton_Click(object sender, RoutedEventArgs e)

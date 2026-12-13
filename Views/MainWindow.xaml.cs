@@ -1275,6 +1275,10 @@ public partial class MainWindow : Window
                 WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
             _burningWindow = burningWindow;
+            if (_glassTransparencyPreview is { } previewTransparency)
+            {
+                burningWindow.PreviewGlassTransparency(previewTransparency);
+            }
             CancelBurnDiscReading();
             _isBurnPresentationDetached = false;
             _isBurningWindowHiddenByDiscRemoval = false;
@@ -6179,7 +6183,7 @@ public partial class MainWindow : Window
         WindowScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, duration) { EasingFunction = easing }, HandoffBehavior.SnapshotAndReplace);
     }
 
-    private void ApplyArtworkTint(BitmapSource? coverArt)
+    private void ApplyArtworkTint(BitmapSource? coverArt, bool immediate = false)
     {
         if (_hasAppliedArtworkTint && ReferenceEquals(_lastArtworkTintSource, coverArt))
         {
@@ -6192,59 +6196,76 @@ public partial class MainWindow : Window
             GetEffectivePlayerThemeColor(),
             ExtractDominantTint(coverArt),
             DefaultTint);
+        var transparency = GetEffectiveGlassTransparency();
 
-        AnimateColor(CardTopStop, WithAlpha(Blend(tint, Colors.White, 0.20), 0x90));
-        AnimateColor(CardUpperStop, WithAlpha(Blend(tint, Colors.White, 0.04), 0x82));
-        AnimateColor(CardLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.35), 0x76));
-        AnimateColor(CardBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.22), 0x84));
-        AnimateColor(GlowPrimaryStop, WithAlpha(Blend(tint, Colors.White, 0.56), 0x76));
-        AnimateColor(GlowSecondaryStop, WithAlpha(Blend(tint, Colors.White, 0.10), 0x1C));
+        AnimateColor(CardTopStop, WithAlpha(Blend(tint, Colors.White, 0.20), GlassTransparency.ScaleBackingAlpha(0x90, transparency)), immediate);
+        AnimateColor(CardUpperStop, WithAlpha(Blend(tint, Colors.White, 0.04), GlassTransparency.ScaleBackingAlpha(0x82, transparency)), immediate);
+        AnimateColor(CardLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.35), GlassTransparency.ScaleBackingAlpha(0x76, transparency)), immediate);
+        AnimateColor(CardBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.22), GlassTransparency.ScaleBackingAlpha(0x84, transparency)), immediate);
+        AnimateColor(GlowPrimaryStop, WithAlpha(Blend(tint, Colors.White, 0.56), GlassTransparency.ScaleGlowAlpha(0x76, transparency)), immediate);
+        AnimateColor(GlowSecondaryStop, WithAlpha(Blend(tint, Colors.White, 0.10), GlassTransparency.ScaleGlowAlpha(0x1C, transparency)), immediate);
         if (!_isMusicInfoMode)
         {
-            ApplyPlaybackPillTint(tint);
+            ApplyPlaybackPillTint(tint, immediate);
         }
-        AnimateColor(ExpandedTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.86), 0x18));
-        AnimateColor(ExpandedTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.82), 0x2A));
-        AnimateColor(ExpandedTintLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.78), 0x76));
-        AnimateColor(ExpandedTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.88), 0xE4));
-        AnimateColor(ExpandedControlsTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.78), 0x78));
-        AnimateColor(ExpandedControlsTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.88), 0xD8));
-        AnimateBrushColor(MediaPanel.Background, WithAlpha(Blend(tint, Colors.Black, 0.45), 0x30));
-        AnimateBrushColor(PlayerCardBorder.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), 0xA5));
-        AnimateColor(LyricsTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.72), 0xC6));
-        AnimateColor(LyricsTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.68), 0xB8));
-        AnimateColor(LyricsTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.82), 0xD3));
-        AnimateColor(FullscreenTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.70), 0xFF));
-        AnimateColor(FullscreenTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.85), 0xFF));
-        AnimateColor(FullscreenTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.95), 0xFF));
-        AnimateColor(FullscreenGlowStop, WithAlpha(Blend(tint, Colors.White, 0.40), 0xFF));
+        AnimateColor(ExpandedTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.86), 0x18), immediate);
+        AnimateColor(ExpandedTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.82), 0x2A), immediate);
+        AnimateColor(ExpandedTintLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.78), 0x76), immediate);
+        AnimateColor(ExpandedTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.88), 0xE4), immediate);
+        AnimateColor(ExpandedControlsTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.78), 0x78), immediate);
+        AnimateColor(ExpandedControlsTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.88), 0xD8), immediate);
+        AnimateBrushColor(MediaPanel.Background, WithAlpha(Blend(tint, Colors.Black, 0.45), GlassTransparency.ScaleOverlayScrimAlpha(0x30, transparency)), immediate);
+        AnimateBrushColor(PlayerCardBorder.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), GlassTransparency.ScaleBorderAlpha(0xA5, transparency)), immediate);
+        AnimateColor(LyricsTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.72), GlassTransparency.ScaleOverlayScrimAlpha(0xC6, transparency)), immediate);
+        AnimateColor(LyricsTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.68), GlassTransparency.ScaleOverlayScrimAlpha(0xB8, transparency)), immediate);
+        AnimateColor(LyricsTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.82), GlassTransparency.ScaleOverlayScrimAlpha(0xD3, transparency)), immediate);
+        AnimateColor(FullscreenTintTopStop, WithAlpha(Blend(tint, Colors.Black, 0.70), 0xFF), immediate);
+        AnimateColor(FullscreenTintMidStop, WithAlpha(Blend(tint, Colors.Black, 0.85), 0xFF), immediate);
+        AnimateColor(FullscreenTintBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.95), 0xFF), immediate);
+        AnimateColor(FullscreenGlowStop, WithAlpha(Blend(tint, Colors.White, 0.40), 0xFF), immediate);
     }
+
+    private Color _lastMusicInfoTint = DefaultTint;
 
     private void MusicInfoPanel_TintChanged(Color tint)
     {
+        _lastMusicInfoTint = tint;
         if (_isMusicInfoMode)
         {
-            ApplyPlaybackPillTint(tint);
-            AnimateColor(MusicInfoLyricsTopStop, WithAlpha(Blend(tint, Colors.White, 0.18), 0xA8));
-            AnimateColor(MusicInfoLyricsUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.10), 0x98));
-            AnimateColor(MusicInfoLyricsLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.48), 0xA8));
-            AnimateColor(MusicInfoLyricsBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.68), 0xB5));
-            AnimateColor(MusicInfoLyricsGlowStop, WithAlpha(Blend(tint, Colors.White, 0.58), 0x70));
-            AnimateBrushColor(
-                MusicInfoLyricsBorderBrush,
-                WithAlpha(Blend(tint, Colors.White, 0.60), 0x9B));
+            ApplyMusicInfoGlassTint(tint, immediate: false);
         }
     }
 
-    private void ApplyPlaybackPillTint(Color tint)
+    private void ApplyMusicInfoGlassTint(Color tint, bool immediate)
     {
-        AnimateColor(LegacyPlaybackTopStop, WithAlpha(Blend(tint, Colors.Black, 0.42), 0xA8));
-        AnimateColor(LegacyPlaybackUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.56), 0x84));
-        AnimateColor(LegacyPlaybackCreaseStop, WithAlpha(Blend(tint, Colors.Black, 0.74), 0x7A));
-        AnimateColor(LegacyPlaybackBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.50), 0x90));
+        var transparency = GetEffectiveGlassTransparency();
+        if (_isMusicInfoMode)
+        {
+            ApplyPlaybackPillTint(tint, immediate);
+        }
+
+        AnimateColor(MusicInfoLyricsTopStop, WithAlpha(Blend(tint, Colors.White, 0.18), GlassTransparency.ScaleBackingAlpha(0xA8, transparency)), immediate);
+        AnimateColor(MusicInfoLyricsUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.10), GlassTransparency.ScaleBackingAlpha(0x98, transparency)), immediate);
+        AnimateColor(MusicInfoLyricsLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.48), GlassTransparency.ScaleBackingAlpha(0xA8, transparency)), immediate);
+        AnimateColor(MusicInfoLyricsBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.68), GlassTransparency.ScaleBackingAlpha(0xB5, transparency)), immediate);
+        AnimateColor(MusicInfoLyricsGlowStop, WithAlpha(Blend(tint, Colors.White, 0.58), GlassTransparency.ScaleGlowAlpha(0x70, transparency)), immediate);
+        AnimateBrushColor(
+            MusicInfoLyricsBorderBrush,
+            WithAlpha(Blend(tint, Colors.White, 0.60), GlassTransparency.ScaleBorderAlpha(0x9B, transparency)),
+            immediate);
+    }
+
+    private void ApplyPlaybackPillTint(Color tint, bool immediate = false)
+    {
+        var transparency = GetEffectiveGlassTransparency();
+        AnimateColor(LegacyPlaybackTopStop, WithAlpha(Blend(tint, Colors.Black, 0.42), GlassTransparency.ScalePillBackingAlpha(0xA8, transparency)), immediate);
+        AnimateColor(LegacyPlaybackUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.56), GlassTransparency.ScalePillBackingAlpha(0x84, transparency)), immediate);
+        AnimateColor(LegacyPlaybackCreaseStop, WithAlpha(Blend(tint, Colors.Black, 0.74), GlassTransparency.ScalePillBackingAlpha(0x7A, transparency)), immediate);
+        AnimateColor(LegacyPlaybackBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.50), GlassTransparency.ScalePillBackingAlpha(0x90, transparency)), immediate);
         AnimateBrushColor(
             LegacyPlaybackShell.BorderBrush,
-            WithAlpha(Blend(tint, Colors.White, 0.38), 0x74));
+            WithAlpha(Blend(tint, Colors.White, 0.38), GlassTransparency.ScaleBorderAlpha(0x74, transparency)),
+            immediate);
     }
 
     internal static Color ResolvePlayerTint(
@@ -6271,6 +6292,7 @@ public partial class MainWindow : Window
     }
 
     private string? _playerThemeColorPreview;
+    private int? _glassTransparencyPreview;
 
     /// <summary>
     /// Settings-driven preview: overrides the saved theme color on the live
@@ -6285,14 +6307,48 @@ public partial class MainWindow : Window
         ApplyPlayerAppearance();
     }
 
+    /// <summary>
+    /// Settings-driven preview: overrides the saved glass transparency on the
+    /// live player, music information surfaces, and open burn editor until
+    /// cleared with null on save or close.
+    /// </summary>
+    internal void PreviewGlassTransparency(int? transparency)
+    {
+        _glassTransparencyPreview = transparency is { } value
+            ? AppearanceSettings.NormalizeGlassTransparency(value)
+            : null;
+        ApplyPlayerAppearance(immediate: true);
+        _burningWindow?.PreviewGlassTransparency(_glassTransparencyPreview);
+    }
+
     private string GetEffectivePlayerThemeColor()
     {
         return _playerThemeColorPreview ?? _settingsService.Settings.Appearance.PlayerThemeColor;
     }
 
-    private void ApplyPlayerAppearance()
+    private int GetEffectiveGlassTransparency()
+    {
+        return AppearanceSettings.NormalizeGlassTransparency(
+            _glassTransparencyPreview ?? _settingsService.Settings.Appearance.GlassTransparency);
+    }
+
+    private void ApplyGlassOverlayOpacities(int transparency)
+    {
+        BlurredArtImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.24, transparency);
+        CompactGlassGlowOverlay.Opacity = GlassTransparency.ScaleGlowOpacity(0.20, transparency);
+        CompactGlassGloss.Opacity = GlassTransparency.ScaleGlossOpacity(0.55, transparency);
+        LyricsArtImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.34, transparency);
+        LyricsGlassGlowOverlay.Opacity = GlassTransparency.ScaleGlowOpacity(0.24, transparency);
+        LyricsGlassGloss.Opacity = GlassTransparency.ScaleGlossOpacity(0.16, transparency);
+        MusicInfoLyricsBackdropImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.13, transparency);
+        MusicInfoLyricsGlowOverlay.Opacity = GlassTransparency.ScaleGlowOpacity(0.40, transparency);
+        MusicInfoLyricsGlossOverlay.Opacity = GlassTransparency.ScaleGlossOpacity(0.28, transparency);
+    }
+
+    private void ApplyPlayerAppearance(bool immediate = false)
     {
         var playerThemeColor = GetEffectivePlayerThemeColor();
+        var transparency = GetEffectiveGlassTransparency();
         var backdropVisibility = ShouldShowPlayerArtworkBackdrops(playerThemeColor)
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -6302,10 +6358,14 @@ public partial class MainWindow : Window
         MusicInfoLyricsBackdropImage.Visibility = backdropVisibility;
         FullscreenBlurredArtImage.Visibility = backdropVisibility;
 
+        ApplyGlassOverlayOpacities(transparency);
+        MusicInfoPanel.SetGlassTransparency(transparency, immediate);
+
         var currentTintSource = _lastArtworkTintSource ?? Snapshot.CoverArt;
         _hasAppliedArtworkTint = false;
         _lastArtworkTintSource = null;
-        ApplyArtworkTint(currentTintSource);
+        ApplyArtworkTint(currentTintSource, immediate);
+        ApplyMusicInfoGlassTint(_lastMusicInfoTint, immediate);
         SyncCompactLayoutForAppearanceSetting();
     }
 
@@ -6329,10 +6389,11 @@ public partial class MainWindow : Window
                 : Visibility.Visible;
     }
 
-    private void AnimateColor(GradientStop stop, Color color)
+    private void AnimateColor(GradientStop stop, Color color, bool immediate = false)
     {
-        if (!IsLoaded)
+        if (immediate || !IsLoaded)
         {
+            stop.BeginAnimation(GradientStop.ColorProperty, null);
             stop.Color = color;
             return;
         }
@@ -6345,15 +6406,16 @@ public partial class MainWindow : Window
         }, HandoffBehavior.SnapshotAndReplace);
     }
 
-    private void AnimateBrushColor(Brush brush, Color color)
+    private void AnimateBrushColor(Brush brush, Color color, bool immediate = false)
     {
         if (brush is not SolidColorBrush solidBrush)
         {
             return;
         }
 
-        if (!IsLoaded)
+        if (immediate || !IsLoaded)
         {
+            solidBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
             solidBrush.Color = color;
             return;
         }

@@ -644,7 +644,8 @@ public partial class MusicInfoPanel
             artistName,
             photos,
             initialIndex,
-            _artistArtworkService)
+            _artistArtworkService,
+            _glassTransparency)
         {
             WindowStartupLocation = owner is { IsVisible: true }
                 ? WindowStartupLocation.CenterOwner

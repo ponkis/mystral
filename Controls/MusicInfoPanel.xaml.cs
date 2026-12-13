@@ -112,6 +112,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private string _artistEnrichmentInFlightId = string.Empty;
     private BitmapSource? _lastBackdropArtwork;
     private bool _hasAppliedBackdropTint;
+    private Color _currentTint = DefaultTint;
+    private int _glassTransparency = AppearanceSettings.DefaultGlassTransparency;
     private StackPanel? _albumEnrichmentTopSlot;
     private StackPanel? _albumEnrichmentMidSlot;
     private StackPanel? _albumEnrichmentBottomSlot;
@@ -2090,27 +2092,57 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         ApplyArtworkTint(artwork);
     }
 
-    private void ApplyArtworkTint(BitmapSource? cover)
+    internal void SetGlassTransparency(int transparency, bool immediate = false)
     {
-        var tint = ExtractDominantTint(cover) ?? DefaultTint;
-        TintChanged?.Invoke(tint);
-        AnimateColor(ShellTopStop, WithAlpha(Blend(tint, Colors.White, 0.18), 0xA8));
-        AnimateColor(ShellUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.10), 0x98));
-        AnimateColor(ShellLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.48), 0xA8));
-        AnimateColor(ShellBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.68), 0xB5));
-        AnimateColor(ShellGlowStop, WithAlpha(Blend(tint, Colors.White, 0.58), 0x70));
-        AnimateColor(ArtistIdentityGlowStop, WithAlpha(Blend(tint, Colors.White, 0.38), 0xD5));
-        AnimateColor(ArtistIdentityBaseStop, WithAlpha(Blend(tint, Colors.Black, 0.42), 0xF0));
-        var shellBorder = WithAlpha(Blend(tint, Colors.White, 0.60), 0x9B);
-        AnimateBrushColor(InfoShell.BorderBrush, shellBorder);
-        AnimateBrushColor(InfoShellTopBorder.Background, shellBorder);
-        AnimateBrushColor(InfoShellTopRightBorder.Background, shellBorder);
+        _glassTransparency = AppearanceSettings.NormalizeGlassTransparency(transparency);
+        ApplyGlassOverlayOpacities(_glassTransparency, immediate);
+        ApplyTintColors(_currentTint, immediate);
+        _photoPreviewWindow?.SetGlassTransparency(_glassTransparency);
     }
 
-    private void AnimateColor(GradientStop stop, Color color)
+    private void ApplyGlassOverlayOpacities(int transparency, bool immediate)
     {
-        if (!_isLoaded)
+        BlurredCoverImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.16, transparency);
+        ShellGlowOverlay.Opacity = GlassTransparency.ScaleGlowOpacity(0.42, transparency);
+        ShellGlossOverlay.Opacity = GlassTransparency.ScaleGlossOpacity(0.32, transparency);
+        AnimateBrushColor(
+            InfoShellBaseBrush,
+            Color.FromArgb(GlassTransparency.ScaleOverlayScrimAlpha(0x20, transparency), 0x23, 0x2B, 0x30),
+            immediate);
+        Resources["InfoContentWellBrush"] = CreateFrozenBrush(
+            Color.FromArgb(GlassTransparency.ScaleContentWellAlpha(0x58, transparency), 0x10, 0x16, 0x19));
+        Resources["InfoInactiveTabBrush"] = CreateFrozenBrush(
+            Color.FromArgb(GlassTransparency.ScaleContentWellAlpha(0x26, transparency), 0x00, 0x00, 0x00));
+    }
+
+    private void ApplyArtworkTint(BitmapSource? cover)
+    {
+        _currentTint = ExtractDominantTint(cover) ?? DefaultTint;
+        TintChanged?.Invoke(_currentTint);
+        ApplyTintColors(_currentTint, immediate: false);
+    }
+
+    private void ApplyTintColors(Color tint, bool immediate)
+    {
+        var transparency = _glassTransparency;
+        AnimateColor(ShellTopStop, WithAlpha(Blend(tint, Colors.White, 0.18), GlassTransparency.ScaleBackingAlpha(0xA8, transparency)), immediate);
+        AnimateColor(ShellUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.10), GlassTransparency.ScaleBackingAlpha(0x98, transparency)), immediate);
+        AnimateColor(ShellLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.48), GlassTransparency.ScaleBackingAlpha(0xA8, transparency)), immediate);
+        AnimateColor(ShellBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.68), GlassTransparency.ScaleBackingAlpha(0xB5, transparency)), immediate);
+        AnimateColor(ShellGlowStop, WithAlpha(Blend(tint, Colors.White, 0.58), GlassTransparency.ScaleGlowAlpha(0x70, transparency)), immediate);
+        AnimateColor(ArtistIdentityGlowStop, WithAlpha(Blend(tint, Colors.White, 0.38), 0xD5), immediate);
+        AnimateColor(ArtistIdentityBaseStop, WithAlpha(Blend(tint, Colors.Black, 0.42), 0xF0), immediate);
+        var shellBorder = WithAlpha(Blend(tint, Colors.White, 0.60), GlassTransparency.ScaleBorderAlpha(0x9B, transparency));
+        AnimateBrushColor(InfoShell.BorderBrush, shellBorder, immediate);
+        AnimateBrushColor(InfoShellTopBorder.Background, shellBorder, immediate);
+        AnimateBrushColor(InfoShellTopRightBorder.Background, shellBorder, immediate);
+    }
+
+    private void AnimateColor(GradientStop stop, Color color, bool immediate = false)
+    {
+        if (immediate || !_isLoaded)
         {
+            stop.BeginAnimation(GradientStop.ColorProperty, null);
             stop.Color = color;
             return;
         }
@@ -2123,15 +2155,16 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         }, HandoffBehavior.SnapshotAndReplace);
     }
 
-    private void AnimateBrushColor(Brush brush, Color color)
+    private void AnimateBrushColor(Brush brush, Color color, bool immediate = false)
     {
         if (brush is not SolidColorBrush solidBrush)
         {
             return;
         }
 
-        if (!_isLoaded)
+        if (immediate || !_isLoaded)
         {
+            solidBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
             solidBrush.Color = color;
             return;
         }

@@ -57,6 +57,8 @@ public partial class BurningWindow : Window
     private bool _hasPlayedInitialOpenAnimation;
     private int _discVisibilityGeneration;
     private DiscVisibilityState _discVisibilityState = DiscVisibilityState.Visible;
+    private BitmapSource? _lastArtworkTintSource;
+    private int? _glassTransparencyPreview;
 
     public BurningWindow(
         BurnTrackDraft draft,
@@ -74,11 +76,47 @@ public partial class BurningWindow : Window
         _defaultDiscArtwork = artworkLoader.LoadApplicationImage("cd_default_cover.png");
 
         InitializeComponent();
+        _settingsService.SettingsChanged += SettingsService_SettingsChanged;
         Closed += Window_Closed;
         RootCard.Opacity = 0;
         WindowScale.ScaleX = 0.96;
         WindowScale.ScaleY = 0.96;
         LoadDraftIntoEditor(draft);
+    }
+
+    internal void PreviewGlassTransparency(int? transparency)
+    {
+        if (_isClosed)
+        {
+            return;
+        }
+
+        _glassTransparencyPreview = transparency is { } value
+            ? AppearanceSettings.NormalizeGlassTransparency(value)
+            : null;
+        ApplyArtworkTint(_lastArtworkTintSource, immediate: true);
+    }
+
+    private void SettingsService_SettingsChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => SettingsService_SettingsChanged(sender, e));
+            return;
+        }
+
+        if (_isClosed)
+        {
+            return;
+        }
+
+        ApplyArtworkTint(_lastArtworkTintSource, immediate: false);
+    }
+
+    private int GetEffectiveGlassTransparency()
+    {
+        return AppearanceSettings.NormalizeGlassTransparency(
+            _glassTransparencyPreview ?? _settingsService.Settings.Appearance.GlassTransparency);
     }
 
     internal event EventHandler? PresentationChanged;
@@ -303,6 +341,7 @@ public partial class BurningWindow : Window
     private void Window_Closed(object? sender, EventArgs e)
     {
         _isClosed = true;
+        _settingsService.SettingsChanged -= SettingsService_SettingsChanged;
         _discVisibilityGeneration++;
         _discVisibilityState = DiscVisibilityState.Hidden;
         _operationCts?.Cancel();
@@ -1585,22 +1624,27 @@ public partial class BurningWindow : Window
         RootCard.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
     }
 
-    private void ApplyArtworkTint(BitmapSource? cover)
+    private void ApplyArtworkTint(BitmapSource? cover, bool immediate = false)
     {
+        _lastArtworkTintSource = cover;
         var tint = ExtractDominantTint(cover) ?? DefaultTint;
-        AnimateColor(CardTopStop, WithAlpha(Blend(tint, Colors.White, 0.20), 0x90));
-        AnimateColor(CardUpperStop, WithAlpha(Blend(tint, Colors.White, 0.04), 0x82));
-        AnimateColor(CardLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.35), 0x76));
-        AnimateColor(CardBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.22), 0x84));
-        AnimateColor(GlowPrimaryStop, WithAlpha(Blend(tint, Colors.White, 0.56), 0x76));
-        AnimateColor(GlowSecondaryStop, WithAlpha(Blend(tint, Colors.White, 0.10), 0x1C));
-        AnimateBrushColor(RootCard.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), 0xA5));
+        var transparency = GetEffectiveGlassTransparency();
+        BlurredCoverImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.16, transparency);
+        HeaderGlassGloss.Opacity = GlassTransparency.ScaleGlossOpacity(0.52, transparency);
+        AnimateColor(CardTopStop, WithAlpha(Blend(tint, Colors.White, 0.20), GlassTransparency.ScaleBackingAlpha(0x90, transparency)), immediate);
+        AnimateColor(CardUpperStop, WithAlpha(Blend(tint, Colors.White, 0.04), GlassTransparency.ScaleBackingAlpha(0x82, transparency)), immediate);
+        AnimateColor(CardLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.35), GlassTransparency.ScaleBackingAlpha(0x76, transparency)), immediate);
+        AnimateColor(CardBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.22), GlassTransparency.ScaleBackingAlpha(0x84, transparency)), immediate);
+        AnimateColor(GlowPrimaryStop, WithAlpha(Blend(tint, Colors.White, 0.56), GlassTransparency.ScaleGlowAlpha(0x76, transparency)), immediate);
+        AnimateColor(GlowSecondaryStop, WithAlpha(Blend(tint, Colors.White, 0.10), GlassTransparency.ScaleGlowAlpha(0x1C, transparency)), immediate);
+        AnimateBrushColor(RootCard.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), GlassTransparency.ScaleBorderAlpha(0xA5, transparency)), immediate);
     }
 
-    private void AnimateColor(GradientStop stop, Color color)
+    private void AnimateColor(GradientStop stop, Color color, bool immediate = false)
     {
-        if (!IsLoaded)
+        if (immediate || !IsLoaded)
         {
+            stop.BeginAnimation(GradientStop.ColorProperty, null);
             stop.Color = color;
             return;
         }
@@ -1613,15 +1657,16 @@ public partial class BurningWindow : Window
         }, HandoffBehavior.SnapshotAndReplace);
     }
 
-    private void AnimateBrushColor(Brush brush, Color color)
+    private void AnimateBrushColor(Brush brush, Color color, bool immediate = false)
     {
         if (brush is not SolidColorBrush solidBrush)
         {
             return;
         }
 
-        if (!IsLoaded)
+        if (immediate || !IsLoaded)
         {
+            solidBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
             solidBrush.Color = color;
             return;
         }

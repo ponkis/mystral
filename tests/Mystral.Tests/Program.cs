@@ -50,6 +50,7 @@ internal static class Program
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
+            ("glass transparency scales backing, scrims, overlays, and MusicInfoPanel brushes safely", GlassTransparencyTests.ScalesLayersAndUpdatesPanelBrushes),
             ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
             ("app volume matches every audio session of the media session's app", AppAudioSessionMatcherTests.MatchesSessionsOfTheSameApp),
             ("media source lock persists, normalizes, and compares selected apps cleanly", MediaSourceFilterTests.PersistsNormalizesAndComparesSettings),
@@ -440,6 +441,7 @@ static class AppSettingsServiceTests
             Appearance = new AppearanceSettings
             {
                 PlayerThemeColor = "  #a1b2c3  ",
+                GlassTransparency = 78,
                 CompactSideActionButtons = true
             },
             Social = new SocialSettings
@@ -457,6 +459,7 @@ static class AppSettingsServiceTests
         Check.False(service.Settings.Behavior.AlwaysOnTop);
         Check.Equal(BurnLyricsProvider.Lrclib, service.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", service.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(78, service.Settings.Appearance.GlassTransparency);
         Check.True(service.Settings.Appearance.CompactSideActionButtons);
         Check.True(service.Settings.Social.IsAccountLinked);
         Check.True(service.Settings.Social.AutomaticallyShareBurns);
@@ -474,6 +477,7 @@ static class AppSettingsServiceTests
         Check.False(reloaded.Settings.Behavior.AlwaysOnTop);
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(78, reloaded.Settings.Appearance.GlassTransparency);
         Check.True(reloaded.Settings.Appearance.CompactSideActionButtons);
         Check.False(reloaded.Settings.Social.IsAccountLinked);
         Check.True(reloaded.Settings.Social.AutomaticallyShareBurns);
@@ -490,6 +494,7 @@ static class AppSettingsServiceTests
         Check.NotNull(nullNested.Settings.Behavior);
         Check.NotNull(nullNested.Settings.Appearance);
         Check.Equal(string.Empty, nullNested.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(AppearanceSettings.DefaultGlassTransparency, nullNested.Settings.Appearance.GlassTransparency);
         Check.False(nullNested.Settings.Appearance.CompactSideActionButtons);
         Check.NotNull(nullNested.Settings.Social);
         Check.Equal(
@@ -499,7 +504,7 @@ static class AppSettingsServiceTests
         var invalidProviderPath = Path.Combine(temp.Path, "invalid-provider-settings.json");
         File.WriteAllText(
             invalidProviderPath,
-            """{"Behavior":{"BurnLyricsProvider":999},"Appearance":{"PlayerThemeColor":"#12345678"}}""");
+            """{"Behavior":{"BurnLyricsProvider":999},"Appearance":{"PlayerThemeColor":"#12345678","GlassTransparency":250}}""");
         var invalidProvider = new AppSettingsService(
             invalidProviderPath,
             new MemorySecureCredentialStore());
@@ -509,7 +514,30 @@ static class AppSettingsServiceTests
         // Settings saved before the option existed keep the online-cover default.
         Check.True(invalidProvider.Settings.Behavior.PreferOnlineCoverArt);
         Check.Equal(string.Empty, invalidProvider.Settings.Appearance.PlayerThemeColor);
+        Check.Equal(AppearanceSettings.MaximumGlassTransparency, invalidProvider.Settings.Appearance.GlassTransparency);
         Check.False(invalidProvider.Settings.Appearance.CompactSideActionButtons);
+
+        var negativeTransparencyPath = Path.Combine(temp.Path, "negative-transparency-settings.json");
+        File.WriteAllText(
+            negativeTransparencyPath,
+            """{"Appearance":{"GlassTransparency":-40}}""");
+        var negativeTransparency = new AppSettingsService(
+            negativeTransparencyPath,
+            new MemorySecureCredentialStore());
+        Check.Equal(
+            AppearanceSettings.MinimumGlassTransparency,
+            negativeTransparency.Settings.Appearance.GlassTransparency);
+
+        var missingTransparencyPath = Path.Combine(temp.Path, "missing-transparency-settings.json");
+        File.WriteAllText(
+            missingTransparencyPath,
+            """{"Appearance":{"PlayerThemeColor":"#112233"}}""");
+        var missingTransparency = new AppSettingsService(
+            missingTransparencyPath,
+            new MemorySecureCredentialStore());
+        Check.Equal(
+            AppearanceSettings.DefaultGlassTransparency,
+            missingTransparency.Settings.Appearance.GlassTransparency);
 
         var legacyPath = Path.Combine(temp.Path, "legacy-settings.json");
         var legacyStore = new MemorySecureCredentialStore();
@@ -2577,6 +2605,13 @@ static class ModelTests
             new BehaviorSettings().BurnLyricsProvider);
         Check.Equal("#4A5258", AppearanceSettings.DefaultPlayerThemeColor);
         Check.Equal(string.Empty, new AppearanceSettings().PlayerThemeColor);
+        Check.Equal(0, AppearanceSettings.MinimumGlassTransparency);
+        Check.Equal(50, AppearanceSettings.DefaultGlassTransparency);
+        Check.Equal(100, AppearanceSettings.MaximumGlassTransparency);
+        Check.Equal(50, new AppearanceSettings().GlassTransparency);
+        Check.Equal(0, AppearanceSettings.NormalizeGlassTransparency(-15));
+        Check.Equal(65, AppearanceSettings.NormalizeGlassTransparency(65));
+        Check.Equal(100, AppearanceSettings.NormalizeGlassTransparency(150));
         Check.False(new AppearanceSettings().CompactSideActionButtons);
         Check.Equal(
             "#0A7FFF",
@@ -3142,6 +3177,79 @@ static class ArtworkTintTests
         Check.False(MainWindow.ShouldShowPlayerArtworkBackdrops("#123456"));
         Check.True(MainWindow.ShouldShowPlayerArtworkBackdrops(string.Empty));
         Check.True(MainWindow.ShouldShowPlayerArtworkBackdrops("not-a-color"));
+    }
+}
+
+static class GlassTransparencyTests
+{
+    public static void ScalesLayersAndUpdatesPanelBrushes()
+    {
+        // Default (50%) preserves every existing alpha and opacity exactly.
+        Check.Equal((byte)0x90, GlassTransparency.ScaleBackingAlpha(0x90, 50));
+        Check.Equal((byte)0x82, GlassTransparency.ScaleBackingAlpha(0x82, 50));
+        Check.Equal((byte)0xA8, GlassTransparency.ScalePillBackingAlpha(0xA8, 50));
+        Check.Equal((byte)0x30, GlassTransparency.ScaleOverlayScrimAlpha(0x30, 50));
+        Check.Equal((byte)0xC6, GlassTransparency.ScaleOverlayScrimAlpha(0xC6, 50));
+        Check.Equal((byte)0x58, GlassTransparency.ScaleContentWellAlpha(0x58, 50));
+        Check.Equal((byte)0x76, GlassTransparency.ScaleGlowAlpha(0x76, 50));
+        Check.Equal((byte)0xA5, GlassTransparency.ScaleBorderAlpha(0xA5, 50));
+        Check.True(Math.Abs(GlassTransparency.ScaleBackdropOpacity(0.24, 50) - 0.24) < 0.0001);
+        Check.True(Math.Abs(GlassTransparency.ScaleGlowOpacity(0.20, 50) - 0.20) < 0.0001);
+        Check.True(Math.Abs(GlassTransparency.ScaleGlossOpacity(0.55, 50) - 0.55) < 0.0001);
+
+        // 0% (solid) reaches opaque backing while keeping internal contrast layers intact.
+        Check.Equal((byte)0xFF, GlassTransparency.ScaleBackingAlpha(0x90, 0));
+        Check.Equal((byte)0xFF, GlassTransparency.ScaleBackingAlpha(0x76, 0));
+        Check.Equal((byte)0xFF, GlassTransparency.ScalePillBackingAlpha(0x7A, 0));
+        Check.Equal((byte)0x30, GlassTransparency.ScaleOverlayScrimAlpha(0x30, 0));
+        Check.Equal((byte)0x58, GlassTransparency.ScaleContentWellAlpha(0x58, 0));
+        Check.Equal((byte)0x76, GlassTransparency.ScaleGlowAlpha(0x76, 0));
+        Check.True(GlassTransparency.ScaleBorderAlpha(0xA5, 0) > 0xA5);
+        Check.True(Math.Abs(GlassTransparency.ScaleBackdropOpacity(0.24, 0) - 0.24) < 0.0001);
+        Check.True(Math.Abs(GlassTransparency.ScaleGlossOpacity(0.55, 0) - 0.55) < 0.0001);
+
+        // 100% (most transparent) clears backing and overlays while keeping non-zero hit-test floors.
+        var clearBacking = GlassTransparency.ScaleBackingAlpha(0x90, 100);
+        var clearPill = GlassTransparency.ScalePillBackingAlpha(0xA8, 100);
+        var clearScrim = GlassTransparency.ScaleOverlayScrimAlpha(0x30, 100);
+        var clearWell = GlassTransparency.ScaleContentWellAlpha(0x58, 100);
+        var clearBorder = GlassTransparency.ScaleBorderAlpha(0xA5, 100);
+        Check.True(clearBacking >= 8 && clearBacking < 0x20);
+        Check.True(clearPill >= 12 && clearPill < 0x24);
+        Check.True(clearScrim >= 3 && clearScrim < 0x10);
+        Check.True(clearWell >= 10 && clearWell < 0x24);
+        Check.True(clearBorder >= 0x50 && clearBorder < 0xA5);
+        Check.True(GlassTransparency.ScaleBackdropOpacity(0.24, 100) < 0.05);
+        Check.True(GlassTransparency.ScaleGlowOpacity(0.20, 100) < 0.06);
+        Check.True(GlassTransparency.ScaleGlossOpacity(0.55, 100) < 0.20);
+
+        // Out-of-range inputs clamp to [0, 100].
+        Check.Equal(GlassTransparency.ScaleBackingAlpha(0x90, 0), GlassTransparency.ScaleBackingAlpha(0x90, -25));
+        Check.Equal(GlassTransparency.ScaleBackingAlpha(0x90, 100), GlassTransparency.ScaleBackingAlpha(0x90, 250));
+
+        // Backing alpha decreases monotonically from 0% (solid) to 100% (most transparent).
+        var previous = GlassTransparency.ScaleBackingAlpha(0x90, 0);
+        for (var level = 1; level <= 100; level++)
+        {
+            var current = GlassTransparency.ScaleBackingAlpha(0x90, level);
+            Check.True(current <= previous);
+            previous = current;
+        }
+
+        // MusicInfoPanel updates DynamicResource tab/content-well brushes without frozen-brush errors.
+        _ = System.Windows.Application.Current;
+        using var panel = new MusicInfoPanel();
+        panel.SetGlassTransparency(0, immediate: true);
+        var solidWell = (SolidColorBrush)panel.Resources["InfoContentWellBrush"];
+        Check.Equal((byte)0x58, solidWell.Color.A);
+
+        panel.SetGlassTransparency(50, immediate: true);
+        var defaultWell = (SolidColorBrush)panel.Resources["InfoContentWellBrush"];
+        Check.Equal((byte)0x58, defaultWell.Color.A);
+
+        panel.SetGlassTransparency(100, immediate: true);
+        var clearPanelWell = (SolidColorBrush)panel.Resources["InfoContentWellBrush"];
+        Check.True(clearPanelWell.Color.A < 0x24 && clearPanelWell.Color.A >= 10);
     }
 }
 

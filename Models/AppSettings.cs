@@ -84,6 +84,9 @@ public enum BurnLyricsProvider
 public sealed record class AppearanceSettings
 {
     public const string DefaultPlayerThemeColor = "#4A5258";
+    public const int MinimumGlassTransparency = 0;
+    public const int DefaultGlassTransparency = 50;
+    public const int MaximumGlassTransparency = 100;
 
     /// <summary>
     /// An opaque RGB color in canonical #RRGGBB form. An empty value keeps the
@@ -92,10 +95,21 @@ public sealed record class AppearanceSettings
     public string PlayerThemeColor { get; set; } = string.Empty;
 
     /// <summary>
+    /// Glass background transparency on a 0–100 scale (0 = solid, 50 = default
+    /// Aero glass, 100 = most transparent).
+    /// </summary>
+    public int GlassTransparency { get; set; } = DefaultGlassTransparency;
+
+    /// <summary>
     /// Places the regular player's window buttons on the left and right sides
     /// of the media card instead of above it.
     /// </summary>
     public bool CompactSideActionButtons { get; set; }
+
+    public static int NormalizeGlassTransparency(int value)
+    {
+        return Math.Clamp(value, MinimumGlassTransparency, MaximumGlassTransparency);
+    }
 
     public static string NormalizePlayerThemeColor(string? value)
     {

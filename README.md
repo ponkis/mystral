@@ -110,6 +110,12 @@ becomes the fixed tint for the main player and removes its cover-derived blurred
 backgrounds while the expanded view keeps showing the cover itself; the burn
 editor and track notifications continue using their own automatic artwork tint.
 Returning the theme to automatic restores the artwork tint and backgrounds.
+`Appearance` also provides a `Transparency` slider (`0%` solid to `100%` most
+transparent, `50%` by default, with a `Default` reset link) that adjusts the
+glass background across the player, lyrics view, Music Information sheet and its
+lyrics sidecar, artist photo preview, and burn editor while keeping album art,
+text, lyrics, and controls sharp; fullscreen stays opaque and track
+notifications keep their default look.
 `Appearance` also includes an experimental `Side window controls` option (off by
 default) that places `Close` and `Minimize` vertically on the left side of the
 regular player and `Always on top` and `Fullscreen` vertically on the right.
@@ -316,7 +322,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.3.9</VersionPrefix>
+<VersionPrefix>2.4.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

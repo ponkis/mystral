@@ -97,6 +97,7 @@ public partial class SettingsWindow : Window
             CancelSocialSignIn(restoreProfile: false);
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            ApplyGlassTransparencyPreview(null);
             _globeConnectionService.StateChanged -= GlobeConnectionService_StateChanged;
             _listenBrainzService.StateChanged -= ListenBrainzService_StateChanged;
             _discordRichPresenceService.StateChanged -= DiscordRichPresenceService_StateChanged;
@@ -181,6 +182,10 @@ public partial class SettingsWindow : Window
             PlayerThemeComboBox.SelectedIndex = 0;
         }
         UpdatePlayerThemeControls();
+        var glassTransparency = AppearanceSettings.NormalizeGlassTransparency(
+            settings.Appearance.GlassTransparency);
+        GlassTransparencySlider.Value = glassTransparency;
+        UpdateGlassTransparencyControls(glassTransparency);
         SideActionButtonsCheckBox.IsChecked = settings.Appearance.CompactSideActionButtons;
         var globeState = _globeConnectionService.State;
         _isSocialAccountLinked = globeState.IsLinked;
@@ -335,6 +340,7 @@ public partial class SettingsWindow : Window
             _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            ApplyGlassTransparencyPreview(null);
         }
 
         UpdatePlayerThemeControls();
@@ -419,6 +425,44 @@ public partial class SettingsWindow : Window
         (Application.Current.MainWindow as MainWindow)?.PreviewPlayerThemeColor(color);
     }
 
+    private void GlassTransparencySlider_ValueChanged(
+        object sender,
+        RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsInitialized || _isLoadingSettings)
+        {
+            return;
+        }
+
+        var transparency = GetSelectedGlassTransparency();
+        UpdateGlassTransparencyControls(transparency);
+        ApplyGlassTransparencyPreview(transparency);
+        RefreshDirtyState();
+    }
+
+    private void ResetGlassTransparencyLink_Click(object sender, RoutedEventArgs e)
+    {
+        GlassTransparencySlider.Value = AppearanceSettings.DefaultGlassTransparency;
+    }
+
+    private int GetSelectedGlassTransparency()
+    {
+        return AppearanceSettings.NormalizeGlassTransparency(
+            (int)Math.Round(GlassTransparencySlider.Value));
+    }
+
+    private void UpdateGlassTransparencyControls(int transparency)
+    {
+        GlassTransparencyValueText.Text = $"{transparency}%";
+        ResetGlassTransparencyLink.IsEnabled =
+            transparency != AppearanceSettings.DefaultGlassTransparency;
+    }
+
+    private void ApplyGlassTransparencyPreview(int? transparency)
+    {
+        (Application.Current.MainWindow as MainWindow)?.PreviewGlassTransparency(transparency);
+    }
+
     private void RefreshDirtyState()
     {
         if (_isLoadingSettings)
@@ -488,6 +532,7 @@ public partial class SettingsWindow : Window
             // temporary preview so they are the single source of truth.
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
+            ApplyGlassTransparencyPreview(null);
             _knownSourceRules.Clear();
             foreach (var rule in _settingsService.Settings.MediaSource.AllowedApps)
             {
@@ -559,6 +604,7 @@ public partial class SettingsWindow : Window
                         _selectedPlayerThemeColor.G,
                         _selectedPlayerThemeColor.B)
                     : string.Empty,
+                GlassTransparency = GetSelectedGlassTransparency(),
                 CompactSideActionButtons = SideActionButtonsCheckBox.IsChecked == true
             },
             Social = new SocialSettings

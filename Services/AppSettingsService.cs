@@ -300,6 +300,8 @@ public sealed class AppSettingsService
         settings.LastFm.Username = settings.LastFm.Username.Trim();
         settings.Appearance.PlayerThemeColor = AppearanceSettings.NormalizePlayerThemeColor(
             settings.Appearance.PlayerThemeColor);
+        settings.Appearance.GlassTransparency = AppearanceSettings.NormalizeGlassTransparency(
+            settings.Appearance.GlassTransparency);
         if (!Enum.IsDefined(settings.Behavior.BurnLyricsProvider))
         {
             settings.Behavior.BurnLyricsProvider = BurnLyricsProvider.MusicBrainzAssisted;

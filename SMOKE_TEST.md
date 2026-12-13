@@ -146,6 +146,7 @@ For packaged development builds:
 - In the History list, right-click a track and confirm the `Remove` entry shows the delete icon.
 - Return Theme to automatic and save; confirm artwork-derived tinting and all player background artwork return immediately.
 - Open the burn editor with artwork and confirm its tint remains artwork-derived rather than using the custom main-player theme.
+- Under Appearance, drag the `Transparency` slider from `0%` (Solid) through `50%` (Default) to `100%` (Transparent): confirm the glass background updates live on the compact player, floating playback pill, regular lyrics, Music Information sheet (including its title-bar tab and attached lyrics sidecar), artist photo preview, and an open burn editor while album art, text, lyrics, and buttons stay sharp and dragging the card remains responsive even at `100%`. Confirm fullscreen stays opaque and track notifications remain unchanged. Click `Default` to reset to `50%`, close without saving to confirm it reverts, then save a non-default value and restart to confirm persistence.
 - Enter invalid Last.fm credentials and confirm validation fails gracefully.
 - If available, enter valid Last.fm credentials and confirm validation succeeds.
 - With only an API key and username saved, confirm Last.fm track links and the tray profile link work; confirm the API secret and password fields stay disabled until `Scrobble playback to Last.fm` is checked.

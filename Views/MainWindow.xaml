@@ -520,7 +520,9 @@
                     </Image.Effect>
                 </Image>
 
-                <Border Opacity="0.40" IsHitTestVisible="False">
+                <Border x:Name="MusicInfoLyricsGlowOverlay"
+                        Opacity="0.40"
+                        IsHitTestVisible="False">
                     <Border.Background>
                         <RadialGradientBrush Center="0.12,0.04"
                                              GradientOrigin="0.12,0.04"
@@ -532,7 +534,8 @@
                     </Border.Background>
                 </Border>
 
-                <Rectangle Height="58"
+                <Rectangle x:Name="MusicInfoLyricsGlossOverlay"
+                           Height="58"
                            VerticalAlignment="Top"
                            Opacity="0.28"
                            IsHitTestVisible="False">
@@ -1365,7 +1368,8 @@
                         </Border.Background>
                     </Border>
 
-                    <Border Opacity="0.24">
+                    <Border x:Name="LyricsGlassGlowOverlay"
+                            Opacity="0.24">
                         <Border.Background>
                             <RadialGradientBrush Center="0.32,0.95"
                                                  GradientOrigin="0.32,0.95"
@@ -1378,7 +1382,8 @@
                         </Border.Background>
                     </Border>
 
-                    <Rectangle Height="92"
+                    <Rectangle x:Name="LyricsGlassGloss"
+                               Height="92"
                                VerticalAlignment="Top"
                                Opacity="0.16">
                         <Rectangle.Fill>
