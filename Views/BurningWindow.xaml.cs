@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Mystral.Configuration;
+using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Services;
 using static Mystral.Services.ArtworkTint;
@@ -1410,7 +1411,7 @@ public partial class BurningWindow : Window
         SetPreviewField(PreviewAlbumText, AlbumBox.Text);
     }
 
-    private static void SetPreviewField(TextBlock textBlock, string value)
+    private static void SetPreviewField(MarqueeText textBlock, string value)
     {
         var normalized = value.Trim();
         textBlock.Text = normalized;

@@ -499,7 +499,6 @@ public partial class SettingsWindow : Window
     private const long ScrobblingPicturePixelLimit = 32L * 1024 * 1024;
     private const int ScrobblingPictureDecodeSize = 256;
     private bool _isScrobblingConnecting;
-    private bool _isSendingHistoryToServer;
     private ImageSource? _scrobblingPicture;
     private Uri? _scrobblingPictureFor;
 
@@ -539,7 +538,6 @@ public partial class SettingsWindow : Window
         ConnectScrobblingButton.IsEnabled = !connecting;
         ScrobblingServerBox.IsEnabled = !connecting;
         ScrobblingTokenBox.IsEnabled = !connecting;
-        SendHistoryToServerButton.IsEnabled = connected && !_isSendingHistoryToServer;
 
         if (connected)
         {
@@ -618,52 +616,6 @@ public partial class SettingsWindow : Window
         _scrobblingPicture = null;
         _scrobblingPictureFor = null;
         UpdateScrobblingPanel(animate: true);
-    }
-
-    /// <summary>
-    /// Sends the plays Mystral kept on this computer to the server, once;
-    /// servers skip the ones they already have.
-    /// </summary>
-    private async void SendHistoryToServerButton_Click(object sender, RoutedEventArgs e)
-    {
-        var listens = LocalScrobbleCacheService.Instance.LoadAllRecords()
-            .Where(record => !string.IsNullOrWhiteSpace(record.Artist)
-                && !string.IsNullOrWhiteSpace(record.Title)
-                && record.Timestamp > 0)
-            .Select(record => new ListenBrainzListen(
-                record.Artist.Trim(),
-                record.Title.Trim(),
-                record.Album?.Trim() ?? string.Empty,
-                record.Timestamp,
-                Math.Max(0, record.Duration)))
-            .OrderBy(listen => listen.ListenedAt)
-            .ToList();
-        if (listens.Count == 0)
-        {
-            AppDialogWindow.ShowWarning(this, "Nothing to send", "Mystral hasn't kept any plays on this computer yet.");
-            return;
-        }
-
-        var host = _listenBrainzService.State.Host;
-        _isSendingHistoryToServer = true;
-        SendHistoryToServerButton.IsEnabled = false;
-        try
-        {
-            var sent = await _listenBrainzService.SubmitHistoryAsync(listens);
-            AppDialogWindow.ShowConfirmation(
-                this,
-                "Sent",
-                $"{sent:N0} play{(sent == 1 ? "" : "s")} sent to {host}. Plays it already had were skipped there.");
-        }
-        catch (Exception ex) when (ex is ListenBrainzUnavailableException or ListenBrainzUnauthorizedException or ListenBrainzRefusedException)
-        {
-            AppDialogWindow.ShowWarning(this, "Couldn't send your plays", ex.Message);
-        }
-        finally
-        {
-            _isSendingHistoryToServer = false;
-            UpdateScrobblingPanel(animate: false);
-        }
     }
 
     /// <summary>The account's picture, if the server sent one (listenbrainz.org doesn't).</summary>
@@ -765,60 +717,6 @@ public partial class SettingsWindow : Window
     {
         ScrobblingConnectingSpriteTranslate.BeginAnimation(TranslateTransform.XProperty, null);
         ScrobblingConnectingSpriteTranslate.X = 0;
-    }
-
-    private bool _isSendingHistoryToGlobe;
-
-    /// <summary>
-    /// Sends the plays Mystral kept on this computer to globe's listening
-    /// history, once; globe skips the ones it already has.
-    /// </summary>
-    private async void SendHistoryToGlobeButton_Click(object sender, RoutedEventArgs e)
-    {
-        var records = LocalScrobbleCacheService.Instance.LoadAllRecords();
-        var listens = records
-            .Where(record => !string.IsNullOrWhiteSpace(record.Artist)
-                && !string.IsNullOrWhiteSpace(record.Title)
-                && record.Timestamp > 0)
-            .Select(record => new GlobeListen(
-                record.Artist.Trim(),
-                record.Title.Trim(),
-                record.Album?.Trim() ?? string.Empty,
-                record.Timestamp,
-                Math.Max(0, record.Duration)))
-            .OrderBy(listen => listen.ListenedAt)
-            .ToList();
-        if (listens.Count == 0)
-        {
-            AppDialogWindow.ShowWarning(this, "Nothing to send", "Mystral hasn't kept any plays on this computer yet.");
-            return;
-        }
-
-        _isSendingHistoryToGlobe = true;
-        SendHistoryToGlobeButton.IsEnabled = false;
-        try
-        {
-            var added = await _globeConnectionService.SubmitListensAsync(listens);
-            AppDialogWindow.ShowConfirmation(
-                this,
-                "Sent to globe",
-                added == 0
-                    ? "globe already had all of your plays."
-                    : $"{added:N0} of your {listens.Count:N0} plays are now on globe.");
-        }
-        catch (GlobeNotLinkedException)
-        {
-            AppDialogWindow.ShowWarning(this, "Couldn't send your plays", "Link your globe account first.");
-        }
-        catch (GlobeApiException ex)
-        {
-            AppDialogWindow.ShowWarning(this, "Couldn't send your plays", ex.Message);
-        }
-        finally
-        {
-            _isSendingHistoryToGlobe = false;
-            UpdateSocialPanel(animate: false);
-        }
     }
 
     private void SocialAd_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -1040,10 +938,6 @@ public partial class SettingsWindow : Window
             && _isSocialAccountLinked
             && _isSocialSharingAvailable;
         SendPlaysToGlobeCheckBox.IsEnabled = !isSigningIn && _isSocialAccountLinked;
-        SendHistoryToGlobeButton.IsEnabled = !isSigningIn
-            && _isSocialAccountLinked
-            && _isSocialSharingAvailable
-            && !_isSendingHistoryToGlobe;
 
         if (isSigningIn)
         {
@@ -1393,10 +1287,6 @@ public partial class SettingsWindow : Window
             && _isSocialSharingAvailable
             && !_isSocialSigningIn;
         SendPlaysToGlobeCheckBox.IsEnabled = _isSocialAccountLinked && !_isSocialSigningIn;
-        SendHistoryToGlobeButton.IsEnabled = _isSocialAccountLinked
-            && _isSocialSharingAvailable
-            && !_isSocialSigningIn
-            && !_isSendingHistoryToGlobe;
         AutomaticallyShareBurnsCheckBox.ToolTip = _isSocialAccountLinked && !_isSocialSharingAvailable
             ? "Sharing will be available when globe reconnects."
             : null;

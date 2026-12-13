@@ -49,8 +49,7 @@ the key again after settings are saved or the app restarts.
    paste the token it gave you, then `Connect`. Mystral checks the token with
    the server (`1/validate-token`) and, while `Send what I play` is on, sends
    the song playing now and every finished play (`1/submit-listens`), whether
-   or not Last.fm is set up. Plays it can't send right now wait and go later.
-   `Send my play history` sends the plays Mystral kept on this computer once,
+   or not Last.fm is set up. Plays it can't send right now wait and go later,
    and `disconnect` forgets the token. A token the server stops accepting
    disconnects Mystral and says so in the same section.
 
@@ -97,6 +96,11 @@ fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
 The playback timeline uses the media session's own update timestamp so Spotify
 and browser sessions do not rewind when Windows repeats a stale position.
+When a track title, artist, album, or description is too long to fit its
+container and ends in an ellipsis, resting the pointer over it for a moment
+starts a smooth continuous horizontal scroll with soft edge fades to reveal
+the rest of the text across the player views, music information, burn preview,
+and track notifications; moving the pointer away eases it back to the start.
 Progress and volume bars use their full hand-cursor surface for click-to-jump or
 dragging, with an immediate tooltip that lingers after release. Volume applies
 continuously; progress previews the target and commits the seek on release. The
@@ -143,7 +147,9 @@ During automatic following, completed lines leave the regular lyrics viewport;
 scrolling restores them for browsing.
 While playback is paused or stopped, lyrics in all three views gray out: the
 active line loses its white glow and highlight and the other lines dim, then
-everything eases back when playback resumes. Paused lines can still be clicked
+everything eases back when playback resumes. Scrolling while paused lights the
+lyrics back up to play-mode brightness, then dims them back once scrolling
+stops while keeping your scroll position. Paused lines can still be clicked
 to seek.
 When a looping track restarts after
 reaching its end, lyric browsing resets in all three views. Lyrics mode sits on the player's translucent glass surface and
@@ -257,7 +263,7 @@ The test suite covers the vital headless app logic:
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
-- matching the playing app to its audio sessions for per-app volume, and how paused lyrics dim
+- matching the playing app to its audio sessions for per-app volume, how paused lyrics dim, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, artist/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, artist/release artwork security bounds, outcomes, and failure handling
 - burn metadata validation, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling

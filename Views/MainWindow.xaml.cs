@@ -158,6 +158,7 @@ public partial class MainWindow : Window
     private bool _isUserBrowsingFullscreenLyrics;
     private bool _isLyricsScrollAnimating;
     private readonly DispatcherTimer _fullscreenLyricsInactivityTimer;
+    private readonly DispatcherTimer _pausedLyricsScrollTimer;
     private FrameworkElement? _lyricsFooterPanel;
     private FrameworkElement? _fullscreenLyricsFooterPanel;
     private Border? _fullscreenLyricsTopSpacer;
@@ -342,11 +343,33 @@ public partial class MainWindow : Window
         _fullscreenLyricsInactivityTimer.Tick += (_, _) =>
         {
             _fullscreenLyricsInactivityTimer.Stop();
-            if (_isFullscreen && _isFullscreenLyrics)
+            if (_isFullscreen
+                && _isFullscreenLyrics
+                && !_isLyricPlaybackPaused
+                && Lyrics.Status == LyricsStatus.Synced)
             {
                 _isUserBrowsingFullscreenLyrics = false;
                 ApplyLyricBlockVisualState(_activeFullscreenLyricIndex, isFullscreen: true);
                 CenterActiveLyric(_activeFullscreenLyricIndex, isFullscreen: true);
+            }
+        };
+
+        _pausedLyricsScrollTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(LyricPlaybackDimming.ScrollLitDurationMilliseconds)
+        };
+        _pausedLyricsScrollTimer.Tick += (_, _) =>
+        {
+            _pausedLyricsScrollTimer.Stop();
+            if (_pausedScrollLitSurface is not { } surface)
+            {
+                return;
+            }
+
+            _pausedScrollLitSurface = null;
+            if (_isLyricPlaybackPaused)
+            {
+                ApplyPausedScrollPresentation(surface);
             }
         };
 
@@ -2370,6 +2393,7 @@ public partial class MainWindow : Window
         _isUserBrowsingFullscreenLyrics = false;
         _isUserBrowsingMusicInfoLyrics = false;
         _fullscreenLyricsInactivityTimer.Stop();
+        ClearPausedScrollLighting();
         ScrollLyricsToTop();
 
         if (Lyrics.Status == LyricsStatus.Synced)
@@ -3157,6 +3181,7 @@ public partial class MainWindow : Window
         _activeLyricIndex = -1;
         _activeLyricWaitIndicatorIndex = -1;
         _isUserBrowsingLyrics = false;
+        ClearPausedScrollLighting();
         _lastLyricsPosition = TimeSpan.Zero;
         StopLyricsScrollAnimation();
         LyricsScrollViewer.ScrollToVerticalOffset(0);
@@ -3275,6 +3300,7 @@ public partial class MainWindow : Window
         _activeMusicInfoLyricIndex = -1;
         _activeMusicInfoLyricWaitIndicatorIndex = -1;
         _isUserBrowsingMusicInfoLyrics = false;
+        ClearPausedScrollLighting(LyricSurface.MusicInfo);
         StopMusicInfoLyricsScrollAnimation();
         _musicInfoLyricsScrollTarget = 0;
         MusicInfoLyricsScrollViewer.ScrollToVerticalOffset(0);
@@ -3287,6 +3313,7 @@ public partial class MainWindow : Window
         _activeMusicInfoLyricIndex = -1;
         _activeMusicInfoLyricWaitIndicatorIndex = -1;
         _isUserBrowsingMusicInfoLyrics = false;
+        ClearPausedScrollLighting(LyricSurface.MusicInfo);
         MusicInfoLyricsScrollViewer.ScrollToVerticalOffset(0);
         if (Lyrics.Status == LyricsStatus.Synced)
         {
@@ -3336,7 +3363,11 @@ public partial class MainWindow : Window
             block.FontWeight = FontWeights.SemiBold;
         }
 
-        ApplyPlainLyricPlaybackState(_musicInfoLyricBlocks, isFullscreen: false, animate: false);
+        ApplyPlainLyricPlaybackState(
+            _musicInfoLyricBlocks,
+            isFullscreen: false,
+            isDimmed: IsLyricSurfaceDimmed(LyricSurface.MusicInfo),
+            animate: false);
     }
 
     private TextBlock AddMusicInfoLyricBlock(
@@ -3907,6 +3938,7 @@ public partial class MainWindow : Window
 
             _isUserBrowsingFullscreenLyrics = false;
             _fullscreenLyricsInactivityTimer.Stop();
+            ClearPausedScrollLighting(LyricSurface.Fullscreen);
             _activeFullscreenLyricIndex = activeIndex;
             ApplyLyricBlockVisualState(activeIndex, isFullscreen: true);
 
@@ -3944,6 +3976,7 @@ public partial class MainWindow : Window
 
         _activeMusicInfoLyricIndex = activeIndex;
         _isUserBrowsingMusicInfoLyrics = false;
+        ClearPausedScrollLighting(LyricSurface.MusicInfo);
         ApplyMusicInfoLyricBlockVisualState(activeIndex);
         Dispatcher.BeginInvoke(
             () => CenterActiveMusicInfoLyric(activeIndex),
@@ -4003,6 +4036,7 @@ public partial class MainWindow : Window
     {
         _activeLyricIndex = activeIndex;
         _isUserBrowsingLyrics = false;
+        ClearPausedScrollLighting(LyricSurface.Regular);
         ApplyLyricBlockVisualState(activeIndex);
 
         Dispatcher.BeginInvoke(() => CenterActiveLyric(activeIndex), DispatcherPriority.Loaded);
@@ -4013,7 +4047,7 @@ public partial class MainWindow : Window
         var blocks = isFullscreen ? _fullscreenLyricBlocks : _lyricBlocks;
         var visuals = isFullscreen ? _fullscreenLyricVisuals : _lyricVisuals;
         var isUserBrowsing = isFullscreen ? _isUserBrowsingFullscreenLyrics : _isUserBrowsingLyrics;
-        var isPaused = _isLyricPlaybackPaused;
+        var isDimmed = IsLyricSurfaceDimmed(isFullscreen ? LyricSurface.Fullscreen : LyricSurface.Regular);
 
         for (var i = 0; i < blocks.Count; i++)
         {
@@ -4032,7 +4066,7 @@ public partial class MainWindow : Window
                     : distance == 1
                         ? Color.FromRgb(150, 158, 158)
                         : Color.FromRgb(94, 101, 101);
-            (targetOpacity, targetColor) = LyricPlaybackDimming.ApplyToSyncedRow(isPaused, isActive, targetOpacity, targetColor);
+            (targetOpacity, targetColor) = LyricPlaybackDimming.ApplyToSyncedRow(isDimmed, isActive, targetOpacity, targetColor);
 
             if (block.Foreground is SolidColorBrush existingBrush && !existingBrush.IsFrozen)
             {
@@ -4047,14 +4081,14 @@ public partial class MainWindow : Window
             var duration = milliseconds ?? (isFullscreen && isUserBrowsing ? 150 : 380);
             var hasKaraoke = i < visuals.Count && visuals[i].Karaoke is not null;
             AnimateDouble(block, OpacityProperty, isActive && hasKaraoke ? KaraokeActiveUnsungOpacity : targetOpacity, duration);
-            ApplyLyricHighlightVisualState(visuals, i, isActive, isPaused, milliseconds ?? 220);
-            ApplyKaraokeVisualState(visuals, i, isActive, targetOpacity, targetColor, duration);
+            ApplyLyricHighlightVisualState(visuals, i, isActive, isDimmed, milliseconds ?? 220);
+            ApplyKaraokeVisualState(visuals, i, isActive, isDimmed, targetOpacity, targetColor, duration);
         }
     }
 
     private void ApplyMusicInfoLyricBlockVisualState(int activeIndex, int? milliseconds = null)
     {
-        var isPaused = _isLyricPlaybackPaused;
+        var isDimmed = IsLyricSurfaceDimmed(LyricSurface.MusicInfo);
         var shouldHidePreviousFinalLine = !_isUserBrowsingMusicInfoLyrics
             && activeIndex == _musicInfoLyricBlocks.Count - 1;
 
@@ -4071,7 +4105,7 @@ public partial class MainWindow : Window
                 : distance == 1
                     ? Color.FromRgb(150, 158, 158)
                     : Color.FromRgb(94, 101, 101);
-            (targetOpacity, targetColor) = LyricPlaybackDimming.ApplyToSyncedRow(isPaused, isActive, targetOpacity, targetColor);
+            (targetOpacity, targetColor) = LyricPlaybackDimming.ApplyToSyncedRow(isDimmed, isActive, targetOpacity, targetColor);
 
             if (block.Foreground is SolidColorBrush existingBrush && !existingBrush.IsFrozen)
             {
@@ -4086,8 +4120,8 @@ public partial class MainWindow : Window
             var duration = milliseconds ?? (_isUserBrowsingMusicInfoLyrics ? 150 : 320);
             var hasKaraoke = i < _musicInfoLyricVisuals.Count && _musicInfoLyricVisuals[i].Karaoke is not null;
             AnimateDouble(block, OpacityProperty, isActive && hasKaraoke ? KaraokeActiveUnsungOpacity : targetOpacity, duration);
-            ApplyLyricHighlightVisualState(_musicInfoLyricVisuals, i, isActive, isPaused, milliseconds ?? 220);
-            ApplyKaraokeVisualState(_musicInfoLyricVisuals, i, isActive, targetOpacity, targetColor, duration);
+            ApplyLyricHighlightVisualState(_musicInfoLyricVisuals, i, isActive, isDimmed, milliseconds ?? 220);
+            ApplyKaraokeVisualState(_musicInfoLyricVisuals, i, isActive, isDimmed, targetOpacity, targetColor, duration);
         }
     }
 
@@ -4095,7 +4129,7 @@ public partial class MainWindow : Window
         IReadOnlyList<LyricVisual> visuals,
         int index,
         bool isActive,
-        bool isPaused,
+        bool isDimmed,
         int milliseconds)
     {
         if (index < 0 || index >= visuals.Count)
@@ -4104,8 +4138,8 @@ public partial class MainWindow : Window
         }
 
         var visual = visuals[index];
-        var fill = isActive ? LyricPlaybackDimming.ScaleHighlight(isPaused, 0.42) : 0;
-        var edge = isActive ? LyricPlaybackDimming.ScaleHighlight(isPaused, 0.72) : 0;
+        var fill = isActive ? LyricPlaybackDimming.ScaleHighlight(isDimmed, 0.42) : 0;
+        var edge = isActive ? LyricPlaybackDimming.ScaleHighlight(isDimmed, 0.72) : 0;
         AnimateDouble(visual.FillLayer, OpacityProperty, fill, milliseconds);
         AnimateDouble(visual.TopEdgeLayer, OpacityProperty, edge, milliseconds);
         AnimateDouble(visual.BottomEdgeLayer, OpacityProperty, edge, milliseconds);
@@ -4113,7 +4147,96 @@ public partial class MainWindow : Window
 
     // ───── Paused lyrics ─────
 
+    private enum LyricSurface
+    {
+        Regular,
+        Fullscreen,
+        MusicInfo
+    }
+
     private bool _isLyricPlaybackPaused;
+    private LyricSurface? _pausedScrollLitSurface;
+
+    private bool IsLyricSurfaceDimmed(LyricSurface surface)
+    {
+        return LyricPlaybackDimming.ShouldDim(
+            _isLyricPlaybackPaused,
+            _pausedScrollLitSurface == surface);
+    }
+
+    /// <summary>
+    /// Keeps a scrolled lyric surface lit while paused and resets the idle timer that dims it back.
+    /// Returns true when the surface was dimmed and needs to animate back to play-mode brightness.
+    /// </summary>
+    private bool WakePausedLyricsForScroll(LyricSurface surface)
+    {
+        var wasLit = _pausedScrollLitSurface == surface;
+        _pausedScrollLitSurface = surface;
+        _pausedLyricsScrollTimer.Stop();
+        _pausedLyricsScrollTimer.Start();
+        return !wasLit;
+    }
+
+    private void ClearPausedScrollLighting(LyricSurface? surface = null)
+    {
+        if (surface is not null && _pausedScrollLitSurface != surface)
+        {
+            return;
+        }
+
+        _pausedScrollLitSurface = null;
+        _pausedLyricsScrollTimer.Stop();
+    }
+
+    private void ApplyPausedScrollPresentation(LyricSurface surface)
+    {
+        const int duration = LyricPlaybackDimming.TransitionMilliseconds;
+        if (Lyrics.Status == LyricsStatus.Synced)
+        {
+            switch (surface)
+            {
+                case LyricSurface.Regular when _lyricBlocks.Count > 0:
+                    ApplyLyricBlockVisualState(_activeLyricIndex, milliseconds: duration);
+                    break;
+                case LyricSurface.Fullscreen when _fullscreenLyricBlocks.Count > 0:
+                    ApplyLyricBlockVisualState(_activeFullscreenLyricIndex, isFullscreen: true, milliseconds: duration);
+                    break;
+                case LyricSurface.MusicInfo when _musicInfoLyricBlocks.Count > 0:
+                    ApplyMusicInfoLyricBlockVisualState(_activeMusicInfoLyricIndex, duration);
+                    break;
+            }
+
+            return;
+        }
+
+        if (Lyrics.Status == LyricsStatus.Plain)
+        {
+            switch (surface)
+            {
+                case LyricSurface.Regular:
+                    ApplyPlainLyricPlaybackState(
+                        _lyricBlocks,
+                        isFullscreen: false,
+                        isDimmed: IsLyricSurfaceDimmed(LyricSurface.Regular),
+                        animate: true);
+                    break;
+                case LyricSurface.Fullscreen:
+                    ApplyPlainLyricPlaybackState(
+                        _fullscreenLyricBlocks,
+                        isFullscreen: true,
+                        isDimmed: IsLyricSurfaceDimmed(LyricSurface.Fullscreen),
+                        animate: true);
+                    break;
+                case LyricSurface.MusicInfo:
+                    ApplyPlainLyricPlaybackState(
+                        _musicInfoLyricBlocks,
+                        isFullscreen: false,
+                        isDimmed: IsLyricSurfaceDimmed(LyricSurface.MusicInfo),
+                        animate: true);
+                    break;
+            }
+        }
+    }
 
     /// <summary>Grays every lyric surface out while the session is paused and restores it on resume.</summary>
     private void UpdateLyricPlaybackPresentation(MediaSnapshot snapshot)
@@ -4125,6 +4248,20 @@ public partial class MainWindow : Window
         }
 
         _isLyricPlaybackPaused = isPaused;
+        ClearPausedScrollLighting();
+        if (isPaused)
+        {
+            _fullscreenLyricsInactivityTimer.Stop();
+        }
+        else if (_isFullscreen
+                 && _isFullscreenLyrics
+                 && _isUserBrowsingFullscreenLyrics
+                 && Lyrics.Status == LyricsStatus.Synced)
+        {
+            _fullscreenLyricsInactivityTimer.Stop();
+            _fullscreenLyricsInactivityTimer.Start();
+        }
+
         const int duration = LyricPlaybackDimming.TransitionMilliseconds;
         if (Lyrics.Status == LyricsStatus.Synced)
         {
@@ -4148,17 +4285,21 @@ public partial class MainWindow : Window
 
         if (Lyrics.Status == LyricsStatus.Plain)
         {
-            ApplyPlainLyricPlaybackState(_lyricBlocks, isFullscreen: false, animate: true);
-            ApplyPlainLyricPlaybackState(_fullscreenLyricBlocks, isFullscreen: true, animate: true);
-            ApplyPlainLyricPlaybackState(_musicInfoLyricBlocks, isFullscreen: false, animate: true);
+            ApplyPlainLyricPlaybackState(_lyricBlocks, isFullscreen: false, isDimmed: isPaused, animate: true);
+            ApplyPlainLyricPlaybackState(_fullscreenLyricBlocks, isFullscreen: true, isDimmed: isPaused, animate: true);
+            ApplyPlainLyricPlaybackState(_musicInfoLyricBlocks, isFullscreen: false, isDimmed: isPaused, animate: true);
         }
     }
 
-    private void ApplyPlainLyricPlaybackState(IEnumerable<TextBlock> blocks, bool isFullscreen, bool animate)
+    private void ApplyPlainLyricPlaybackState(
+        IEnumerable<TextBlock> blocks,
+        bool isFullscreen,
+        bool isDimmed,
+        bool animate)
     {
         // The playing values match RenderPlainLyrics, SetPlainLyricStyle and RenderPlainMusicInfoLyrics.
         var (opacity, color) = LyricPlaybackDimming.ApplyToPlainLyrics(
-            _isLyricPlaybackPaused,
+            isDimmed,
             isFullscreen ? 0.70 : 0.72,
             isFullscreen ? Color.FromRgb(150, 158, 158) : Color.FromRgb(221, 226, 226));
         foreach (var block in blocks)
@@ -4294,10 +4435,25 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         StopMusicInfoLyricsScrollAnimation();
+        var wasBrowsing = _isUserBrowsingMusicInfoLyrics;
         _isUserBrowsingMusicInfoLyrics = true;
+        var wokeFromPause = _isLyricPlaybackPaused && WakePausedLyricsForScroll(LyricSurface.MusicInfo);
         if (Lyrics.Status == LyricsStatus.Synced)
         {
-            ApplyMusicInfoLyricBlockVisualState(_activeMusicInfoLyricIndex);
+            if (!wasBrowsing || wokeFromPause)
+            {
+                ApplyMusicInfoLyricBlockVisualState(
+                    _activeMusicInfoLyricIndex,
+                    wokeFromPause ? LyricPlaybackDimming.TransitionMilliseconds : null);
+            }
+        }
+        else if (Lyrics.Status == LyricsStatus.Plain && wokeFromPause)
+        {
+            ApplyPlainLyricPlaybackState(
+                _musicInfoLyricBlocks,
+                isFullscreen: false,
+                isDimmed: false,
+                animate: true);
         }
 
         var target = MusicInfoLyricsScrollViewer.VerticalOffset + (e.Delta > 0 ? -42 : 42);
@@ -4323,17 +4479,63 @@ public partial class MainWindow : Window
 
         if (isFullscreen)
         {
-            _isUserBrowsingFullscreenLyrics = true;
-            _fullscreenLyricsInactivityTimer.Stop();
-            _fullscreenLyricsInactivityTimer.Start();
-            ApplyLyricBlockVisualState(_activeFullscreenLyricIndex, isFullscreen: true);
+            if (Lyrics.Status == LyricsStatus.Synced)
+            {
+                var wasBrowsing = _isUserBrowsingFullscreenLyrics;
+                _isUserBrowsingFullscreenLyrics = true;
+                if (_isLyricPlaybackPaused)
+                {
+                    _fullscreenLyricsInactivityTimer.Stop();
+                    var wokeFromPause = WakePausedLyricsForScroll(LyricSurface.Fullscreen);
+                    if (!wasBrowsing || wokeFromPause)
+                    {
+                        ApplyLyricBlockVisualState(
+                            _activeFullscreenLyricIndex,
+                            isFullscreen: true,
+                            milliseconds: wokeFromPause ? LyricPlaybackDimming.TransitionMilliseconds : null);
+                    }
+                }
+                else
+                {
+                    _fullscreenLyricsInactivityTimer.Stop();
+                    _fullscreenLyricsInactivityTimer.Start();
+                    if (!wasBrowsing)
+                    {
+                        ApplyLyricBlockVisualState(_activeFullscreenLyricIndex, isFullscreen: true);
+                    }
+                }
+            }
+            else if (Lyrics.Status == LyricsStatus.Plain && _isLyricPlaybackPaused
+                     && WakePausedLyricsForScroll(LyricSurface.Fullscreen))
+            {
+                ApplyPlainLyricPlaybackState(
+                    _fullscreenLyricBlocks,
+                    isFullscreen: true,
+                    isDimmed: false,
+                    animate: true);
+            }
         }
         else
         {
+            var wasBrowsing = _isUserBrowsingLyrics;
             _isUserBrowsingLyrics = true;
+            var wokeFromPause = _isLyricPlaybackPaused && WakePausedLyricsForScroll(LyricSurface.Regular);
             if (Lyrics.Status == LyricsStatus.Synced)
             {
-                ApplyLyricBlockVisualState(_activeLyricIndex);
+                if (!wasBrowsing || wokeFromPause)
+                {
+                    ApplyLyricBlockVisualState(
+                        _activeLyricIndex,
+                        milliseconds: wokeFromPause ? LyricPlaybackDimming.TransitionMilliseconds : null);
+                }
+            }
+            else if (Lyrics.Status == LyricsStatus.Plain && wokeFromPause)
+            {
+                ApplyPlainLyricPlaybackState(
+                    _lyricBlocks,
+                    isFullscreen: false,
+                    isDimmed: false,
+                    animate: true);
             }
         }
 
@@ -4798,6 +5000,7 @@ public partial class MainWindow : Window
         }
 
         _isLyricsMode = false;
+        ClearPausedScrollLighting(LyricSurface.Regular);
         LyricsPanel.IsHitTestVisible = false;
         var restoreExpanded = _restoreExpandedAfterLyrics;
         _restoreExpandedAfterLyrics = false;
@@ -5206,6 +5409,7 @@ public partial class MainWindow : Window
             && IsLoaded
             && MusicInfoLyricsPanel.Visibility == Visibility.Visible;
         _isUserBrowsingMusicInfoLyrics = false;
+        ClearPausedScrollLighting(LyricSurface.MusicInfo);
         StopMusicInfoLyricsScrollAnimation();
         MusicInfoLyricsPanel.IsHitTestVisible = false;
         CompactLyricsButton.ToolTip = "Lyrics";
@@ -5260,6 +5464,7 @@ public partial class MainWindow : Window
         _isMusicInfoLyricsVisible = false;
         _isMusicInfoLyricsTransitioning = false;
         _isUserBrowsingMusicInfoLyrics = false;
+        ClearPausedScrollLighting(LyricSurface.MusicInfo);
         StopMusicInfoLyricsScrollAnimation();
         FreezeMusicInfoWindowLeftAnimation();
         MusicInfoLyricsPanel.BeginAnimation(OpacityProperty, null);
@@ -6125,6 +6330,7 @@ public partial class MainWindow : Window
         _isUserBrowsingFullscreenLyrics = false;
         _isUserBrowsingMusicInfoLyrics = false;
         _fullscreenLyricsInactivityTimer.Stop();
+        ClearPausedScrollLighting();
         StopLyricsScrollAnimation();
         StopMusicInfoLyricsScrollAnimation();
         if (Lyrics.Status == LyricsStatus.Synced)
@@ -6261,7 +6467,11 @@ public partial class MainWindow : Window
             SetPlainLyricStyle(blocks);
         }
 
-        ApplyPlainLyricPlaybackState(blocks, isFullscreen, animate: false);
+        ApplyPlainLyricPlaybackState(
+            blocks,
+            isFullscreen,
+            isDimmed: IsLyricSurfaceDimmed(isFullscreen ? LyricSurface.Fullscreen : LyricSurface.Regular),
+            animate: false);
     }
 
     private static string FormatTime(TimeSpan time)
@@ -7533,6 +7743,7 @@ public partial class MainWindow : Window
     private void CollapseLyricsImmediatelyForMusicInfo()
     {
         _isLyricsMode = false;
+        ClearPausedScrollLighting(LyricSurface.Regular);
         LyricsPanel.BeginAnimation(OpacityProperty, null);
         LyricsPanel.Opacity = 0;
         LyricsPanel.Visibility = Visibility.Collapsed;
@@ -8146,6 +8357,8 @@ public partial class MainWindow : Window
         burnPresentationArtworkCts?.Cancel();
         burnPresentationArtworkCts?.Dispose();
         _mediaPollTimer.Stop();
+        _fullscreenLyricsInactivityTimer.Stop();
+        _pausedLyricsScrollTimer.Stop();
         StopLyricsScrollAnimation();
         StopMusicInfoLyricsScrollAnimation();
         _loadingIconTimer.Stop();
@@ -8415,6 +8628,7 @@ public partial class MainWindow : Window
         }
 
         _isFullscreen = isFullscreen;
+        ClearPausedScrollLighting();
 
         if (isFullscreen)
         {
@@ -8583,6 +8797,8 @@ public partial class MainWindow : Window
         }
         else
         {
+            _fullscreenLyricsInactivityTimer.Stop();
+            ClearPausedScrollLighting(LyricSurface.Fullscreen);
             var fade = new DoubleAnimation(0, duration) { EasingFunction = easing };
             fade.Completed += (_, _) =>
             {
@@ -8676,6 +8892,7 @@ public partial class MainWindow : Window
         _activeFullscreenLyricWaitIndicatorIndex = -1;
         _isUserBrowsingFullscreenLyrics = false;
         _fullscreenLyricsInactivityTimer.Stop();
+        ClearPausedScrollLighting(LyricSurface.Fullscreen);
         _fullscreenLyricsFooterPanel = null;
         _fullscreenLyricsTopSpacer = null;
         _fullscreenLyricsBottomSpacer = null;

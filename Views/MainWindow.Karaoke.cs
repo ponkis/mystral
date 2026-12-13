@@ -205,6 +205,7 @@ public partial class MainWindow
         IReadOnlyList<LyricVisual> visuals,
         int index,
         bool isActive,
+        bool isDimmed,
         double targetOpacity,
         Color targetColor,
         int milliseconds)
@@ -216,8 +217,7 @@ public partial class MainWindow
 
         // The overlay must keep the base text's weight so its glyphs stay aligned while it fades.
         karaoke.Main.Overlay.FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold;
-        var isPaused = _isLyricPlaybackPaused;
-        SetKaraokeOverlayActive(karaoke.Main, isActive, LyricPlaybackDimming.ScaleLitOverlay(isPaused, 1));
+        SetKaraokeOverlayActive(karaoke.Main, isActive, LyricPlaybackDimming.ScaleLitOverlay(isDimmed, 1));
         if (karaoke.Background is not { } background)
         {
             return;
@@ -236,7 +236,7 @@ public partial class MainWindow
         SetKaraokeOverlayActive(
             background,
             isActive,
-            LyricPlaybackDimming.ScaleLitOverlay(isPaused, KaraokeBackgroundLitOpacity));
+            LyricPlaybackDimming.ScaleLitOverlay(isDimmed, KaraokeBackgroundLitOpacity));
     }
 
     /// <summary>

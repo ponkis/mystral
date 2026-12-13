@@ -256,25 +256,22 @@
 
                             <StackPanel Grid.Column="2"
                                         VerticalAlignment="Center">
-                                <TextBlock x:Name="PreviewTitleText"
-                                           FontSize="21"
-                                           FontWeight="SemiBold"
-                                           Foreground="#FCFEFC"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}" />
-                                <TextBlock x:Name="PreviewArtistText"
-                                           Margin="0,5,0,0"
-                                           FontSize="14"
-                                           FontWeight="SemiBold"
-                                           Foreground="#F0F5F1"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}" />
-                                <TextBlock x:Name="PreviewAlbumText"
-                                           Margin="0,4,0,0"
-                                           FontSize="13"
-                                           Foreground="#DDE7E1"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}" />
+                                <controls:MarqueeText x:Name="PreviewTitleText"
+                                                      FontSize="21"
+                                                      FontWeight="SemiBold"
+                                                      Foreground="#FCFEFC"
+                                                      Effect="{StaticResource TextShadow}" />
+                                <controls:MarqueeText x:Name="PreviewArtistText"
+                                                      Margin="0,5,0,0"
+                                                      FontSize="14"
+                                                      FontWeight="SemiBold"
+                                                      Foreground="#F0F5F1"
+                                                      Effect="{StaticResource TextShadow}" />
+                                <controls:MarqueeText x:Name="PreviewAlbumText"
+                                                      Margin="0,4,0,0"
+                                                      FontSize="13"
+                                                      Foreground="#DDE7E1"
+                                                      Effect="{StaticResource TextShadow}" />
                             </StackPanel>
                         </Grid>
                     </Border>

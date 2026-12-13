@@ -854,24 +854,22 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock x:Name="TitleText"
-                                   Grid.Row="0"
-                                   Foreground="#FBFCF7"
-                                   FontSize="16"
-                                   FontWeight="Bold"
-                                   TextTrimming="CharacterEllipsis"
-                                   Effect="{StaticResource TextShadow}"
-                                   Text="No active track" />
+                        <controls:MarqueeText x:Name="TitleText"
+                                              Grid.Row="0"
+                                              Foreground="#FBFCF7"
+                                              FontSize="16"
+                                              FontWeight="Bold"
+                                              Effect="{StaticResource TextShadow}"
+                                              Text="No active track" />
 
-                        <TextBlock x:Name="DescriptionText"
-                                   Grid.Row="1"
-                                   Margin="0,2,0,0"
-                                   Foreground="#EAF1EA"
-                                   FontSize="12.2"
-                                   FontWeight="Regular"
-                                   TextTrimming="CharacterEllipsis"
-                                   Effect="{StaticResource TextShadow}"
-                                   Text="Start playback in any media app" />
+                        <controls:MarqueeText x:Name="DescriptionText"
+                                              Grid.Row="1"
+                                              Margin="0,2,0,0"
+                                              Foreground="#EAF1EA"
+                                              FontSize="12.2"
+                                              FontWeight="Regular"
+                                              Effect="{StaticResource TextShadow}"
+                                              Text="Start playback in any media app" />
 
                         <Grid x:Name="CompactProgressRow"
                               Grid.Row="3"
@@ -1108,26 +1106,24 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock x:Name="ExpandedTitleText"
-                                       Grid.Row="0"
-                                       HorizontalAlignment="Center"
-                                       TextAlignment="Center"
-                                       Foreground="#FCFCF8"
-                                       FontSize="18"
-                                       FontWeight="Bold"
-                                       TextTrimming="CharacterEllipsis"
-                                       Effect="{StaticResource TextShadow}"
-                                       Text="No active track" />
+                            <controls:MarqueeText x:Name="ExpandedTitleText"
+                                                  Grid.Row="0"
+                                                  HorizontalAlignment="Center"
+                                                  TextAlignment="Center"
+                                                  Foreground="#FCFCF8"
+                                                  FontSize="18"
+                                                  FontWeight="Bold"
+                                                  Effect="{StaticResource TextShadow}"
+                                                  Text="No active track" />
 
-                            <TextBlock x:Name="ExpandedDescriptionText"
-                                       Grid.Row="1"
-                                       HorizontalAlignment="Center"
-                                       TextAlignment="Center"
-                                       Foreground="#E7ECE8"
-                                       FontSize="13.5"
-                                       TextTrimming="CharacterEllipsis"
-                                       Effect="{StaticResource TextShadow}"
-                                       Text="Start playback in any media app" />
+                            <controls:MarqueeText x:Name="ExpandedDescriptionText"
+                                                  Grid.Row="1"
+                                                  HorizontalAlignment="Center"
+                                                  TextAlignment="Center"
+                                                  Foreground="#E7ECE8"
+                                                  FontSize="13.5"
+                                                  Effect="{StaticResource TextShadow}"
+                                                  Text="Start playback in any media app" />
 
                             <Grid Grid.Row="3">
                                 <Grid.ColumnDefinitions>
@@ -1398,20 +1394,18 @@
 
                             <StackPanel Grid.Column="4"
                                         VerticalAlignment="Center">
-                                <TextBlock x:Name="LyricsTitleText"
-                                           Foreground="#F8FBF7"
-                                           FontSize="16"
-                                           FontWeight="Bold"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="No active track" />
-                                <TextBlock x:Name="LyricsArtistText"
-                                           Margin="0,1,0,0"
-                                           Foreground="#BCC9C1"
-                                           FontSize="12.6"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="Start playback in any media app" />
+                                <controls:MarqueeText x:Name="LyricsTitleText"
+                                                      Foreground="#F8FBF7"
+                                                      FontSize="16"
+                                                      FontWeight="Bold"
+                                                      Effect="{StaticResource TextShadow}"
+                                                      Text="No active track" />
+                                <controls:MarqueeText x:Name="LyricsArtistText"
+                                                      Margin="0,1,0,0"
+                                                      Foreground="#BCC9C1"
+                                                      FontSize="12.6"
+                                                      Effect="{StaticResource TextShadow}"
+                                                      Text="Start playback in any media app" />
                                 <TextBlock x:Name="LyricsStatusText"
                                            Margin="0,6,0,0"
                                            Foreground="#8ED9A8"
@@ -1738,28 +1732,26 @@
                                  </Border>
 
                                 <!-- Title, Artist/Album Info -->
-                                <TextBlock x:Name="FullscreenTitleText"
-                                           Margin="0,28,0,0"
-                                           Foreground="#FBFCF7"
-                                           FontSize="26"
-                                           FontWeight="Bold"
-                                           HorizontalAlignment="Center"
-                                           TextAlignment="Center"
-                                           MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="No active track" />
+                                <controls:MarqueeText x:Name="FullscreenTitleText"
+                                                      Margin="0,28,0,0"
+                                                      Foreground="#FBFCF7"
+                                                      FontSize="26"
+                                                      FontWeight="Bold"
+                                                      HorizontalAlignment="Center"
+                                                      TextAlignment="Center"
+                                                      MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                      Effect="{StaticResource TextShadow}"
+                                                      Text="No active track" />
 
-                                <TextBlock x:Name="FullscreenArtistText"
-                                           Margin="0,6,0,0"
-                                           Foreground="#CCFFFFFF"
-                                           FontSize="18"
-                                           HorizontalAlignment="Center"
-                                           TextAlignment="Center"
-                                           MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
-                                           TextTrimming="CharacterEllipsis"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="Start playback in any media app" />
+                                <controls:MarqueeText x:Name="FullscreenArtistText"
+                                                      Margin="0,6,0,0"
+                                                      Foreground="#CCFFFFFF"
+                                                      FontSize="18"
+                                                      HorizontalAlignment="Center"
+                                                      TextAlignment="Center"
+                                                      MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                      Effect="{StaticResource TextShadow}"
+                                                      Text="Start playback in any media app" />
 
                                 <!-- Progress Slider & Times -->
                                 <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">

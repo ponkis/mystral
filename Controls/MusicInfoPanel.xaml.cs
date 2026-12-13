@@ -1251,13 +1251,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         });
 
         var titlePanel = new StackPanel { Margin = new Thickness(0, 5, 10, 6) };
-        titlePanel.Children.Add(new TextBlock
+        titlePanel.Children.Add(new MarqueeText
         {
             Foreground = new SolidColorBrush(Color.FromRgb(239, 244, 242)),
             FontSize = 12.5,
             FontWeight = FontWeights.SemiBold,
-            Text = track.Title,
-            TextTrimming = TextTrimming.CharacterEllipsis
+            Text = track.Title
         });
 
         var trackArtist = !string.IsNullOrWhiteSpace(track.Artist)
@@ -1265,12 +1264,11 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             : albumArtist?.Trim();
         if (!string.IsNullOrWhiteSpace(trackArtist))
         {
-            titlePanel.Children.Add(new TextBlock
+            titlePanel.Children.Add(new MarqueeText
             {
                 FontSize = 10.5,
                 Foreground = new SolidColorBrush(Color.FromRgb(183, 198, 201)),
-                Text = trackArtist,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                Text = trackArtist
             });
         }
 

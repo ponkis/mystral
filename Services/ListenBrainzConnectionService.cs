@@ -220,39 +220,6 @@ public sealed class ListenBrainzConnectionService : IDisposable
         return sent;
     }
 
-    /// <summary>
-    /// Sends plays straight away, 1000 a request (Settings' "Send my play
-    /// history"). Throws when the server can't take them.
-    /// </summary>
-    public async Task<int> SubmitHistoryAsync(IReadOnlyList<ListenBrainzListen> listens, CancellationToken cancellationToken = default)
-    {
-        if (!TryConnection(out var server, out var token))
-        {
-            throw new ListenBrainzUnauthorizedException("Connect to a server first.");
-        }
-
-        var sent = 0;
-        try
-        {
-            foreach (var chunk in listens.Chunk(ListenBrainzClient.MaximumListensPerRequest))
-            {
-                await _client.SubmitListensAsync(server, token, chunk, cancellationToken);
-                sent += chunk.Length;
-            }
-        }
-        catch (ListenBrainzUnauthorizedException)
-        {
-            Disconnect(RefusedTokenMessage);
-            throw;
-        }
-        finally
-        {
-            CountSent(sent);
-        }
-
-        return sent;
-    }
-
     /// <summary>Shows the song on the server while it plays. Failures are ignored: it lapses there on its own.</summary>
     public async Task SetPlayingNowAsync(ListenBrainzNowPlaying track, CancellationToken cancellationToken = default)
     {

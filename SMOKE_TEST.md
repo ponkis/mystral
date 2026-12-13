@@ -41,6 +41,7 @@ For packaged development builds:
 
 - Start playback in Spotify, a browser, or another Windows media-session app.
 - Confirm title, artist/description, progress, duration, play state, and artwork update.
+- Play a track with a long title and artist/album description so the text ends in `…`. Hover over the truncated text in the compact, expanded, lyrics header, fullscreen, music information header, album track list, artist initials tile, burn editor preview, and track notification views: after ~1.5 s the text should smoothly scroll in a continuous loop with soft edge fades, pause briefly back at the start, and ease smoothly back to the ellipsis when the pointer leaves. Hovering non-truncated text must do nothing, and clicking/dragging the window from the title area must still move the window cleanly.
 - Skip between tracks from different albums and confirm the previous cover stays visible, grayed and dimmed under the spinning busy wheel, until the new cover fades in, in the compact, expanded, lyrics header and background, fullscreen, and information views. The previous track's cover, a media app or browser icon, or a blank tile must never flash in between.
 - Skip to the next track of the same album and confirm the cover stays in full color without the busy wheel.
 - Play a track without artwork (for example a local file without embedded art) and confirm the views end on the regular no-artwork music-note image, never a blank or generated tile. Starting Mystral on such a track shows the same image.
@@ -101,7 +102,7 @@ For packaged development builds:
 - With lyrics that carry enhanced-LRC word tags, confirm the active line fills word by word from left to right with a soft leading edge in time with the vocals, and that seeking backward or forward redraws the fill at the new position.
 - Play a track whose lyrics put background vocals in parentheses (for example `... salte (Luny, medio millón ...)`) and confirm the parenthesized text appears as a smaller sub-line beneath the lead line, without parentheses, and lights with it while active. A line that is entirely parenthetical stays a normal lead line.
 - During a long gap, confirm the three dots fill alongside the preceding highlighted lyric without recentering or advancing lyric synchronization early.
-- Pause playback in regular lyrics, the information-side pane, and fullscreen lyrics: the active line's white glow, karaoke fill, and `cd_thing.png` band fade to gray and the other lines dim. Resume and confirm everything eases back. While paused, a line click still seeks and the view still follows a seek; plain lyrics gray out and return the same way.
+- Pause playback in regular lyrics, the information-side pane, and fullscreen lyrics: the active line's white glow, karaoke fill, and `cd_thing.png` band fade to gray and the other lines dim. While still paused, scroll in each view and confirm synced and plain lyrics light back up to play-mode brightness, then ease back to dimmed after you stop scrolling while staying where you scrolled instead of snapping back to the highlighted line. Resume and confirm everything eases back. While paused, a line click still seeks and the view still follows a seek; plain lyrics gray out and return the same way.
 - In regular lyrics, let several synchronized lines advance without scrolling and confirm every completed line disappears instead of peeking through above the active row. Scroll upward and confirm those previous lines return immediately for browsing.
 - With a seekable source and synchronized lyrics, click a line in regular lyrics, the information-side pane, and fullscreen lyrics; confirm playback seeks to that line and recenters it. Confirm plain lyrics and synchronized lyrics from a non-seekable source keep the normal cursor and do nothing when clicked.
 - Scroll regular lyrics, the information-side pane, and fullscreen lyrics away from the active line, then let the same track loop from near its end to the beginning; confirm all views clear browsing state and return to the top. Confirm a one-off zero/near-zero provider reading or small backward jitter does not reset the lyric view.
@@ -159,7 +160,7 @@ For packaged development builds:
 - Play a song past half its length (or 4 minutes) with Last.fm off: confirm the server shows it playing, then has the play, and the count goes up.
 - Stop the server (or go offline), play a song, confirm the count shows it waiting; bring the server back and confirm it's sent within five minutes.
 - Turn off or delete the token on the server, play a song, and confirm Settings → Scrobbling says `Disconnected: the server refused the token.`
-- `Send my play history` reports how many plays went; `disconnect` asks first and returns to the address and token boxes.
+- `disconnect` asks first and returns to the address and token boxes.
 
 ## Burn Editor
 

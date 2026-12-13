@@ -53,6 +53,8 @@ internal static class Program
             ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
             ("app volume matches every audio session of the media session's app", AppAudioSessionMatcherTests.MatchesSessionsOfTheSameApp),
             ("paused lyrics gray the active row and dim the rest", LyricPlaybackDimmingTests.GraysOnlyWhilePaused),
+            ("marquee scroll policy plans continuous loop motion, edge fades, and smooth returns", MarqueeScrollPolicyTests.PlansLoopMotionFadeAndReturns),
+            ("marquee text measures truncation, inherits typography, loops, returns, and resets cleanly", MarqueeScrollPolicyTests.ControlTracksTruncationLoopAndReset),
             ("CD artwork compositor masks and blends the Photoshop layer stack", CdArtworkComposerTests.ComposesMaskedLayerStack),
             ("artwork loader validates decoded image content instead of extensions", ImageArtworkLoaderTests.ValidatesDecodedImageContent),
             ("MusicBrainz maps the best recording, release, cover, and medium artwork", MusicBrainzServiceTests.MapsRecordingAndArtworkResponses),
@@ -2711,9 +2713,19 @@ static class LyricPlaybackDimmingTests
         Check.False(LyricPlaybackDimming.IsPaused(playing));
         Check.True(LyricPlaybackDimming.IsPaused(playing with { IsPlaying = false }));
         Check.False(LyricPlaybackDimming.IsPaused(MediaSnapshot.Empty));
+        Check.False(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: false, isScrollLit: false));
+        Check.False(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: false, isScrollLit: true));
+        Check.True(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: true, isScrollLit: false));
+        Check.False(LyricPlaybackDimming.ShouldDim(isPlaybackPaused: true, isScrollLit: true));
+        Check.True(LyricPlaybackDimming.ScrollLitDurationMilliseconds > 0);
 
         var white = Color.FromRgb(246, 249, 244);
         var gray = Color.FromRgb(150, 158, 158);
+        var scrollLitDimmed = LyricPlaybackDimming.ShouldDim(isPlaybackPaused: true, isScrollLit: true);
+        Check.Equal((1.0, white), LyricPlaybackDimming.ApplyToSyncedRow(scrollLitDimmed, true, 1.0, white));
+        Check.Equal((0.48, gray), LyricPlaybackDimming.ApplyToSyncedRow(scrollLitDimmed, false, 0.48, gray));
+        Check.Equal(1.0, LyricPlaybackDimming.ScaleLitOverlay(scrollLitDimmed, 1.0));
+        Check.Equal(0.42, LyricPlaybackDimming.ScaleHighlight(scrollLitDimmed, 0.42));
         Check.Equal((1.0, white), LyricPlaybackDimming.ApplyToSyncedRow(false, true, 1.0, white));
         Check.Equal((0.48, gray), LyricPlaybackDimming.ApplyToSyncedRow(false, false, 0.48, gray));
 
@@ -2734,6 +2746,7 @@ static class LyricPlaybackDimmingTests
 
         var plainColor = Color.FromRgb(221, 226, 226);
         Check.Equal((0.72, plainColor), LyricPlaybackDimming.ApplyToPlainLyrics(false, 0.72, plainColor));
+        Check.Equal((0.72, plainColor), LyricPlaybackDimming.ApplyToPlainLyrics(scrollLitDimmed, 0.72, plainColor));
         var (plainOpacity, pausedPlainColor) = LyricPlaybackDimming.ApplyToPlainLyrics(true, 0.72, plainColor);
         Check.Equal(LyricPlaybackDimming.PausedPlainColor, pausedPlainColor);
         Check.True(plainOpacity < 0.72);
@@ -5400,6 +5413,146 @@ static class AudioTagServiceTests
         File.WriteAllText(disguisedText, "RIFF is not enough to make this audio");
         Check.Throws<InvalidDataException>(() =>
             service.ReadAsync(disguisedText).GetAwaiter().GetResult());
+    }
+}
+
+static class MarqueeScrollPolicyTests
+{
+    public static void PlansLoopMotionFadeAndReturns()
+    {
+        Check.False(MarqueeScrollPolicy.IsTruncated(0, 200));
+        Check.False(MarqueeScrollPolicy.IsTruncated(200, 0));
+        Check.False(MarqueeScrollPolicy.IsTruncated(double.NaN, 200));
+        Check.False(MarqueeScrollPolicy.IsTruncated(200.4, 200));
+        Check.True(MarqueeScrollPolicy.IsTruncated(201.0, 200));
+
+        var notTruncatedPlan = MarqueeScrollPolicy.CreatePlan(180, 200, 16);
+        Check.False(notTruncatedPlan.IsScrollable);
+        Check.Equal(0.0, MarqueeScrollPolicy.EvaluateLoopOffset(notTruncatedPlan, 2.0));
+
+        var plan = MarqueeScrollPolicy.CreatePlan(340, 220, 16);
+        Check.True(plan.IsScrollable);
+        Check.Equal(40.0, plan.LoopGap);
+        Check.Equal(380.0, plan.CycleDistance);
+        Check.True(plan.ScrollDurationSeconds > 5.0);
+        Check.True(plan.FadeFraction is > 0.0 and <= MarqueeScrollPolicy.MaxSingleEdgeFadeRatio);
+
+        // Monotonic loop progression from 0 to CycleDistance with smooth ramp ends.
+        Check.Equal(0.0, MarqueeScrollPolicy.EvaluateLoopOffset(plan, 0));
+        Check.Equal(plan.CycleDistance, MarqueeScrollPolicy.EvaluateLoopOffset(plan, plan.ScrollDurationSeconds));
+        var previous = -1.0;
+        for (var i = 0; i <= 40; i++)
+        {
+            var elapsed = plan.ScrollDurationSeconds * i / 40.0;
+            var offset = MarqueeScrollPolicy.EvaluateLoopOffset(plan, elapsed);
+            Check.True(offset >= previous, $"Offset moved backward at step {i}.");
+            previous = offset;
+        }
+
+        // Edge fade: left edge is opaque at start and end, transparent once scrolled past fade width.
+        var atStart = MarqueeScrollPolicy.EvaluateEdgeFade(plan, 0);
+        Check.Equal(1.0, atStart.LeftEdgeAlpha);
+        Check.Equal(0.0, atStart.RightEdgeAlpha);
+
+        var midScroll = MarqueeScrollPolicy.EvaluateEdgeFade(plan, plan.FadeWidth + 10);
+        Check.Equal(0.0, midScroll.LeftEdgeAlpha);
+        Check.Equal(0.0, midScroll.RightEdgeAlpha);
+
+        var atEnd = MarqueeScrollPolicy.EvaluateEdgeFade(plan, plan.CycleDistance);
+        Check.Equal(1.0, atEnd.LeftEdgeAlpha);
+
+        // Narrow viewport still clamps edge fade fraction cleanly.
+        var narrowPlan = MarqueeScrollPolicy.CreatePlan(120, 30, 12);
+        Check.True(narrowPlan.FadeFraction <= MarqueeScrollPolicy.MaxSingleEdgeFadeRatio + 0.0001);
+
+        // Return plan eases back when near start, wraps forward when closer to cycle completion, and snaps if settled.
+        var settledReturn = MarqueeScrollPolicy.CreateReturnPlan(plan, 0.2);
+        Check.Equal(0.0, settledReturn.DurationSeconds);
+
+        var rewindReturn = MarqueeScrollPolicy.CreateReturnPlan(plan, 80);
+        Check.Equal(0.0, rewindReturn.TargetOffset);
+        Check.True(rewindReturn.DurationSeconds >= MarqueeScrollPolicy.MinReturnDurationSeconds);
+        Check.True(MarqueeScrollPolicy.EvaluateReturnOffset(rewindReturn, rewindReturn.DurationSeconds * 0.5) < 40);
+        Check.Equal(0.0, MarqueeScrollPolicy.EvaluateReturnOffset(rewindReturn, rewindReturn.DurationSeconds));
+
+        var forwardReturn = MarqueeScrollPolicy.CreateReturnPlan(plan, 320);
+        Check.Equal(plan.CycleDistance, forwardReturn.TargetOffset);
+        Check.True(MarqueeScrollPolicy.EvaluateReturnOffset(forwardReturn, forwardReturn.DurationSeconds * 0.5) > 350);
+        Check.Equal(plan.CycleDistance, MarqueeScrollPolicy.EvaluateReturnOffset(forwardReturn, forwardReturn.DurationSeconds));
+    }
+
+    public static void ControlTracksTruncationLoopAndReset()
+    {
+        var foreground = new SolidColorBrush(Color.FromRgb(0xFB, 0xFC, 0xF7));
+        var control = new MarqueeText
+        {
+            FontFamily = new FontFamily("Segoe UI"),
+            FontSize = 16,
+            FontWeight = System.Windows.FontWeights.Bold,
+            Foreground = foreground,
+            TextAlignment = System.Windows.TextAlignment.Center,
+            Text = "Short"
+        };
+
+        // Short text fits inside 180 DIPs and cannot start scrolling.
+        control.Measure(new System.Windows.Size(180, 40));
+        control.Arrange(new System.Windows.Rect(0, 0, control.DesiredSize.Width, control.DesiredSize.Height));
+        Check.False(control.IsTruncated);
+        Check.True(control.DesiredSize.Width < 180);
+        Check.False(control.StartScrollForTest());
+        Check.False(control.IsScrollingActive);
+
+        // Typography and alignment flow to internal TextBlocks.
+        Check.Same(foreground, control.RestingTextBlockForTest.Foreground);
+        Check.Same(foreground, control.PrimaryScrollTextBlockForTest.Foreground);
+        Check.Equal(16.0, control.RestingTextBlockForTest.FontSize);
+        Check.Equal(System.Windows.FontWeights.Bold, control.PrimaryScrollTextBlockForTest.FontWeight);
+        Check.Equal(System.Windows.TextAlignment.Center, control.RestingTextBlockForTest.TextAlignment);
+
+        // Long text truncates, claims the full constrained width, and scrolls smoothly.
+        const string longTitle = "A Very Long Track Title That Definitely Exceeds One Hundred Eighty Pixels";
+        control.Text = longTitle;
+        control.Measure(new System.Windows.Size(180, 40));
+        control.Arrange(new System.Windows.Rect(0, 0, 180, control.DesiredSize.Height));
+        Check.True(control.IsTruncated);
+        Check.Equal(180.0, control.DesiredSize.Width);
+        Check.True(control.StartScrollForTest());
+        Check.True(control.IsScrollingActive);
+
+        control.AdvanceFrameForTest(1.0, simulateHovered: true);
+        var offsetAfterOneSecond = control.CurrentScrollOffset;
+        Check.True(offsetAfterOneSecond > 10.0, $"Expected positive scroll offset, got {offsetAfterOneSecond}.");
+
+        // Reassigning identical text (as media polling does) must not interrupt active scrolling.
+        control.Text = longTitle;
+        Check.True(control.IsScrollingActive);
+        Check.Equal(offsetAfterOneSecond, control.CurrentScrollOffset);
+
+        // Advancing through the full cycle while hovered settles at offset 0 in LoopPause.
+        control.AdvanceFrameForTest(30.0, simulateHovered: true);
+        Check.True(control.IsInLoopPause);
+        Check.Equal(0.0, control.CurrentScrollOffset);
+
+        // Returning on pointer leave eases smoothly back to idle.
+        Check.True(control.StartScrollForTest());
+        control.AdvanceFrameForTest(1.2, simulateHovered: true);
+        Check.True(control.CurrentScrollOffset > 0);
+        control.BeginReturnForTest();
+        Check.True(control.IsScrollingActive);
+        control.AdvanceFrameForTest(1.0, simulateHovered: false);
+        Check.False(control.IsScrollingActive);
+        Check.Equal(0.0, control.CurrentScrollOffset);
+
+        // Switching to short or empty text resets truncation and scroll state.
+        Check.True(control.StartScrollForTest());
+        control.Text = "Ok";
+        control.Measure(new System.Windows.Size(180, 40));
+        control.Arrange(new System.Windows.Rect(0, 0, control.DesiredSize.Width, control.DesiredSize.Height));
+        Check.False(control.IsTruncated);
+        Check.False(control.IsScrollingActive);
+
+        control.SetValue(MarqueeText.TextProperty, null);
+        Check.Equal(string.Empty, control.Text);
     }
 }
 
