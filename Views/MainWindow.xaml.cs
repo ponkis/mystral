@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Media.Media3D;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Mystral.Configuration;
 using Mystral.Controls;
@@ -131,6 +132,7 @@ public partial class MainWindow : Window
     private bool _isMinimizing;
     private bool _isClosing;
     private bool _allowClose;
+    private HwndSource? _windowHwndSource;
     private bool _progressSliderUpdating;
     private bool _isBurnDiscPointerDown;
     private bool _isBurnDiscDragging;
@@ -423,6 +425,7 @@ public partial class MainWindow : Window
         HandleLyricOffsetSettingsChanged();
         ShowInfoButtons();
         InitializeTrayIcon();
+        UpdateTaskbarPlaybackButtons(MediaSnapshot.Empty);
     }
 
     internal void StartInTray()
@@ -2119,6 +2122,7 @@ public partial class MainWindow : Window
         }
 
         SetPlayPauseButtonState(snapshot.IsPlaying);
+        UpdateTaskbarPlaybackButtons(snapshot);
         var canSeek = snapshot.CanSeek && snapshot.Duration > TimeSpan.Zero;
         foreach (var slider in ProgressSliders)
         {
@@ -2277,6 +2281,43 @@ public partial class MainWindow : Window
     private static ImageSource GetSiteImageSource(string relativePath)
     {
         return IconImageSource.LoadSiteImage(relativePath);
+    }
+
+    private void UpdateTaskbarPlaybackButtons(MediaSnapshot snapshot)
+    {
+        var state = TaskbarPlaybackPolicy.FromSnapshot(snapshot);
+        var theme = TaskbarPlaybackPolicy.DetectTaskbarTheme();
+        ApplyTaskbarPlaybackButtonState(TaskbarPreviousButton, state.Previous, theme);
+        ApplyTaskbarPlaybackButtonState(TaskbarPlayPauseButton, state.PlayPause, theme);
+        ApplyTaskbarPlaybackButtonState(TaskbarNextButton, state.Next, theme);
+    }
+
+    private static void ApplyTaskbarPlaybackButtonState(
+        ThumbButtonInfo button,
+        TaskbarPlaybackButtonState state,
+        TaskbarPlaybackTheme theme)
+    {
+        var visibility = state.IsVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (button.Visibility != visibility)
+        {
+            button.Visibility = visibility;
+        }
+
+        if (button.IsEnabled != state.IsEnabled)
+        {
+            button.IsEnabled = state.IsEnabled;
+        }
+
+        if (!string.Equals(button.Description, state.Description, StringComparison.Ordinal))
+        {
+            button.Description = state.Description;
+        }
+
+        var icon = IconImageSource.CreateTaskbarPlaybackIcon(state.Glyph, state.IsEnabled, theme);
+        if (!ReferenceEquals(button.ImageSource, icon))
+        {
+            button.ImageSource = icon;
+        }
     }
 
     private static void SetImageSourceIfChanged(Image image, ImageSource? source)
@@ -6513,6 +6554,24 @@ public partial class MainWindow : Window
         await _mediaService.PreviousAsync();
     }
 
+    private async void TaskbarPlayPauseButton_Click(object? sender, EventArgs e)
+    {
+        if (!TaskbarPlayPauseButton.IsEnabled || !Snapshot.HasSession) return;
+        await _mediaService.TogglePlayPauseAsync();
+    }
+
+    private async void TaskbarNextButton_Click(object? sender, EventArgs e)
+    {
+        if (!TaskbarNextButton.IsEnabled || !Snapshot.HasSession) return;
+        await _mediaService.NextAsync();
+    }
+
+    private async void TaskbarPreviousButton_Click(object? sender, EventArgs e)
+    {
+        if (!TaskbarPreviousButton.IsEnabled || !Snapshot.HasSession) return;
+        await _mediaService.PreviousAsync();
+    }
+
     private void TopmostButton_Click(object sender, RoutedEventArgs e)
     {
         _settingsService.Settings.Behavior.AlwaysOnTop =
@@ -8887,6 +8946,7 @@ public partial class MainWindow : Window
         WindowState = WindowState.Normal;
         Show();
         Activate();
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => UpdateTaskbarPlaybackButtons(Snapshot));
         if (alreadyShownOnce)
         {
             ResetAfterMinimizeAnimation();
@@ -8912,7 +8972,44 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         EnableShellMinimizeStyles();
+        AttachWindowShellHook();
         InitializeVolume();
+    }
+
+    private void AttachWindowShellHook()
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _windowHwndSource?.RemoveHook(WindowShellHook);
+        _windowHwndSource = HwndSource.FromHwnd(handle);
+        _windowHwndSource?.AddHook(WindowShellHook);
+    }
+
+    private IntPtr WindowShellHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg is WmThemeChanged or WmSysColorChange
+            || (msg == WmSettingChange && IsTaskbarThemeSettingChange(lParam)))
+        {
+            UpdateTaskbarPlaybackButtons(Snapshot);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private static bool IsTaskbarThemeSettingChange(IntPtr lParam)
+    {
+        if (lParam == IntPtr.Zero)
+        {
+            return true;
+        }
+
+        var area = Marshal.PtrToStringUni(lParam);
+        return string.Equals(area, "ImmersiveColorSet", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(area, "WindowsThemeElement", StringComparison.OrdinalIgnoreCase);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -9013,6 +9110,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _windowHwndSource?.RemoveHook(WindowShellHook);
+        _windowHwndSource = null;
         CompositionTarget.Rendering -= TimelineCompositionTarget_Rendering;
         CancelMusicInfoExitRenderingWait();
         _burnDiscArtworkCts.Cancel();
@@ -9254,6 +9353,9 @@ public partial class MainWindow : Window
     private const int WsMinimizeBox = 0x00020000;
     private const int SwMinimize = 6;
     private const int RgnOr = 2;
+    private const int WmSysColorChange = 0x0015;
+    private const int WmSettingChange = 0x001A;
+    private const int WmThemeChanged = 0x031A;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);

@@ -95,7 +95,8 @@ internal static class Program
             ("iTunes cover art matches strictly, upgrades URLs, downloads bytes, and caches", ItunesCoverArtServiceTests.MatchesUpgradesDownloadsAndCaches),
             ("classical composer resolver substitutes composer only for classical tracks", ClassicalComposerResolverTests.ResolvesComposerOnlyForClassicalTracks),
             ("Discord IPC client handles handshake, pings, SET_ACTIVITY, clear, and errors", DiscordRichPresenceTests.IpcClientHandlesHandshakeActivityPingAndErrors),
-            ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments)
+            ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments),
+            ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs)
         };
 
         var failures = new List<string>();
@@ -7782,6 +7783,106 @@ static class DiscordRichPresenceTests
 
             return new DiscordActivity(type, statusDisplayType, details, state, timestamps, assets);
         }
+    }
+}
+
+static class TaskbarPlaybackPolicyTests
+{
+    public static void MapsStatesAndRendersNativeGlyphs()
+    {
+        // Null and empty snapshots hide all three taskbar buttons.
+        foreach (var emptyState in new[]
+        {
+            TaskbarPlaybackPolicy.FromSnapshot(null),
+            TaskbarPlaybackPolicy.FromSnapshot(MediaSnapshot.Empty)
+        })
+        {
+            Check.False(emptyState.Previous.IsVisible);
+            Check.False(emptyState.PlayPause.IsVisible);
+            Check.False(emptyState.Next.IsVisible);
+            Check.False(emptyState.Previous.IsEnabled);
+            Check.False(emptyState.PlayPause.IsEnabled);
+            Check.False(emptyState.Next.IsEnabled);
+        }
+
+        // Playing session enables supported transport buttons and shows Pause.
+        var playingSnapshot = Samples.Snapshot() with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            CanPrevious = true,
+            CanPause = true,
+            CanPlay = false,
+            CanNext = true
+        };
+        var playingState = TaskbarPlaybackPolicy.FromSnapshot(playingSnapshot);
+        Check.True(playingState.Previous.IsVisible);
+        Check.True(playingState.Previous.IsEnabled);
+        Check.Equal("Previous", playingState.Previous.Description);
+        Check.Equal(TaskbarPlaybackGlyph.Previous, playingState.Previous.Glyph);
+
+        Check.True(playingState.PlayPause.IsVisible);
+        Check.True(playingState.PlayPause.IsEnabled);
+        Check.Equal("Pause", playingState.PlayPause.Description);
+        Check.Equal(TaskbarPlaybackGlyph.Pause, playingState.PlayPause.Glyph);
+
+        Check.True(playingState.Next.IsVisible);
+        Check.True(playingState.Next.IsEnabled);
+        Check.Equal("Next", playingState.Next.Description);
+        Check.Equal(TaskbarPlaybackGlyph.Next, playingState.Next.Glyph);
+
+        // Paused session with partial capabilities keeps all three visible and flips Play/Pause to Play.
+        var pausedPartial = playingSnapshot with
+        {
+            IsPlaying = false,
+            CanPrevious = false,
+            CanNext = false,
+            CanPause = false,
+            CanPlay = true
+        };
+        var pausedPartialState = TaskbarPlaybackPolicy.FromSnapshot(pausedPartial);
+        Check.True(pausedPartialState.Previous.IsVisible);
+        Check.False(pausedPartialState.Previous.IsEnabled);
+        Check.True(pausedPartialState.PlayPause.IsEnabled);
+        Check.Equal("Play", pausedPartialState.PlayPause.Description);
+        Check.Equal(TaskbarPlaybackGlyph.Play, pausedPartialState.PlayPause.Glyph);
+        Check.True(pausedPartialState.Next.IsVisible);
+        Check.False(pausedPartialState.Next.IsEnabled);
+
+        // Uncontrollable play/pause disables the button while keeping the matching glyph.
+        var lockedPlaying = TaskbarPlaybackPolicy.FromSnapshot(playingSnapshot with { IsPlaying = true, CanPlay = false, CanPause = false });
+        Check.False(lockedPlaying.PlayPause.IsEnabled);
+        Check.Equal(TaskbarPlaybackGlyph.Pause, lockedPlaying.PlayPause.Glyph);
+
+        var lockedPaused = TaskbarPlaybackPolicy.FromSnapshot(playingSnapshot with { IsPlaying = false, CanPlay = false, CanPause = false });
+        Check.False(lockedPaused.PlayPause.IsEnabled);
+        Check.Equal(TaskbarPlaybackGlyph.Play, lockedPaused.PlayPause.Glyph);
+
+        // Theme resolution prioritizes High Contrast, then Light taskbar, defaulting to Dark.
+        Check.Equal(TaskbarPlaybackTheme.HighContrast, TaskbarPlaybackPolicy.ResolveTheme(highContrast: true, systemUsesLightTheme: true));
+        Check.Equal(TaskbarPlaybackTheme.HighContrast, TaskbarPlaybackPolicy.ResolveTheme(highContrast: true, systemUsesLightTheme: false));
+        Check.Equal(TaskbarPlaybackTheme.Light, TaskbarPlaybackPolicy.ResolveTheme(highContrast: false, systemUsesLightTheme: true));
+        Check.Equal(TaskbarPlaybackTheme.Dark, TaskbarPlaybackPolicy.ResolveTheme(highContrast: false, systemUsesLightTheme: false));
+        Check.Equal(TaskbarPlaybackTheme.Dark, TaskbarPlaybackPolicy.ResolveTheme(highContrast: false, systemUsesLightTheme: null));
+
+        // Native vector glyphs are frozen, square 16x16 DrawingImages, theme-distinct, and cached.
+        var lightPlay = IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Play, isEnabled: true, TaskbarPlaybackTheme.Light);
+        var lightPlayDisabled = IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Play, isEnabled: false, TaskbarPlaybackTheme.Light);
+        var darkPlay = IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Play, isEnabled: true, TaskbarPlaybackTheme.Dark);
+        var darkPause = IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Pause, isEnabled: true, TaskbarPlaybackTheme.Dark);
+        var lightPrev = IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Previous, isEnabled: true, TaskbarPlaybackTheme.Light);
+        var darkNext = IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Next, isEnabled: true, TaskbarPlaybackTheme.Dark);
+
+        foreach (var icon in new[] { lightPlay, lightPlayDisabled, darkPlay, darkPause, lightPrev, darkNext })
+        {
+            Check.True(icon.IsFrozen);
+            Check.Equal(16.0, icon.Width);
+            Check.Equal(16.0, icon.Height);
+        }
+
+        Check.Same(lightPlay, IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Play, isEnabled: true, TaskbarPlaybackTheme.Light));
+        Check.True(!ReferenceEquals(lightPlay, darkPlay));
+        Check.True(!ReferenceEquals(lightPlay, lightPlayDisabled));
     }
 }
 

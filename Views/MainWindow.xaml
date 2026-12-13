@@ -31,6 +31,27 @@
         StateChanged="Window_StateChanged"
         PreviewKeyDown="Window_PreviewKeyDown"
         KeyDown="Window_KeyDown">
+    <Window.TaskbarItemInfo>
+        <TaskbarItemInfo x:Name="WindowTaskbarItemInfo">
+            <TaskbarItemInfo.ThumbButtonInfos>
+                <ThumbButtonInfo x:Name="TaskbarPreviousButton"
+                                 Description="Previous"
+                                 Visibility="Collapsed"
+                                 IsEnabled="False"
+                                 Click="TaskbarPreviousButton_Click" />
+                <ThumbButtonInfo x:Name="TaskbarPlayPauseButton"
+                                 Description="Play"
+                                 Visibility="Collapsed"
+                                 IsEnabled="False"
+                                 Click="TaskbarPlayPauseButton_Click" />
+                <ThumbButtonInfo x:Name="TaskbarNextButton"
+                                 Description="Next"
+                                 Visibility="Collapsed"
+                                 IsEnabled="False"
+                                 Click="TaskbarNextButton_Click" />
+            </TaskbarItemInfo.ThumbButtonInfos>
+        </TaskbarItemInfo>
+    </Window.TaskbarItemInfo>
     <Window.Resources>
         <DropShadowEffect x:Key="CardShadow"
                           BlurRadius="22"

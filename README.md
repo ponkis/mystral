@@ -130,7 +130,10 @@ the right, and center the app icon and name where that identity is shown. In
 fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
 The playback timeline uses the media session's own update timestamp so Spotify
-and browser sessions do not rewind when Windows repeats a stale position.
+and browser sessions do not rewind when Windows repeats a stale position. While a
+media session is active, Mystral's taskbar window preview also shows native
+Previous, Play/Pause, and Next controls that follow the Windows taskbar light or
+dark theme, hiding them when no media is active.
 When a track title, artist, album, or description is too long to fit its
 container and ends in an ellipsis, resting the pointer over it for a moment
 starts a smooth continuous horizontal scroll with soft edge fades to reveal
@@ -300,7 +303,7 @@ The test suite covers the vital headless app logic:
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
-- matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, and hover-triggered marquee scrolling for truncated track text
+- matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
 - burn metadata validation, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
@@ -332,7 +335,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.2</VersionPrefix>
+<VersionPrefix>2.4.3</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
