@@ -48,6 +48,7 @@ internal static class Program
             ("ListenBrainz client reads server addresses and speaks the API", ListenBrainzTests.ClientSpeaksListenBrainz),
             ("ListenBrainz queue keeps plays until the server takes them", ListenBrainzTests.QueueKeepsPlaysUntilTheServerTakesThem),
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
+            ("ListenBrainz connection validates periodically, survives outages, refreshes profile/avatar, and detects revocation", ListenBrainzTests.ValidatesSurvivesOutagesRefreshesProfileAndCachesAvatar),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
             ("glass transparency scales backing, scrims, overlays, and MusicInfoPanel brushes safely", GlassTransparencyTests.ScalesLayersAndUpdatesPanelBrushes),
@@ -96,6 +97,8 @@ internal static class Program
             ("classical composer resolver substitutes composer only for classical tracks", ClassicalComposerResolverTests.ResolvesComposerOnlyForClassicalTracks),
             ("Discord IPC client handles handshake, pings, SET_ACTIVITY, clear, and errors", DiscordRichPresenceTests.IpcClientHandlesHandshakeActivityPingAndErrors),
             ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments),
+            ("Discord Application ID HTTP validation classifies valid, invalid, and unavailable responses", DiscordRichPresenceTests.HttpApplicationValidatorClassifiesValidInvalidAndUnavailable),
+            ("Discord Rich Presence pauses when Discord is down or App ID is invalid and recovers on recheck", DiscordRichPresenceTests.ServicePausesOnInvalidOrUnavailableAppIdAndRecoversOnRecheck),
             ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs)
         };
 
@@ -2616,6 +2619,184 @@ static class ListenBrainzTests
         Check.Equal(string.Empty, restarted.State.Message);
         Check.Equal(null, store.Read(ListenBrainzConnectionService.TokenCredentialKey));
         Check.False(Create(httpClient).IsConnected);
+    }
+
+    public static void ValidatesSurvivesOutagesRefreshesProfileAndCachesAvatar()
+    {
+        using var temp = TempDir.Create();
+        var store = new MemorySecureCredentialStore();
+        var connectionPath = Path.Combine(temp.Path, "listenbrainz-connection.json");
+        var queuePath = Path.Combine(temp.Path, "listenbrainz-listens.json");
+
+        var mode = "ok";
+        var userName = "ponkis";
+        var siteName = "example.com";
+        var avatarUrl = "https://example.com/api/listenbrainz/1/picture";
+        var avatarPayload = new byte[] { 10, 20, 30, 40 };
+        var submitted = 0;
+        var validateNoCacheSeen = false;
+        var avatarNoCacheSeen = false;
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/1/validate-token", StringComparison.Ordinal))
+            {
+                if (request.Headers.CacheControl is { NoCache: true, NoStore: true })
+                {
+                    validateNoCacheSeen = true;
+                }
+
+                return mode switch
+                {
+                    "offline" => Status(HttpStatusCode.ServiceUnavailable, "{\"error\":\"down\"}"),
+                    "network" => throw new HttpRequestException("No network"),
+                    "revoked" => Status(HttpStatusCode.Forbidden, "{\"error\":\"revoked\"}"),
+                    _ => JsonText(JsonSerializer.Serialize(new
+                    {
+                        code = 200,
+                        valid = true,
+                        user_name = userName,
+                        site_name = siteName,
+                        avatar_url = avatarUrl
+                    }))
+                };
+            }
+
+            if (request.RequestUri.AbsolutePath.Contains("/picture", StringComparison.Ordinal))
+            {
+                if (request.Headers.CacheControl is { NoCache: true, NoStore: true })
+                {
+                    avatarNoCacheSeen = true;
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(avatarPayload)
+                    {
+                        Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png") }
+                    }
+                };
+            }
+
+            if (mode is "offline" or "network")
+            {
+                return Status(HttpStatusCode.ServiceUnavailable);
+            }
+
+            if (mode == "revoked")
+            {
+                return Status(HttpStatusCode.Unauthorized);
+            }
+
+            var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.GetProperty("listen_type").GetString() != "playing_now")
+            {
+                submitted += doc.RootElement.GetProperty("payload").GetArrayLength();
+            }
+
+            return JsonText("{\"status\":\"ok\"}");
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new ListenBrainzConnectionService(
+            store,
+            new ListenBrainzClient(httpClient),
+            new ListenBrainzQueueService(queuePath),
+            connectionPath,
+            ownsClient: false,
+            options: new ListenBrainzConnectionOptions { StatusPollInterval = TimeSpan.FromMilliseconds(40) });
+
+        var unavailableEvents = 0;
+        var revokedEvents = 0;
+        service.ServerUnavailable += (_, _) => Interlocked.Increment(ref unavailableEvents);
+        service.TokenRevoked += (_, _) => Interlocked.Increment(ref revokedEvents);
+
+        service.ConnectAsync("https://example.com/listenbrainz/", Token).GetAwaiter().GetResult();
+        Check.True(validateNoCacheSeen);
+        Check.Equal(ListenBrainzConnectionStatus.Connected, service.State.Status);
+        Check.True(service.State.CanSend);
+
+        // Download and cache avatar bytes; cache survives restart.
+        var downloaded = service.DownloadAvatarAsync().GetAwaiter().GetResult();
+        Check.NotNull(downloaded);
+        Check.True(avatarNoCacheSeen);
+        service.CacheAvatar(service.State.AvatarUri!, downloaded!);
+        Check.Equal(4, service.GetCachedAvatar(service.State.AvatarUri)?.Length ?? 0);
+
+        using (var restarted = new ListenBrainzConnectionService(
+            store,
+            new ListenBrainzClient(httpClient),
+            new ListenBrainzQueueService(queuePath),
+            connectionPath))
+        {
+            Check.Equal(ListenBrainzConnectionStatus.Validating, restarted.State.Status);
+            Check.True(restarted.IsConnected);
+            Check.Equal(4, restarted.GetCachedAvatar(restarted.State.AvatarUri)?.Length ?? 0);
+        }
+
+        // Server outage: switches to Offline, raises ServerUnavailable once, keeps token/avatar/queue,
+        // and skips network calls on Flush/SetPlayingNow until recheck succeeds.
+        mode = "network";
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(ListenBrainzConnectionStatus.Offline, service.State.Status);
+        Check.True(service.State.IsOffline);
+        Check.True(service.IsConnected);
+        Check.False(service.State.CanSend);
+        Check.Equal(1, unavailableEvents);
+        Check.Equal(Token, store.Read(ListenBrainzConnectionService.TokenCredentialKey));
+        Check.Equal(4, service.GetCachedAvatar(service.State.AvatarUri)?.Length ?? 0);
+
+        // Repeat failed checks during the same outage must not raise a second popup event.
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(1, unavailableEvents);
+
+        service.Enqueue(new ListenBrainzListen("Burial", "Untrue", "Untrue", 1706704440, 240));
+        var requestsWhileOffline = handler.Count;
+        Check.Equal(0, service.FlushAsync().GetAwaiter().GetResult());
+        service.SetPlayingNowAsync(new ListenBrainzNowPlaying("Burial", "Untrue", "", 240)).GetAwaiter().GetResult();
+        Check.Equal(null, service.DownloadAvatarAsync().GetAwaiter().GetResult());
+        Check.Equal(requestsWhileOffline, handler.Count);
+        Check.Equal(1, service.WaitingCount);
+
+        // Server returns with updated user name and new avatar URL: old avatar cache clears,
+        // state returns to Connected, and queued plays flush cleanly.
+        mode = "ok";
+        userName = "ponkis-updated";
+        avatarUrl = "https://example.com/api/listenbrainz/1/picture-v2";
+        avatarPayload = new byte[] { 99, 98, 97, 96, 95 };
+        Check.True(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(ListenBrainzConnectionStatus.Connected, service.State.Status);
+        Check.Equal("ponkis-updated", service.State.UserName);
+        Check.Equal("https://example.com/api/listenbrainz/1/picture-v2", service.State.AvatarUri?.ToString());
+        Check.Equal(null, service.GetCachedAvatar(new Uri("https://example.com/api/listenbrainz/1/picture")));
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(1, submitted);
+        Check.Equal(0, service.WaitingCount);
+
+        // A later distinct outage raises ServerUnavailable again.
+        mode = "offline";
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(2, unavailableEvents);
+
+        // Periodic monitor detects a revoked token, disconnects, clears queue/cache, and alerts once.
+        mode = "ok";
+        Check.True(service.ValidateAsync().GetAwaiter().GetResult());
+        service.StartAsync().GetAwaiter().GetResult();
+        mode = "revoked";
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline && service.IsConnected)
+        {
+            Thread.Sleep(20);
+        }
+
+        service.StopAsync().GetAwaiter().GetResult();
+        Check.False(service.IsConnected);
+        Check.Equal(ListenBrainzConnectionStatus.Disconnected, service.State.Status);
+        Check.Equal(ListenBrainzConnectionService.RefusedTokenMessage, service.State.Message);
+        Check.Equal(1, revokedEvents);
+        Check.Equal(null, store.Read(ListenBrainzConnectionService.TokenCredentialKey));
+        Check.Equal(null, store.Read(ListenBrainzConnectionService.AvatarCacheCredentialKey));
     }
 }
 
@@ -7495,7 +7676,8 @@ static class DiscordRichPresenceTests
             clock: () => now,
             enrichmentSettleDelay: TimeSpan.Zero,
             reconnectInitialDelay: TimeSpan.FromMilliseconds(50),
-            processId: 9001);
+            processId: 9001,
+            applicationIdValidator: (_, _) => Task.FromResult(DiscordApplicationValidationResult.Valid("Test App")));
 
         var classicalTrack = MediaSnapshot.Empty with
         {
@@ -7591,6 +7773,204 @@ static class DiscordRichPresenceTests
         Check.Equal(1, coverLookups);
         var secondHandshake = transports[1].SentFrames.First(f => f.Opcode == DiscordIpcClient.OpcodeHandshake);
         Check.Contains(AlternateSyntheticAppId, secondHandshake.Json);
+    }
+
+    public static void HttpApplicationValidatorClassifiesValidInvalidAndUnavailable()
+    {
+        var noCacheSeen = false;
+        var seenUrl = string.Empty;
+        using var okHttp = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            seenUrl = request.RequestUri!.AbsoluteUri;
+            noCacheSeen = request.Headers.CacheControl is { NoCache: true, NoStore: true };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    $$"""{"id":"{{SyntheticAppId}}","name":"Mystral Music"}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+        }));
+
+        var valid = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(okHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Valid, valid.Status);
+        Check.Equal("Mystral Music", valid.ApplicationName);
+        Check.Equal($"https://discord.com/api/v10/applications/{SyntheticAppId}/rpc", seenUrl);
+        Check.True(noCacheSeen);
+
+        using var notFoundHttp = new HttpClient(new FakeHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var invalid404 = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(notFoundHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Invalid, invalid404.Status);
+
+        using var badReqHttp = new HttpClient(new FakeHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.BadRequest)));
+        var invalid400 = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(badReqHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Invalid, invalid400.Status);
+
+        using var serverErrHttp = new HttpClient(new FakeHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var unavailable503 = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(serverErrHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Unavailable, unavailable503.Status);
+
+        using var rateLimitedHttp = new HttpClient(new FakeHttpMessageHandler(_ =>
+            new HttpResponseMessage((HttpStatusCode)429)));
+        var unavailable429 = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(rateLimitedHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Unavailable, unavailable429.Status);
+
+        using var networkErrHttp = new HttpClient(new FakeHttpMessageHandler(_ =>
+            throw new HttpRequestException("Discord unreachable")));
+        var unavailableNet = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(networkErrHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Unavailable, unavailableNet.Status);
+
+        using var mismatchedIdHttp = new HttpClient(new FakeHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"id":"999999999999999999","name":"Other"}""", Encoding.UTF8, "application/json")
+            }));
+        var mismatched = DiscordRichPresenceService.ValidateApplicationIdWithHttpAsync(mismatchedIdHttp, SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal(DiscordApplicationValidationStatus.Unavailable, mismatched.Status);
+    }
+
+    public static void ServicePausesOnInvalidOrUnavailableAppIdAndRecoversOnRecheck()
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var validationMode = "unavailable";
+        var validationCalls = 0;
+        var enrichmentCalls = 0;
+        var transports = new List<FakeDiscordIpcTransport>();
+        var warnings = new List<DiscordPresenceUnavailableEventArgs>();
+
+        using var service = new DiscordRichPresenceService(
+            new DiscordRichPresenceSettings
+            {
+                Enabled = true,
+                ApplicationId = SyntheticAppId
+            },
+            onlineCoverArtUrlProvider: (_, _) =>
+            {
+                Interlocked.Increment(ref enrichmentCalls);
+                return Task.FromResult<string?>("https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg");
+            },
+            transportFactory: () =>
+            {
+                var t = new FakeDiscordIpcTransport(readyUsername: "Listener");
+                lock (transports)
+                {
+                    transports.Add(t);
+                }
+
+                return t;
+            },
+            clock: () => now,
+            enrichmentSettleDelay: TimeSpan.Zero,
+            reconnectInitialDelay: TimeSpan.FromMilliseconds(40),
+            processId: 4242,
+            applicationIdValidator: (_, _) =>
+            {
+                Interlocked.Increment(ref validationCalls);
+                return Task.FromResult(validationMode switch
+                {
+                    "valid" => DiscordApplicationValidationResult.Valid("Mystral"),
+                    "invalid" => DiscordApplicationValidationResult.Invalid(DiscordRichPresenceService.InvalidApplicationIdMessage),
+                    _ => DiscordApplicationValidationResult.Unavailable(DiscordRichPresenceService.DiscordUnavailableMessage)
+                });
+            },
+            healthCheckInterval: TimeSpan.FromMilliseconds(120),
+            deferStart: true);
+
+        service.PresenceUnavailable += (_, args) =>
+        {
+            lock (warnings)
+            {
+                warnings.Add(args);
+            }
+        };
+
+        // Deferred start performs no validation until Start() is called.
+        Thread.Sleep(50);
+        Check.Equal(0, validationCalls);
+
+        var track = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Archangel",
+            Artist = "Burial",
+            Album = "Untrue",
+            Duration = TimeSpan.FromSeconds(240)
+        };
+        service.UpdatePlayback(track, TimeSpan.FromSeconds(10), now);
+        service.Start();
+
+        WaitUntil(() => service.State.Status == DiscordPresenceConnectionStatus.Unavailable);
+        Check.True(service.State.IsPausedByHealthCheck);
+        Check.Equal(0, transports.Count);
+        Check.Equal(0, enrichmentCalls);
+        lock (warnings)
+        {
+            Check.Equal(1, warnings.Count);
+            Check.False(warnings[0].IsInvalidApplicationId);
+        }
+
+        // Subsequent playback updates while paused must not touch IPC or re-warn.
+        service.UpdatePlayback(track, TimeSpan.FromSeconds(20), now);
+        Thread.Sleep(160);
+        Check.Equal(0, transports.Count);
+        lock (warnings)
+        {
+            Check.Equal(1, warnings.Count);
+        }
+
+        // When Discord recovers, the next periodic recheck automatically connects and broadcasts.
+        validationMode = "valid";
+        WaitUntil(() => service.State.Status == DiscordPresenceConnectionStatus.Connected
+            && service.State.IsActivityActive);
+        Check.Equal("Mystral", service.State.ApplicationName);
+        Check.True(transports.Count >= 1);
+        Check.True(enrichmentCalls >= 1);
+
+        // If the App ID later becomes invalid, the next periodic recheck clears presence,
+        // disconnects IPC, pauses broadcasting, and warns once.
+        validationMode = "invalid";
+        WaitUntil(() => service.State.Status == DiscordPresenceConnectionStatus.InvalidApplicationId);
+        Check.False(service.State.IsActivityActive);
+        Check.False(transports[0].IsConnected);
+        Check.True(transports[0].GetSetActivities().Last() is null);
+        lock (warnings)
+        {
+            Check.Equal(2, warnings.Count);
+            Check.True(warnings[1].IsInvalidApplicationId);
+        }
+
+        // IPC handshake rejection (e.g., invalid Client ID) also pauses until next check
+        // instead of fast-polling IPC every 40ms.
+        var rejectedTransports = 0;
+        var ipcWarnings = 0;
+        using var ipcRejected = new DiscordRichPresenceService(
+            new DiscordRichPresenceSettings
+            {
+                Enabled = true,
+                ApplicationId = SyntheticAppId
+            },
+            transportFactory: () =>
+            {
+                Interlocked.Increment(ref rejectedTransports);
+                return new FakeDiscordIpcTransport(rejectHandshakeWithCloseMessage: "Invalid Client ID");
+            },
+            clock: () => now,
+            reconnectInitialDelay: TimeSpan.FromMilliseconds(30),
+            processId: 4242,
+            applicationIdValidator: (_, _) => Task.FromResult(DiscordApplicationValidationResult.Valid("Mystral")),
+            healthCheckInterval: TimeSpan.FromSeconds(30),
+            deferStart: true);
+        ipcRejected.PresenceUnavailable += (_, _) => Interlocked.Increment(ref ipcWarnings);
+        ipcRejected.Start();
+
+        WaitUntil(() => ipcRejected.State.Status == DiscordPresenceConnectionStatus.InvalidApplicationId);
+        Thread.Sleep(150);
+        Check.Equal(1, rejectedTransports);
+        Check.Equal(1, ipcWarnings);
     }
 
     private static void WaitUntil(Func<bool> condition, int timeoutMilliseconds = 3000)

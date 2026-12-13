@@ -305,6 +305,10 @@ public partial class MainWindow : Window
     private string _lastNotificationTrackArtist = string.Empty;
     private bool _globeRevocationWarningPending;
     private bool _globeServerWarningPending;
+    private bool _listenBrainzRevocationWarningPending;
+    private bool _listenBrainzServerWarningPending;
+    private bool _discordUnavailableWarningPending;
+    private ListenBrainzConnectionStatus _lastListenBrainzStatus = ListenBrainzConnectionStatus.Disconnected;
 
     private MediaSnapshot Snapshot { get; set; } = MediaSnapshot.Empty;
     private MediaSnapshot _latestRawSnapshot = MediaSnapshot.Empty;
@@ -332,7 +336,8 @@ public partial class MainWindow : Window
             _settingsService.Settings.DiscordRichPresence,
             onlineCoverArtUrlProvider: ResolveOnlineCoverArtUrlAsync,
             classicalComposerResolver: (snapshot, cancellationToken) =>
-                _classicalComposerResolver.ResolveComposerAsync(snapshot, cancellationToken));
+                _classicalComposerResolver.ResolveComposerAsync(snapshot, cancellationToken),
+            deferStart: true);
         MusicInfoPanel.Initialize(
             _musicBrainzService,
             _artistArtworkService,
@@ -347,6 +352,11 @@ public partial class MainWindow : Window
         _settingsService.SettingsChanged += OnSettingsChanged;
         _globeConnectionService.LinkRevoked += GlobeConnectionService_LinkRevoked;
         _globeConnectionService.ServerUnavailable += GlobeConnectionService_ServerUnavailable;
+        _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
+        _listenBrainzService.TokenRevoked += ListenBrainzService_TokenRevoked;
+        _listenBrainzService.ServerUnavailable += ListenBrainzService_ServerUnavailable;
+        _discordRichPresenceService.PresenceUnavailable += DiscordRichPresenceService_PresenceUnavailable;
+        _lastListenBrainzStatus = _listenBrainzService.State.Status;
         InitializeLyricOffsetOverlays();
 
         _mediaPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -468,6 +478,8 @@ public partial class MainWindow : Window
             _settingsService.Settings.Behavior.StartWithWindowsInTray);
         _mediaPollTimer.Start();
         _ = StartGlobeConnectionAsync();
+        _ = StartListenBrainzConnectionAsync();
+        _discordRichPresenceService.Start();
         _ = StartMediaServiceAsync();
     }
 
@@ -498,6 +510,24 @@ public partial class MainWindow : Window
                 AppDialogWindow.ShowWarning(
                     this,
                     "Could not check globe link",
+                    ex.Message);
+            }
+        }
+    }
+
+    private async Task StartListenBrainzConnectionAsync()
+    {
+        try
+        {
+            await _listenBrainzService.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            if (IsLoaded && !_isClosing)
+            {
+                AppDialogWindow.ShowWarning(
+                    this,
+                    "Could not check scrobbling server",
                     ex.Message);
             }
         }
@@ -7668,14 +7698,17 @@ public partial class MainWindow : Window
             state.Track.AlbumName ?? string.Empty,
             state.StartedAt.ToUnixTimeSeconds(),
             (int)Math.Round(state.Duration.TotalSeconds)));
-        FlushListenBrainzListens();
+        if (_listenBrainzService.State.CanSend)
+        {
+            FlushListenBrainzListens();
+        }
     }
 
     /// <summary>Plays still waiting (the server was unreachable) go again every few minutes.</summary>
     private void MaybeFlushListenBrainzListens()
     {
         var now = DateTimeOffset.UtcNow;
-        if (now - _lastListenBrainzFlushAt < ListenBrainzFlushInterval || !_listenBrainzService.IsConnected)
+        if (now - _lastListenBrainzFlushAt < ListenBrainzFlushInterval || !_listenBrainzService.State.CanSend)
         {
             return;
         }
@@ -8660,6 +8693,131 @@ public partial class MainWindow : Window
         }, DispatcherPriority.Normal);
     }
 
+    private void ListenBrainzService_StateChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(
+                () => ListenBrainzService_StateChanged(sender, e),
+                DispatcherPriority.Normal);
+            return;
+        }
+
+        var nextStatus = _listenBrainzService.State.Status;
+        var recovered = nextStatus == ListenBrainzConnectionStatus.Connected
+            && _lastListenBrainzStatus != ListenBrainzConnectionStatus.Connected;
+        _lastListenBrainzStatus = nextStatus;
+        if (recovered && _listenBrainzService.WaitingCount > 0 && !_isClosing)
+        {
+            FlushListenBrainzListens();
+        }
+    }
+
+    private void ListenBrainzService_TokenRevoked(
+        object? sender,
+        ListenBrainzTokenRevokedEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(
+                () => ListenBrainzService_TokenRevoked(sender, e),
+                DispatcherPriority.Normal);
+            return;
+        }
+
+        if (_listenBrainzRevocationWarningPending)
+        {
+            return;
+        }
+
+        _listenBrainzRevocationWarningPending = true;
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            _listenBrainzRevocationWarningPending = false;
+            if (_isClosing)
+            {
+                return;
+            }
+
+            var owner = Application.Current.Windows
+                .OfType<Window>()
+                .FirstOrDefault(window => window.IsVisible && window.IsActive)
+                ?? this;
+            var message = string.IsNullOrWhiteSpace(e.Host)
+                ? "The scrobbling server refused your token. Connect again in Settings."
+                : $"{e.Host} refused your token. Connect again in Settings.";
+            AppDialogWindow.ShowWarning(owner, "Scrobbling server disconnected", message);
+        }, DispatcherPriority.Normal);
+    }
+
+    private void ListenBrainzService_ServerUnavailable(
+        object? sender,
+        ListenBrainzServerUnavailableEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(
+                () => ListenBrainzService_ServerUnavailable(sender, e),
+                DispatcherPriority.Normal);
+            return;
+        }
+
+        if (_listenBrainzServerWarningPending)
+        {
+            return;
+        }
+
+        _listenBrainzServerWarningPending = true;
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            _listenBrainzServerWarningPending = false;
+            if (_isClosing)
+            {
+                return;
+            }
+
+            var owner = Application.Current.Windows
+                .OfType<Window>()
+                .FirstOrDefault(window => window.IsVisible && window.IsActive)
+                ?? this;
+            AppDialogWindow.ShowWarning(owner, "Scrobbling server unavailable", e.Message);
+        }, DispatcherPriority.Normal);
+    }
+
+    private void DiscordRichPresenceService_PresenceUnavailable(
+        object? sender,
+        DiscordPresenceUnavailableEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(
+                () => DiscordRichPresenceService_PresenceUnavailable(sender, e),
+                DispatcherPriority.Normal);
+            return;
+        }
+
+        if (_discordUnavailableWarningPending)
+        {
+            return;
+        }
+
+        _discordUnavailableWarningPending = true;
+        _ = Dispatcher.BeginInvoke(() =>
+        {
+            _discordUnavailableWarningPending = false;
+            if (_isClosing)
+            {
+                return;
+            }
+
+            var owner = Application.Current.Windows
+                .OfType<Window>()
+                .FirstOrDefault(window => window.IsVisible && window.IsActive)
+                ?? this;
+            AppDialogWindow.ShowWarning(owner, e.Title, e.Message);
+        }, DispatcherPriority.Normal);
+    }
+
     private void InitializeTrayIcon()
     {
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Resources", "ico.ico");
@@ -9144,6 +9302,10 @@ public partial class MainWindow : Window
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _globeConnectionService.LinkRevoked -= GlobeConnectionService_LinkRevoked;
         _globeConnectionService.ServerUnavailable -= GlobeConnectionService_ServerUnavailable;
+        _listenBrainzService.StateChanged -= ListenBrainzService_StateChanged;
+        _listenBrainzService.TokenRevoked -= ListenBrainzService_TokenRevoked;
+        _listenBrainzService.ServerUnavailable -= ListenBrainzService_ServerUnavailable;
+        _discordRichPresenceService.PresenceUnavailable -= DiscordRichPresenceService_PresenceUnavailable;
         if (_notifyIcon is not null)
         {
             _notifyIcon.MouseUp -= NotifyIcon_MouseUp;

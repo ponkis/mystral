@@ -47,15 +47,22 @@ the key again after settings are saved or the app restarts.
    its API (a personal website, Maloja, Koito and others). Type the server's
    address (`listenbrainz.org`, or the address the server's settings show) and
    paste the token it gave you, then `Connect`. Mystral checks the token with
-   the server (`1/validate-token`) and, while `Send what I play` is on, sends
-   the song playing now and every finished play (`1/submit-listens`), whether
-   or not Last.fm is set up. Plays it can't send right now wait and go later,
-   and `disconnect` forgets the token. A token the server stops accepting
-   disconnects Mystral and says so in the same section.
+   the server (`1/validate-token`) on connect, on startup, and periodically in
+   the background (refreshing profile details and any updated avatar picture).
+   While `Send what I play` is on, Mystral sends the song playing now and every
+   finished play (`1/submit-listens`), whether or not Last.fm is set up. If the
+   server goes offline, Mystral warns once, switches the section to offline,
+   keeps queuing plays locally, and flushes them automatically once the server
+   returns; `disconnect` forgets the token. A token the server stops accepting
+   disconnects Mystral, warns once, and says so in the same section.
 
 6. Optionally, broadcast what you're listening to on Discord under `Discord`:
    enable `Enable Discord Rich Presence` and paste the Application ID of an app
-   you created in the Discord Developer Portal. Whatever name you give that
+   you created in the Discord Developer Portal. Mystral checks that the
+   Application ID is valid and reachable on startup and periodically in the
+   background; if the ID is invalid or Discord is unreachable, Rich Presence
+   pauses automatically and warns once until the next check recovers (or
+   settings are updated). Whatever name you give that
    Discord app is what Discord displays as `Listening to <App Name>` on your
    activity card, while `Member list status` chooses whether server member lists
    show the **Artist** (default), **Song title**, or **App name**. Presence
@@ -296,7 +303,7 @@ The test suite covers the vital headless app logic:
 - LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
-- ListenBrainz-compatible scrobbling: server addresses, the API's requests and answers, keeping plays for later, connecting, and disconnecting on a refused token
+- ListenBrainz-compatible scrobbling: server addresses, the API's requests and answers, keeping plays for later, connecting, periodic health checks, offline recovery, avatar caching/refresh, and disconnecting on a refused token
 - LRCLIB exact lookup, Apple Music metadata normalization, fallback search ranking, parsing, and caching
 - settings persistence, player-theme and burn-lyrics defaults, and corrupt JSON fallback
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
@@ -335,7 +342,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.3</VersionPrefix>
+<VersionPrefix>2.4.4</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

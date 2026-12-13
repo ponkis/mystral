@@ -171,6 +171,7 @@ For packaged development builds:
 - Pause playback or stop the media app and confirm the Rich Presence disappears immediately from Discord; resume and confirm it reappears.
 - Enable `Treat composer as artist for classical music`, save, play a classical recording (for example Beethoven's Symphony No. 9 performed by an orchestra), and confirm Discord displays the composer instead of the performer while a pop track still displays its regular artist.
 - Close Discord while Mystral is running, then reopen Discord while a track is playing, and confirm Mystral reconnects automatically and restores Rich Presence.
+- Enter a syntactically valid 18-digit Application ID that does not exist (or take the network offline), save, and confirm Mystral warns once, clears any active Rich Presence, pauses broadcasting until the next check, and recovers automatically once a valid ID is saved or connectivity returns.
 - Exit Mystral while playing and confirm Discord clears Rich Presence cleanly.
 
 ## Scrobbling
@@ -180,8 +181,9 @@ For packaged development builds:
 - Connect with a real token (listenbrainz.org's from its settings, or one a ListenBrainz-compatible server made): confirm the connecting animation, then the account name, the server's host and `0 plays sent`; a server that sends a picture shows it in the frame.
 - Uncheck `Send what I play` while connected and confirm the avatar frame animates to red; check it again and confirm it animates back to green.
 - Play a song past half its length (or 4 minutes) with Last.fm off: confirm the server shows it playing, then has the play, and the count goes up.
-- Stop the server (or go offline), play a song, confirm the count shows it waiting; bring the server back and confirm it's sent within five minutes.
-- Turn off or delete the token on the server, play a song, and confirm Settings → Scrobbling says `Disconnected: the server refused the token.`
+- Stop the server (or go offline), confirm Mystral warns once and the Scrobbling profile frame transitions to offline while keeping the connection and queuing plays; bring the server back and confirm it returns to online and flushes queued plays automatically.
+- Change the account's picture on a server that serves one (even at the same URL), open Settings → Scrobbling (or wait for the next check), and confirm the frame updates to the new picture.
+- Turn off or delete the token on the server, wait for the next check or play a song, and confirm Mystral warns once and Settings → Scrobbling says `Disconnected: the server refused the token.`
 - `disconnect` asks first and returns to the address and token boxes.
 
 ## Burn Editor

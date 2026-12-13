@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -94,6 +95,7 @@ public partial class SettingsWindow : Window
         {
             _isWindowClosed = true;
             _mediaSourcesRefreshGeneration++;
+            _scrobblingAvatarGeneration++;
             CancelSocialSignIn(restoreProfile: false);
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
@@ -199,6 +201,7 @@ public partial class SettingsWindow : Window
         UpdateSocialPanel(animate: false);
         SendPlaysToServerCheckBox.IsChecked = settings.ListenBrainz.SendPlays;
         ScrobblingServerBox.Text = _listenBrainzService.LastServerText;
+        TryLoadCachedScrobblingAvatar(_listenBrainzService.State.AvatarUri);
         UpdateScrobblingPanel(animate: false);
         EnableDiscordRichPresenceCheckBox.IsChecked = settings.DiscordRichPresence.Enabled;
         DiscordApplicationIdBox.Text = settings.DiscordRichPresence.ApplicationId;
@@ -219,7 +222,10 @@ public partial class SettingsWindow : Window
             _knownSourceRules[rule.CanonicalKey] = rule;
         }
         UpdateSelectedSourcesCount();
-        _ = LoadScrobblingAvatarAsync();
+        if (_listenBrainzService.State.CanSend && _listenBrainzService.State.AvatarUri is not null)
+        {
+            _ = RefreshScrobblingAvatarAsync(animate: false);
+        }
         if (_socialProfile is not null)
         {
             _ = RefreshSocialAvatarAsync(_socialProfile, animate: false);
@@ -268,12 +274,20 @@ public partial class SettingsWindow : Window
         {
             SettingsTitleText.Text = "Scrobbling";
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/instrumental.ico", 16);
+            if (IsLoaded)
+            {
+                _ = RefreshScrobblingProfileAsync();
+            }
         }
         else if (selectedItem == DiscordCategoryItem)
         {
             SettingsTitleText.Text = "Discord";
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/user.ico", 16);
             UpdateDiscordStatus();
+            if (IsLoaded)
+            {
+                _discordRichPresenceService.RequestRecheck();
+            }
         }
         else if (selectedItem == SourcesCategoryItem)
         {
@@ -918,6 +932,8 @@ public partial class SettingsWindow : Window
     private bool _isScrobblingConnecting;
     private ImageSource? _scrobblingPicture;
     private Uri? _scrobblingPictureFor;
+    private string? _scrobblingPictureHash;
+    private int _scrobblingAvatarGeneration;
 
     private void ListenBrainzService_StateChanged(object? sender, EventArgs e)
     {
@@ -927,8 +943,50 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        if (_isWindowClosed)
+        {
+            return;
+        }
+
+        var state = _listenBrainzService.State;
+        if (!state.IsConnected || state.AvatarUri is null)
+        {
+            _scrobblingPicture = null;
+            _scrobblingPictureFor = null;
+            _scrobblingPictureHash = null;
+        }
+        else if (_scrobblingPicture is null || _scrobblingPictureFor != state.AvatarUri)
+        {
+            TryLoadCachedScrobblingAvatar(state.AvatarUri);
+        }
+
         UpdateScrobblingPanel(animate: true);
-        _ = LoadScrobblingAvatarAsync();
+        if (state.CanSend && !state.IsChecking)
+        {
+            _ = RefreshScrobblingAvatarAsync(animate: _scrobblingPicture is not null);
+        }
+    }
+
+    private async Task RefreshScrobblingProfileAsync()
+    {
+        if (!_listenBrainzService.HasStoredToken
+            || _listenBrainzService.State.IsChecking)
+        {
+            return;
+        }
+
+        try
+        {
+            await _listenBrainzService.ValidateAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            // Validation publishes its connected/offline/disconnected state and
+            // MainWindow owns the once-per-outage warning dialog.
+        }
     }
 
     private void UpdateScrobblingPanel(bool animate)
@@ -962,20 +1020,32 @@ public partial class SettingsWindow : Window
             ScrobblingUserText.Text = state.UserName;
             var sent = _listenBrainzService.PlaysSent;
             var waiting = _listenBrainzService.WaitingCount;
-            ScrobblingCountText.Text = $"{sent:N0} play{(sent == 1 ? "" : "s")} sent"
-                + (waiting > 0 ? $", {waiting:N0} waiting" : string.Empty);
+            if (state.IsOffline)
+            {
+                ScrobblingCountText.Text = waiting > 0
+                    ? $"Offline \u2022 {waiting:N0} play{(waiting == 1 ? "" : "s")} waiting"
+                    : "Offline \u2022 checking automatically";
+                ScrobblingCountText.ToolTip = string.IsNullOrWhiteSpace(state.Message) ? null : state.Message;
+            }
+            else
+            {
+                ScrobblingCountText.Text = $"{sent:N0} play{(sent == 1 ? "" : "s")} sent"
+                    + (waiting > 0 ? $", {waiting:N0} waiting" : string.Empty);
+                ScrobblingCountText.ToolTip = null;
+            }
         }
         else
         {
+            ScrobblingCountText.ToolTip = null;
             ScrobblingMessageText.Text = string.IsNullOrWhiteSpace(state.Message) ? "No server connected" : state.Message;
         }
 
         UpdateScrobblingProfileFrame(animate);
     }
 
-    private SocialProfilePresence GetScrobblingFramePresence(bool connected)
+    private SocialProfilePresence GetScrobblingFramePresence(ListenBrainzConnectionState state, bool connected)
     {
-        if (!connected)
+        if (!connected || state.IsOffline)
         {
             return SocialProfilePresence.Offline;
         }
@@ -993,7 +1063,7 @@ public partial class SettingsWindow : Window
         var picture = connected && _scrobblingPicture is not null && _scrobblingPictureFor == state.AvatarUri
             ? _scrobblingPicture
             : IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png");
-        ScrobblingProfileFrame.SetProfile(GetScrobblingFramePresence(connected), picture, animate);
+        ScrobblingProfileFrame.SetProfile(GetScrobblingFramePresence(state, connected), picture, animate);
     }
 
     private async void ConnectScrobbling_Click(object sender, RoutedEventArgs e)
@@ -1052,39 +1122,110 @@ public partial class SettingsWindow : Window
         _listenBrainzService.Disconnect();
         _scrobblingPicture = null;
         _scrobblingPictureFor = null;
+        _scrobblingPictureHash = null;
         UpdateScrobblingPanel(animate: true);
     }
 
-    /// <summary>The account's picture, if the server sent one (listenbrainz.org doesn't).</summary>
-    private async Task LoadScrobblingAvatarAsync()
+    private void TryLoadCachedScrobblingAvatar(Uri? avatarUri)
     {
-        var state = _listenBrainzService.State;
-        if (!state.IsConnected || state.AvatarUri is null || state.AvatarUri == _scrobblingPictureFor)
+        if (avatarUri is null)
         {
+            _scrobblingPicture = null;
+            _scrobblingPictureFor = null;
+            _scrobblingPictureHash = null;
+            return;
+        }
+
+        var cachedBytes = _listenBrainzService.GetCachedAvatar(avatarUri);
+        if (cachedBytes is null)
+        {
+            _scrobblingPicture = null;
+            _scrobblingPictureFor = null;
+            _scrobblingPictureHash = null;
+            return;
+        }
+
+        try
+        {
+            var decoded = DecodeScrobblingPicture(cachedBytes);
+            _scrobblingPicture = decoded;
+            _scrobblingPictureFor = avatarUri;
+            _scrobblingPictureHash = ComputeAvatarHash(EncodeSocialAvatar(decoded));
+        }
+        catch
+        {
+            _scrobblingPicture = null;
+            _scrobblingPictureFor = null;
+            _scrobblingPictureHash = null;
+        }
+    }
+
+    /// <summary>Refreshes the account's picture from the server, updating the frame if it changed.</summary>
+    private async Task RefreshScrobblingAvatarAsync(bool animate)
+    {
+        var generation = ++_scrobblingAvatarGeneration;
+        var state = _listenBrainzService.State;
+        if (!state.CanSend || state.AvatarUri is null)
+        {
+            if (state.AvatarUri is null && _scrobblingPicture is not null)
+            {
+                _scrobblingPicture = null;
+                _scrobblingPictureFor = null;
+                _scrobblingPictureHash = null;
+                UpdateScrobblingPanel(animate);
+            }
+
             return;
         }
 
         var avatar = state.AvatarUri;
         var bytes = await _listenBrainzService.DownloadAvatarAsync();
-        if (bytes is null || _listenBrainzService.State.AvatarUri != avatar)
+        if (generation != _scrobblingAvatarGeneration
+            || _isWindowClosed
+            || bytes is null
+            || _listenBrainzService.State.AvatarUri != avatar)
         {
             return;
         }
 
         try
         {
-            _scrobblingPicture = DecodeScrobblingPicture(bytes);
+            var decoded = DecodeScrobblingPicture(bytes);
+            var encoded = EncodeSocialAvatar(decoded);
+            var nextHash = ComputeAvatarHash(encoded);
+            if (generation != _scrobblingAvatarGeneration
+                || _isWindowClosed
+                || _listenBrainzService.State.AvatarUri != avatar)
+            {
+                return;
+            }
+
+            if (_scrobblingPicture is not null
+                && _scrobblingPictureFor == avatar
+                && string.Equals(_scrobblingPictureHash, nextHash, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _scrobblingPicture = decoded;
             _scrobblingPictureFor = avatar;
-            UpdateScrobblingPanel(animate: true);
+            _scrobblingPictureHash = nextHash;
+            _listenBrainzService.CacheAvatar(avatar, encoded);
+            UpdateScrobblingPanel(animate);
         }
         catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException or ArgumentException or System.Runtime.InteropServices.COMException or FileFormatException)
         {
-            // A picture that can't be shown keeps the placeholder.
+            // A picture that can't be shown keeps the cached image or placeholder.
         }
     }
 
+    private static string ComputeAvatarHash(byte[] bytes)
+    {
+        return Convert.ToHexString(SHA256.HashData(bytes));
+    }
+
     /// <summary>Decodes a server's picture small, refusing images too large to decode safely.</summary>
-    private static ImageSource DecodeScrobblingPicture(byte[] bytes)
+    private static System.Windows.Media.Imaging.BitmapSource DecodeScrobblingPicture(byte[] bytes)
     {
         using var metadataStream = new MemoryStream(bytes, writable: false);
         var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(
@@ -2029,7 +2170,9 @@ public partial class SettingsWindow : Window
         SetDiscordStatus(
             state.StatusMessage,
             isWarning: state.Status is DiscordPresenceConnectionStatus.Error
-                or DiscordPresenceConnectionStatus.InvalidConfiguration);
+                or DiscordPresenceConnectionStatus.InvalidConfiguration
+                or DiscordPresenceConnectionStatus.InvalidApplicationId
+                or DiscordPresenceConnectionStatus.Unavailable);
     }
 
     private void SetDiscordStatus(string message, bool isWarning)
