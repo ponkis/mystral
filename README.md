@@ -1,6 +1,6 @@
 # Mystral
 
-Mystral is a Windows desktop music companion built with WPF. It reads the active Windows media session, shows playback controls, lyrics, MusicBrainz track, artist, and album information, Last.fm links, optional Last.fm scrobbling, customizable player themes, and a tray menu for quick actions.
+Mystral is a Windows desktop music companion built with WPF. It reads the active Windows media session, shows playback controls, lyrics, MusicBrainz track, artist, and album information, Last.fm links, optional Last.fm / ListenBrainz scrobbling, Discord Rich Presence, customizable player themes, and a tray menu for quick actions.
 
 ## Requirements
 
@@ -53,6 +53,17 @@ the key again after settings are saved or the app restarts.
    and `disconnect` forgets the token. A token the server stops accepting
    disconnects Mystral and says so in the same section.
 
+6. Optionally, broadcast what you're listening to on Discord under `Discord`:
+   enable `Enable Discord Rich Presence` and paste the Application ID of an app
+   you created in the Discord Developer Portal. Whatever name you give that
+   Discord app is what Discord displays as `Listening to <App Name>` on your
+   profile, alongside online cover art (MusicBrainz / Cover Art Archive with
+   iTunes fallback, always resolved online even if `Prefer online cover art` is
+   off), track title, artist, album, and a live progress bar (or elapsed timer
+   when duration is unknown). Presence clears automatically while paused. Turn
+   on `Treat composer as artist for classical music` to display the MusicBrainz
+   composer instead of the performer on Discord for classical pieces.
+
 Under `Sources`, Mystral follows any active Windows media app by default
 (`All apps (default)`), or can be locked to one or more specific apps
 (`Only selected apps`). The list combines active media sessions (playing or
@@ -63,11 +74,12 @@ volume, and scrobbling, and a selected app continues to be followed even if
 another app starts playing a video or clip.
 
 `Prefer online cover art` (under `Behavior`, on by default) shows the
-track's cover from MusicBrainz and the Cover Art Archive instead of the one
-the media app provides. The cover is used only when it belongs to the same
-artist and album, allowing for edition names such as "(Deluxe)"; when the
-track only turns up on a compilation, a remix, or another artist's song with
-the same name, the media app's cover stays.
+track's cover from MusicBrainz and the Cover Art Archive (with iTunes Search as
+a fallback when Cover Art Archive has no match) instead of the one the media app
+provides. The cover is used only when it belongs to the same artist and album,
+allowing for edition names such as "(Deluxe)"; when the track only turns up on a
+compilation, a remix, or another artist's song with the same name, the media
+app's cover stays.
 
 When the track changes, the player keeps the previous cover, grayed and dimmed
 under a busy wheel, until the new cover is ready, then fades to it. This covers

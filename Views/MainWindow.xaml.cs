@@ -56,10 +56,13 @@ public partial class MainWindow : Window
     private readonly VolumeService _volumeService;
     private readonly LastFmService _lastFmService;
     private readonly MusicBrainzService _musicBrainzService;
+    private readonly ItunesCoverArtService _itunesCoverArtService;
     private readonly ArtistArtworkService _artistArtworkService;
     private readonly WikimediaSummaryService _wikimediaSummaryService;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly ListenBrainzConnectionService _listenBrainzService;
+    private readonly ClassicalComposerResolver _classicalComposerResolver;
+    private readonly DiscordRichPresenceService _discordRichPresenceService;
     private readonly GlobeListenQueueService _globeListenQueue = new();
     private readonly AppSettingsService _settingsService;
     private readonly DispatcherTimer _mediaPollTimer;
@@ -300,6 +303,7 @@ public partial class MainWindow : Window
     private bool _globeServerWarningPending;
 
     private MediaSnapshot Snapshot { get; set; } = MediaSnapshot.Empty;
+    private MediaSnapshot _latestRawSnapshot = MediaSnapshot.Empty;
     private LyricsResult Lyrics { get; set; } = LyricsResult.Empty;
     private LastFmTrackInfo? CurrentLastFmInfo { get; set; }
 
@@ -314,22 +318,23 @@ public partial class MainWindow : Window
         _volumeService = new VolumeService();
         _lastFmService = new LastFmService(_settingsService);
         _musicBrainzService = new MusicBrainzService();
+        _itunesCoverArtService = new ItunesCoverArtService();
         _artistArtworkService = new ArtistArtworkService();
         _wikimediaSummaryService = new WikimediaSummaryService();
         _globeConnectionService = new GlobeConnectionService(_settingsService);
         _listenBrainzService = new ListenBrainzConnectionService(_settingsService);
+        _classicalComposerResolver = new ClassicalComposerResolver(_musicBrainzService);
+        _discordRichPresenceService = new DiscordRichPresenceService(
+            _settingsService.Settings.DiscordRichPresence,
+            onlineCoverArtUrlProvider: ResolveOnlineCoverArtUrlAsync,
+            classicalComposerResolver: (snapshot, cancellationToken) =>
+                _classicalComposerResolver.ResolveComposerAsync(snapshot, cancellationToken));
         MusicInfoPanel.Initialize(
             _musicBrainzService,
             _artistArtworkService,
             _wikimediaSummaryService,
             _lastFmService);
-        _mediaService.OnlineCoverArtProvider = (snapshot, cancellationToken) =>
-            _musicBrainzService.FetchTrackCoverArtworkAsync(
-                snapshot.Title,
-                snapshot.Artist,
-                snapshot.Album,
-                snapshot.Duration,
-                cancellationToken);
+        _mediaService.OnlineCoverArtProvider = ResolveOnlineCoverArtAsync;
         _mediaService.PreferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         _mediaService.SetSourceFilter(_settingsService.Settings.MediaSource);
         MusicInfoPanel.TintChanged += MusicInfoPanel_TintChanged;
@@ -1946,6 +1951,8 @@ public partial class MainWindow : Window
             }
 
             var didRestartPlayback = _timelineStabilizer.LastObservationWasPlaybackRestart;
+            _latestRawSnapshot = snapshot;
+            _discordRichPresenceService.UpdatePlayback(snapshot, stabilizedPosition, observedAt);
 
             snapshot = ResolveDisplayedArtwork(snapshot);
             Snapshot = snapshot;
@@ -6746,12 +6753,14 @@ public partial class MainWindow : Window
             0,
             Snapshot.Duration.TotalSeconds));
         var requestGeneration = ++_seekRequestGeneration;
+        var seekStartedAt = DateTimeOffset.Now;
         _timelineStabilizer.BeginSeek(
             CreateTimelineMediaKey(Snapshot),
             target,
             Snapshot.Duration,
             Snapshot.IsPlaying,
-            DateTimeOffset.Now);
+            seekStartedAt);
+        _discordRichPresenceService.UpdatePlayback(_latestRawSnapshot, target, seekStartedAt);
         PrepareLyricsForExplicitSeek(target);
         UpdateTimelineUi();
 
@@ -6770,7 +6779,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        _timelineStabilizer.RejectPendingSeek(DateTimeOffset.Now);
+        var rejectedAt = DateTimeOffset.Now;
+        _timelineStabilizer.RejectPendingSeek(rejectedAt);
+        _discordRichPresenceService.UpdatePlayback(
+            _latestRawSnapshot,
+            _timelineStabilizer.GetPosition(rejectedAt),
+            rejectedAt);
         UpdateTimelineUi();
     }
 
@@ -8289,6 +8303,7 @@ public partial class MainWindow : Window
             _lastFmService,
             _globeConnectionService,
             _listenBrainzService,
+            _discordRichPresenceService,
             _mediaService)
         {
             WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
@@ -8374,6 +8389,15 @@ public partial class MainWindow : Window
         ResetScrobblingState();
         RefreshLastFmForSnapshot(Snapshot, force: true);
         UpdateScrobblingForSnapshot(Snapshot, force: true);
+        _discordRichPresenceService.UpdateSettings(_settingsService.Settings.DiscordRichPresence);
+        if (_latestRawSnapshot.HasSession)
+        {
+            var now = DateTimeOffset.Now;
+            _discordRichPresenceService.UpdatePlayback(
+                _latestRawSnapshot,
+                _timelineStabilizer.GetPosition(now),
+                now);
+        }
         ApplyPlayerAppearance();
         var refreshMedia = false;
         var preferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
@@ -8910,8 +8934,10 @@ public partial class MainWindow : Window
         _trayContextMenu = null;
         _volumeService.Changed -= VolumeService_Changed;
         _volumeService.Dispose();
+        _discordRichPresenceService.Dispose();
         _lastFmService.Dispose();
         _musicBrainzService.Dispose();
+        _itunesCoverArtService.Dispose();
         _artistArtworkService.Dispose();
         _wikimediaSummaryService.Dispose();
         _globeConnectionService.Dispose();
@@ -8920,6 +8946,52 @@ public partial class MainWindow : Window
         _animatedArtworkService.Dispose();
         _mediaService.Dispose();
         base.OnClosed(e);
+    }
+
+    private async Task<OnlineCoverArtLookupResult?> ResolveOnlineCoverArtAsync(
+        MediaSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        var musicBrainzCover = await _musicBrainzService.FetchTrackCoverArtworkWithUrlAsync(
+            snapshot.Title,
+            snapshot.Artist,
+            snapshot.Album,
+            snapshot.Duration,
+            cancellationToken);
+        if (musicBrainzCover is { HasImageBytes: true })
+        {
+            return musicBrainzCover;
+        }
+
+        return await _itunesCoverArtService.FetchTrackCoverArtworkWithUrlAsync(
+            snapshot.Title,
+            snapshot.Artist,
+            snapshot.Album,
+            snapshot.Duration,
+            cancellationToken);
+    }
+
+    private async Task<string?> ResolveOnlineCoverArtUrlAsync(
+        MediaSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        var musicBrainzUrl = await _musicBrainzService.FetchTrackCoverArtworkUrlAsync(
+            snapshot.Title,
+            snapshot.Artist,
+            snapshot.Album,
+            snapshot.Duration,
+            cancellationToken);
+        if (!string.IsNullOrWhiteSpace(musicBrainzUrl))
+        {
+            return musicBrainzUrl;
+        }
+
+        return await _itunesCoverArtService.FetchTrackCoverArtworkUrlAsync(
+            snapshot.Title,
+            snapshot.Artist,
+            snapshot.Album,
+            snapshot.Duration,
+            cancellationToken);
     }
 
     private void EnableShellMinimizeStyles()

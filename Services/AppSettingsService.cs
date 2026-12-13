@@ -285,6 +285,9 @@ public sealed class AppSettingsService
         settings.Appearance ??= new AppearanceSettings();
         settings.Social ??= new SocialSettings();
         settings.ListenBrainz ??= new ListenBrainzSettings();
+        settings.DiscordRichPresence ??= new DiscordRichPresenceSettings();
+        settings.DiscordRichPresence.ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(
+            settings.DiscordRichPresence.ApplicationId);
         settings.MediaSource ??= new MediaSourceSettings();
         settings.MediaSource.AllowedApps = MediaSourceSettings.NormalizeAllowedApps(
             settings.MediaSource.AllowedApps);

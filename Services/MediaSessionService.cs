@@ -35,10 +35,10 @@ public sealed class MediaSessionService : IDisposable
     public event EventHandler<MediaSnapshot>? SnapshotChanged;
 
     /// <summary>
-    /// Looks up the now-playing track's cover online and returns its encoded bytes,
-    /// or null when none is found.
+    /// Looks up the now-playing track's cover online and returns both its encoded
+    /// bytes and resolved HTTPS URL, or null when none is found.
     /// </summary>
-    public Func<MediaSnapshot, CancellationToken, Task<byte[]?>>? OnlineCoverArtProvider { get; set; }
+    public Func<MediaSnapshot, CancellationToken, Task<OnlineCoverArtLookupResult?>>? OnlineCoverArtProvider { get; set; }
 
     /// <summary>
     /// When set, snapshots carry the online cover once it resolves; the media
@@ -436,6 +436,7 @@ public sealed class MediaSessionService : IDisposable
             properties.AlbumArtist,
             app);
         var album = Clean(properties.AlbumTitle, string.Empty);
+        var genres = ReadGenres(properties.Genres);
         var description = BuildDescription(artist, album, app);
         var duration = timeline.EndTime > timeline.StartTime
             ? timeline.EndTime - timeline.StartTime
@@ -475,7 +476,8 @@ public sealed class MediaSessionService : IDisposable
             TimelineUpdatedAt = timelineUpdatedAt,
             HasReliableTimelineUpdatedAt = hasReliableTimelineUpdatedAt,
             CoverArtFingerprint = coverArt.Fingerprint,
-            SessionCoverArtFingerprint = coverArt.Fingerprint
+            SessionCoverArtFingerprint = coverArt.Fingerprint,
+            Genres = genres
         };
 
         return ApplyOnlineCoverArt(snapshot);
@@ -500,11 +502,17 @@ public sealed class MediaSessionService : IDisposable
             if (_onlineCoverArtCache.TryGetValue(key, out var cached))
             {
                 return cached.Image is null
-                    ? snapshot
+                    ? snapshot with
+                    {
+                        OnlineCoverArtUrl = cached.OnlineUrl,
+                        OnlineCoverArtResolved = true
+                    }
                     : snapshot with
                     {
                         CoverArt = cached.Image,
-                        CoverArtFingerprint = cached.Fingerprint
+                        CoverArtFingerprint = cached.Fingerprint,
+                        OnlineCoverArtUrl = cached.OnlineUrl,
+                        OnlineCoverArtResolved = true
                     };
             }
 
@@ -554,8 +562,20 @@ public sealed class MediaSessionService : IDisposable
         try
         {
             await Task.Delay(OnlineCoverArtSettleDelay, cancellationToken);
-            var bytes = await provider(lookup, cancellationToken);
-            result = bytes is { Length: > 0 } ? DecodeCoverArt(bytes) : CoverArtResult.Empty;
+            var lookupResult = await provider(lookup, cancellationToken);
+            if (lookupResult is { HasImageBytes: true })
+            {
+                var decoded = DecodeCoverArt(lookupResult.Data!);
+                result = decoded with { OnlineUrl = lookupResult.ImageUrl ?? string.Empty };
+            }
+            else if (lookupResult is { HasImageUrl: true })
+            {
+                result = new CoverArtResult(null, string.Empty, lookupResult.ImageUrl);
+            }
+            else
+            {
+                result = CoverArtResult.Empty;
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -684,6 +704,27 @@ public sealed class MediaSessionService : IDisposable
         };
     }
 
+    private static IReadOnlyList<string> ReadGenres(IReadOnlyList<string>? rawGenres)
+    {
+        if (rawGenres is null || rawGenres.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new List<string>(rawGenres.Count);
+        foreach (var genre in rawGenres)
+        {
+            var trimmed = genre?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed)
+                && !result.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            {
+                result.Add(trimmed);
+            }
+        }
+
+        return result.Count == 0 ? [] : result.ToArray();
+    }
+
     private static string Clean(string? value, string fallback)
     {
         return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
@@ -738,9 +779,12 @@ public sealed class MediaSessionService : IDisposable
         }
     }
 
-    private readonly record struct CoverArtResult(BitmapImage? Image, string Fingerprint)
+    private readonly record struct CoverArtResult(
+        BitmapImage? Image,
+        string Fingerprint,
+        string OnlineUrl = "")
     {
-        public static CoverArtResult Empty { get; } = new(null, string.Empty);
+        public static CoverArtResult Empty { get; } = new(null, string.Empty, string.Empty);
     }
 
     public void Dispose()

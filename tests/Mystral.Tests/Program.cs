@@ -87,7 +87,13 @@ internal static class Program
             ("update downloads reject interrupted files and preserve useful failure causes", UpdateDownloadTests.ValidatesInterruptedDownloadsAndFailureMessages),
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
-            ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource)
+            ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource),
+            ("Discord Rich Presence settings validate application IDs and persist cleanly", DiscordRichPresenceTests.PersistsAndValidatesSettings),
+            ("MusicBrainz online cover art captures final redirected HTTPS URLs", DiscordRichPresenceTests.ResolvesMusicBrainzFinalOnlineCoverUrls),
+            ("iTunes cover art matches strictly, upgrades URLs, downloads bytes, and caches", ItunesCoverArtServiceTests.MatchesUpgradesDownloadsAndCaches),
+            ("classical composer resolver substitutes composer only for classical tracks", ClassicalComposerResolverTests.ResolvesComposerOnlyForClassicalTracks),
+            ("Discord IPC client handles handshake, pings, SET_ACTIVITY, clear, and errors", DiscordRichPresenceTests.IpcClientHandlesHandshakeActivityPingAndErrors),
+            ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments)
         };
 
         var failures = new List<string>();
@@ -3032,6 +3038,23 @@ static class MediaSourceFilterTests
         Check.True(unresolvedProfileOnly[0].IsSelected);
         Check.Equal(savedChrome.CanonicalKey, unresolvedProfileOnly[0].Rule.CanonicalKey);
         Check.Equal("Playing", unresolvedProfileOnly[0].StatusText);
+
+        // Package family names split cleanly for targeted single-family WinRT lookups.
+        Check.True(MediaAppDiscoveryService.TrySplitPackageFamilyName(
+            "AppleInc.AppleMusicWin_nzyj5cx40ttqa",
+            out var pkgName,
+            out var pubId));
+        Check.Equal("AppleInc.AppleMusicWin", pkgName);
+        Check.Equal("nzyj5cx40ttqa", pubId);
+        Check.True(MediaAppDiscoveryService.TrySplitPackageFamilyName(
+            "Vendor.App_Name_1234567890abc",
+            out var underscorePkg,
+            out var underscorePub));
+        Check.Equal("Vendor.App_Name", underscorePkg);
+        Check.Equal("1234567890abc", underscorePub);
+        Check.False(MediaAppDiscoveryService.TrySplitPackageFamilyName("NoPublisher", out _, out _));
+        Check.False(MediaAppDiscoveryService.TrySplitPackageFamilyName("_onlypub", out _, out _));
+        Check.False(MediaAppDiscoveryService.TrySplitPackageFamilyName("onlyname_", out _, out _));
     }
 }
 
@@ -6582,6 +6605,918 @@ sealed class MemorySecureCredentialStore : ISecureCredentialStore
         lock (_values)
         {
             _values.Remove(key);
+        }
+    }
+}
+
+static class ItunesCoverArtServiceTests
+{
+    public static void MatchesUpgradesDownloadsAndCaches()
+    {
+        Check.True(ItunesCoverArtService.TryBuildHighResArtworkUrl(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/aa/bb/cc/source/100x100bb.jpg",
+            enforceTrustedHosts: true,
+            out var upgraded));
+        Check.Equal(
+            "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/aa/bb/cc/source/600x600bb.jpg",
+            upgraded);
+
+        Check.False(ItunesCoverArtService.TryBuildHighResArtworkUrl(
+            "https://untrusted.example/cover/100x100bb.jpg",
+            enforceTrustedHosts: true,
+            out _));
+        Check.False(ItunesCoverArtService.TryBuildHighResArtworkUrl(
+            "https://user:pass@is1-ssl.mzstatic.com/cover/100x100bb.jpg",
+            enforceTrustedHosts: true,
+            out _));
+
+        var searchCalls = 0;
+        var imageCalls = 0;
+        var coverPng = Png(2, 2, new byte[16]);
+        using var handler = new FakeHttpMessageHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.StartsWith("https://itunes.apple.com/search", StringComparison.OrdinalIgnoreCase))
+            {
+                searchCalls++;
+                var json = """
+                    {
+                      "resultCount": 4,
+                      "results": [
+                        {
+                          "wrapperType": "audiobook",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream (Deluxe Edition)",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/bad/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream (Deluxe Edition)",
+                          "trackName": "Last Friday Night (T.G.I.F.) (Remix)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/remix/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Various Artists",
+                          "collectionName": "Now That's What I Call Music",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/comp/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream: The Complete Confection",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/good/100x100bb.jpg"
+                        },
+                        {
+                          "wrapperType": "track",
+                          "kind": "song",
+                          "artistName": "Katy Perry",
+                          "collectionName": "Teenage Dream",
+                          "trackName": "Last Friday Night (T.G.I.F.)",
+                          "trackTimeMillis": 230700,
+                          "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/exact/100x100bb.jpg"
+                        }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg")
+            {
+                imageCalls++;
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(coverPng)
+                };
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return response;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new ItunesCoverArtService(httpClient, ownsHttpClient: false, enforceTrustedHosts: true);
+
+        // Edition suffix on requested album matches the base album and rejects remix/audiobook/compilation.
+        var url1 = service.FetchTrackCoverArtworkUrlAsync(
+            "Last Friday Night (T.G.I.F.)",
+            "Katy Perry",
+            "Teenage Dream (Deluxe Edition)",
+            TimeSpan.FromSeconds(231)).GetAwaiter().GetResult();
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", url1);
+        Check.Equal(1, searchCalls);
+
+        // Cached URL avoids repeating the iTunes search while downloading bytes on demand.
+        var withBytes = service.FetchTrackCoverArtworkWithUrlAsync(
+            "Last Friday Night (T.G.I.F.)",
+            "Katy Perry",
+            "Teenage Dream (Deluxe Edition)",
+            TimeSpan.FromSeconds(231)).GetAwaiter().GetResult();
+        Check.NotNull(withBytes);
+        Check.Equal(1, searchCalls);
+        Check.Equal(1, imageCalls);
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", withBytes!.ImageUrl);
+        Check.Equal("iTunes", withBytes.Source);
+        Check.True(withBytes.HasImageBytes);
+    }
+}
+
+static class ClassicalComposerResolverTests
+{
+    public static void ResolvesComposerOnlyForClassicalTracks()
+    {
+        Check.True(ClassicalComposerResolver.IsClassicalGenre("Classical"));
+        Check.True(ClassicalComposerResolver.IsClassicalGenre("Baroque"));
+        Check.True(ClassicalComposerResolver.IsClassicalGenre("Contemporary Classical"));
+        Check.False(ClassicalComposerResolver.IsClassicalGenre("Classic Rock"));
+        Check.False(ClassicalComposerResolver.IsClassicalGenre("Classic Pop"));
+        Check.False(ClassicalComposerResolver.IsClassicalGenre("Pop"));
+        Check.True(ClassicalComposerResolver.IsClassicalWorkType("Symphony"));
+        Check.False(ClassicalComposerResolver.IsClassicalWorkType("Song"));
+
+        var detailsCalls = 0;
+        var resolver = new ClassicalComposerResolver(
+            fetchTrackInfo: (title, artist, album, duration, ct) =>
+            {
+                if (title.Contains("Symphony No. 9", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult<MusicBrainzTrackInfo?>(new MusicBrainzTrackInfo(
+                        RecordingId: "rec-beethoven-9",
+                        Title: title,
+                        Artist: artist,
+                        ArtistCredits: [],
+                        Duration: duration,
+                        FirstReleaseDate: "1963",
+                        Isrcs: [],
+                        Genres: [],
+                        Disambiguation: string.Empty,
+                        ReleaseId: string.Empty,
+                        ReleaseGroupId: string.Empty,
+                        Album: album,
+                        TrackNumber: string.Empty,
+                        TrackTotal: string.Empty));
+                }
+
+                if (title.Contains("Last Friday Night", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult<MusicBrainzTrackInfo?>(new MusicBrainzTrackInfo(
+                        RecordingId: "rec-pop",
+                        Title: title,
+                        Artist: "Katy Perry",
+                        ArtistCredits: [],
+                        Duration: duration,
+                        FirstReleaseDate: "2010",
+                        Isrcs: [],
+                        Genres: ["pop"],
+                        Disambiguation: string.Empty,
+                        ReleaseId: string.Empty,
+                        ReleaseGroupId: string.Empty,
+                        Album: album,
+                        TrackNumber: string.Empty,
+                        TrackTotal: string.Empty));
+                }
+
+                return Task.FromResult<MusicBrainzTrackInfo?>(new MusicBrainzTrackInfo(
+                    RecordingId: "rec-duet",
+                    Title: title,
+                    Artist: artist,
+                    ArtistCredits: [],
+                    Duration: duration,
+                    FirstReleaseDate: "1800",
+                    Isrcs: [],
+                    Genres: ["Classical"],
+                    Disambiguation: string.Empty,
+                    ReleaseId: string.Empty,
+                    ReleaseGroupId: string.Empty,
+                    Album: album,
+                    TrackNumber: string.Empty,
+                    TrackTotal: string.Empty));
+            },
+            fetchTrackDetails: (recordingId, ct) =>
+            {
+                detailsCalls++;
+                if (recordingId == "rec-beethoven-9")
+                {
+                    return Task.FromResult<MusicBrainzTrackDetails?>(new MusicBrainzTrackDetails(
+                        RecordingId: recordingId,
+                        Annotation: string.Empty,
+                        Rating: null,
+                        Credits: [new MusicBrainzCreditEntry("Conductor", "art-k", "Herbert von Karajan", [])],
+                        Works:
+                        [
+                            new MusicBrainzWorkSummary(
+                                WorkId: "work-9",
+                                Title: "Symphony No. 9 in D minor, Op. 125",
+                                Type: "Symphony",
+                                Languages: [],
+                                Iswcs: [],
+                                Credits: [new MusicBrainzCreditEntry("Composer", "art-b", "Ludwig van Beethoven", [])])
+                        ],
+                        Releases: [],
+                        ExternalLinks: [],
+                        WikipediaUrl: string.Empty,
+                        WikidataUrl: string.Empty));
+                }
+
+                if (recordingId == "rec-duet")
+                {
+                    return Task.FromResult<MusicBrainzTrackDetails?>(new MusicBrainzTrackDetails(
+                        RecordingId: recordingId,
+                        Annotation: string.Empty,
+                        Rating: null,
+                        Credits: [],
+                        Works:
+                        [
+                            new MusicBrainzWorkSummary(
+                                WorkId: "work-d",
+                                Title: "Requiem",
+                                Type: "Mass",
+                                Languages: [],
+                                Iswcs: [],
+                                Credits:
+                                [
+                                    new MusicBrainzCreditEntry("Composer", "art-m", "Wolfgang Amadeus Mozart", []),
+                                    new MusicBrainzCreditEntry("Composer", "art-s", "Franz Xaver Süssmayr", [])
+                                ])
+                        ],
+                        Releases: [],
+                        ExternalLinks: [],
+                        WikipediaUrl: string.Empty,
+                        WikidataUrl: string.Empty));
+                }
+
+                return Task.FromResult<MusicBrainzTrackDetails?>(new MusicBrainzTrackDetails(
+                    RecordingId: recordingId,
+                    Annotation: string.Empty,
+                    Rating: null,
+                    Credits: [],
+                    Works:
+                    [
+                        new MusicBrainzWorkSummary(
+                            WorkId: "work-pop",
+                            Title: "Last Friday Night",
+                            Type: "Song",
+                            Languages: [],
+                            Iswcs: [],
+                            Credits: [new MusicBrainzCreditEntry("Composer", "art-mm", "Max Martin", [])])
+                    ],
+                    Releases: [],
+                    ExternalLinks: [],
+                    WikipediaUrl: string.Empty,
+                    WikidataUrl: string.Empty));
+            });
+
+        // 1. Pop song never triggers FetchTrackDetailsAsync and never replaces Katy Perry with Max Martin.
+        var popSnapshot = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Last Friday Night (T.G.I.F.)",
+            Artist = "Katy Perry",
+            Album = "Teenage Dream",
+            Genres = ["Pop"]
+        };
+        Check.Null(resolver.ResolveComposerAsync(popSnapshot).GetAwaiter().GetResult());
+        Check.Equal(0, detailsCalls);
+
+        // 2. Classical work detected via catalog/form cues + Symphony work type even without genres.
+        var classicalSnapshot = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Symphony No. 9 in D minor, Op. 125: IV. Presto",
+            Artist = "Berliner Philharmoniker & Herbert von Karajan",
+            Album = "Beethoven: 9 Symphonien"
+        };
+        var composer = resolver.ResolveComposerAsync(classicalSnapshot).GetAwaiter().GetResult();
+        Check.Equal("Ludwig van Beethoven", composer);
+        Check.Equal(1, detailsCalls);
+
+        // Second lookup is served from cache.
+        var cachedComposer = resolver.ResolveComposerAsync(classicalSnapshot).GetAwaiter().GetResult();
+        Check.Equal("Ludwig van Beethoven", cachedComposer);
+        Check.Equal(1, detailsCalls);
+
+        // 3. Multiple composers are joined cleanly.
+        var requiemSnapshot = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Lacrimosa",
+            Artist = "Wiener Philharmoniker",
+            Album = "Mozart: Requiem",
+            Genres = ["Classical"]
+        };
+        var duetComposers = resolver.ResolveComposerAsync(requiemSnapshot).GetAwaiter().GetResult();
+        Check.Equal("Wolfgang Amadeus Mozart, Franz Xaver Süssmayr", duetComposers);
+    }
+}
+
+static class DiscordRichPresenceTests
+{
+    private const string SyntheticAppId = "123456789012345678";
+    private const string AlternateSyntheticAppId = "987654321098765432";
+
+    public static void PersistsAndValidatesSettings()
+    {
+        var defaults = new DiscordRichPresenceSettings();
+        Check.False(defaults.Enabled);
+        Check.Equal(string.Empty, defaults.ApplicationId);
+        Check.False(defaults.TreatComposerAsArtist);
+        Check.False(defaults.HasValidApplicationId);
+        Check.True(defaults.IsValid);
+
+        Check.True(DiscordRichPresenceSettings.IsValidApplicationId(SyntheticAppId));
+        Check.True(DiscordRichPresenceSettings.IsValidApplicationId($"  {SyntheticAppId}  "));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId(""));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId("12345"));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId("12345678901234567a"));
+        Check.False(DiscordRichPresenceSettings.IsValidApplicationId("123456789012345678901"));
+
+        var enabledInvalid = new DiscordRichPresenceSettings
+        {
+            Enabled = true,
+            ApplicationId = "not-an-id"
+        };
+        Check.False(enabledInvalid.IsValid);
+
+        using var temp = TempDir.Create();
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var store = new MemorySecureCredentialStore();
+        var service = new AppSettingsService(settingsPath, store);
+        service.Save(new AppSettings
+        {
+            DiscordRichPresence = new DiscordRichPresenceSettings
+            {
+                Enabled = true,
+                ApplicationId = $"  {SyntheticAppId}  ",
+                TreatComposerAsArtist = true
+            }
+        });
+
+        var reloaded = new AppSettingsService(settingsPath, store);
+        Check.True(reloaded.Settings.DiscordRichPresence.Enabled);
+        Check.Equal(SyntheticAppId, reloaded.Settings.DiscordRichPresence.ApplicationId);
+        Check.True(reloaded.Settings.DiscordRichPresence.TreatComposerAsArtist);
+        Check.True(reloaded.Settings.DiscordRichPresence.IsValid);
+    }
+
+    public static void ResolvesMusicBrainzFinalOnlineCoverUrls()
+    {
+        var coverPng = Png(2, 2, new byte[16]);
+        var headCalls = 0;
+        var getImageCalls = 0;
+        var finalArchiveUrl = "https://ia801503.us.archive.org/23/items/mbid-rel-url-1/mbid-rel-url-1-500.jpg";
+
+        using var handler = new FakeHttpMessageHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.StartsWith("https://musicbrainz.org/ws/2/recording/", StringComparison.OrdinalIgnoreCase))
+            {
+                var json = """
+                    {
+                      "recordings": [
+                        {
+                          "id": "rec-url-1",
+                          "score": 100,
+                          "title": "Teenage Dream",
+                          "length": 227000,
+                          "artist-credit": [{ "name": "Katy Perry", "artist": { "id": "art-kp", "name": "Katy Perry" } }],
+                          "releases": [
+                            {
+                              "id": "rel-url-1",
+                              "title": "Teenage Dream",
+                              "status": "Official",
+                              "release-group": { "id": "rg-url-1", "primary-type": "Album" }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://coverartarchive.org/release/rel-url-1/")
+            {
+                var json = """
+                    {
+                      "images": [
+                        {
+                          "approved": true,
+                          "front": true,
+                          "types": ["Front"],
+                          "image": "http://coverartarchive.org/release/rel-url-1/original.jpg",
+                          "thumbnails": {
+                            "500": "http://coverartarchive.org/release/rel-url-1/thumb-500.jpg"
+                          }
+                        }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://coverartarchive.org/release/rel-url-1/thumb-500.jpg")
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.TemporaryRedirect);
+                redirect.Headers.Location = new Uri(finalArchiveUrl);
+                return redirect;
+            }
+
+            if (url == finalArchiveUrl)
+            {
+                if (request.Method == HttpMethod.Head)
+                {
+                    headCalls++;
+                    var headResponse = new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent([])
+                    };
+                    headResponse.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+                    return headResponse;
+                }
+
+                getImageCalls++;
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(coverPng)
+                };
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return response;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new MusicBrainzService(httpClient, ownsHttpClient: false, enforceTrustedArtworkHosts: true);
+
+        var urlOnly = service.FetchTrackCoverArtworkUrlAsync(
+            "Teenage Dream",
+            "Katy Perry",
+            "Teenage Dream",
+            TimeSpan.FromSeconds(227)).GetAwaiter().GetResult();
+        Check.Equal(finalArchiveUrl, urlOnly);
+        Check.Equal(1, headCalls);
+        Check.Equal(0, getImageCalls);
+
+        var withBytes = service.FetchTrackCoverArtworkWithUrlAsync(
+            "Teenage Dream",
+            "Katy Perry",
+            "Teenage Dream",
+            TimeSpan.FromSeconds(227)).GetAwaiter().GetResult();
+        Check.NotNull(withBytes);
+        Check.Equal(finalArchiveUrl, withBytes!.ImageUrl);
+        Check.Equal("MusicBrainz", withBytes.Source);
+        Check.True(withBytes.HasImageBytes);
+        Check.Equal(1, getImageCalls);
+    }
+
+    public static void IpcClientHandlesHandshakeActivityPingAndErrors()
+    {
+        var transport = new FakeDiscordIpcTransport(readyUsername: "ListenerUser", sendPingBeforeReady: true);
+        using var client = new DiscordIpcClient(() => transport, processId: 4242);
+
+        var username = client.ConnectAsync(SyntheticAppId).GetAwaiter().GetResult();
+        Check.Equal("ListenerUser", username);
+        Check.True(client.IsConnected);
+        Check.True(transport.PongCount >= 1, "Expected PONG reply to interleaved PING.");
+
+        var handshake = transport.SentFrames.First(f => f.Opcode == DiscordIpcClient.OpcodeHandshake);
+        using (var doc = JsonDocument.Parse(handshake.Json))
+        {
+            Check.Equal(1, doc.RootElement.GetProperty("v").GetInt32());
+            Check.Equal(SyntheticAppId, doc.RootElement.GetProperty("client_id").GetString());
+        }
+
+        var activity = new DiscordActivity(
+            Type: DiscordRichPresenceService.ActivityTypeListening,
+            StatusDisplayType: DiscordRichPresenceService.StatusDisplayTypeName,
+            Details: "Last Friday Night (T.G.I.F.)",
+            State: "Katy Perry",
+            Timestamps: new DiscordActivityTimestamps(1700000000, 1700000231),
+            Assets: new DiscordActivityAssets(
+                "https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg",
+                "Teenage Dream (Deluxe Edition)"));
+        client.SetActivityAsync(activity).GetAwaiter().GetResult();
+
+        var setFrame = transport.SentFrames.Last(f => f.Opcode == DiscordIpcClient.OpcodeFrame);
+        using (var doc = JsonDocument.Parse(setFrame.Json))
+        {
+            Check.Equal("SET_ACTIVITY", doc.RootElement.GetProperty("cmd").GetString());
+            var args = doc.RootElement.GetProperty("args");
+            Check.Equal(4242, args.GetProperty("pid").GetInt32());
+            var act = args.GetProperty("activity");
+            Check.Equal(2, act.GetProperty("type").GetInt32());
+            Check.Equal(0, act.GetProperty("status_display_type").GetInt32());
+            Check.Equal("Last Friday Night (T.G.I.F.)", act.GetProperty("details").GetString());
+            Check.Equal("Katy Perry", act.GetProperty("state").GetString());
+            Check.Equal(1700000000L, act.GetProperty("timestamps").GetProperty("start").GetInt64());
+            Check.Equal(1700000231L, act.GetProperty("timestamps").GetProperty("end").GetInt64());
+            Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", act.GetProperty("assets").GetProperty("large_image").GetString());
+            Check.Equal("Teenage Dream (Deluxe Edition)", act.GetProperty("assets").GetProperty("large_text").GetString());
+        }
+
+        // Clearing presence writes explicit null activity.
+        client.SetActivityAsync(null).GetAwaiter().GetResult();
+        var clearFrame = transport.SentFrames.Last(f => f.Opcode == DiscordIpcClient.OpcodeFrame);
+        using (var doc = JsonDocument.Parse(clearFrame.Json))
+        {
+            Check.Equal("SET_ACTIVITY", doc.RootElement.GetProperty("cmd").GetString());
+            Check.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("args").GetProperty("activity").ValueKind);
+        }
+
+        client.DisconnectAsync().GetAwaiter().GetResult();
+        Check.False(client.IsConnected);
+
+        // Close frame on handshake surfaces DiscordIpcException.
+        var rejectedTransport = new FakeDiscordIpcTransport(rejectHandshakeWithCloseMessage: "Invalid Client ID");
+        using var rejectedClient = new DiscordIpcClient(() => rejectedTransport, processId: 4242);
+        Check.Throws<DiscordIpcException>(() => rejectedClient.ConnectAsync(SyntheticAppId).GetAwaiter().GetResult());
+    }
+
+    public static void ServiceBroadcastsClearsOnPauseAndResolvesEnrichments()
+    {
+        // Text clamping & filtering helpers.
+        Check.Equal("X ", DiscordRichPresenceService.FormatDiscordText("X"));
+        var longText = new string('a', 150);
+        var clamped = DiscordRichPresenceService.FormatDiscordText(longText)!;
+        Check.Equal(128, clamped.Length);
+        Check.True(clamped.EndsWith('\u2026'));
+        Check.Null(DiscordRichPresenceService.NormalizeDiscordImageUrl("http://insecure.example/cover.jpg"));
+        Check.NotNull(DiscordRichPresenceService.NormalizeDiscordImageUrl("https://is1-ssl.mzstatic.com/cover.jpg"));
+
+        // Short tracks (<30s, e.g., classical preludes) broadcast, while ads do not.
+        var shortPrelude = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Prelude in A major, Op. 28 No. 7",
+            Artist = "Maurizio Pollini",
+            Album = "Chopin: Préludes",
+            Duration = TimeSpan.FromSeconds(22)
+        };
+        Check.True(DiscordRichPresenceService.IsBroadcastableTrack(shortPrelude, out _));
+        var adSnapshot = shortPrelude with { Title = "Advertisement" };
+        Check.False(DiscordRichPresenceService.IsBroadcastableTrack(adSnapshot, out _));
+
+        // Durationless tracks omit end timestamp (elapsed timer fallback).
+        var liveNow = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var durationless = DiscordRichPresenceService.BuildActivity(
+            new DiscordRichPresenceService.BroadcastTrackMetadata("Live Set", "Artist", ""),
+            composerOverride: null,
+            onlineCoverArtUrl: null,
+            position: TimeSpan.FromSeconds(141),
+            duration: TimeSpan.Zero,
+            now: liveNow);
+        Check.Equal((liveNow - TimeSpan.FromSeconds(141)).ToUnixTimeSeconds(), durationless.Timestamps!.StartUnixSeconds);
+        Check.Null(durationless.Timestamps.EndUnixSeconds);
+
+        // Full service lifecycle with mock transport, online cover URL fallback, composer override, seek, pause clear, and App ID swap.
+        var now = new DateTimeOffset(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+        var transports = new List<FakeDiscordIpcTransport>();
+        var coverLookups = 0;
+        var composerLookups = 0;
+
+        using var service = new DiscordRichPresenceService(
+            new DiscordRichPresenceSettings
+            {
+                Enabled = true,
+                ApplicationId = SyntheticAppId,
+                TreatComposerAsArtist = true
+            },
+            onlineCoverArtUrlProvider: (snapshot, ct) =>
+            {
+                Interlocked.Increment(ref coverLookups);
+                return Task.FromResult<string?>("https://is1-ssl.mzstatic.com/image/thumb/classical/600x600bb.jpg");
+            },
+            classicalComposerResolver: (snapshot, ct) =>
+            {
+                Interlocked.Increment(ref composerLookups);
+                return Task.FromResult<string?>("Ludwig van Beethoven");
+            },
+            transportFactory: () =>
+            {
+                var t = new FakeDiscordIpcTransport(readyUsername: "TestUser");
+                lock (transports)
+                {
+                    transports.Add(t);
+                }
+                return t;
+            },
+            clock: () => now,
+            enrichmentSettleDelay: TimeSpan.Zero,
+            reconnectInitialDelay: TimeSpan.FromMilliseconds(50),
+            processId: 9001);
+
+        var classicalTrack = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Symphony No. 9 in D minor, Op. 125",
+            Artist = "Berliner Philharmoniker",
+            Album = "Beethoven: 9 Symphonien",
+            Duration = TimeSpan.FromSeconds(240),
+            Genres = ["Classical"],
+            OnlineCoverArtResolved = false
+        };
+
+        service.UpdatePlayback(classicalTrack, TimeSpan.FromSeconds(30), now);
+
+        WaitUntil(() =>
+        {
+            lock (transports)
+            {
+                return transports.Count > 0
+                    && transports[0].GetSetActivities().Any(a =>
+                        a is not null
+                        && a.State == "Ludwig van Beethoven"
+                        && a.Assets?.LargeImage == "https://is1-ssl.mzstatic.com/image/thumb/classical/600x600bb.jpg");
+            }
+        });
+
+        var firstTransport = transports[0];
+        var enrichedActivity = firstTransport.GetSetActivities().Last(a => a is not null)!;
+        Check.Equal(2, enrichedActivity.Type);
+        Check.Equal("Symphony No. 9 in D minor, Op. 125", enrichedActivity.Details);
+        Check.Equal("Ludwig van Beethoven", enrichedActivity.State);
+        Check.Equal("Beethoven: 9 Symphonien", enrichedActivity.Assets!.LargeText);
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/classical/600x600bb.jpg", enrichedActivity.Assets.LargeImage);
+        Check.Equal((now - TimeSpan.FromSeconds(30)).ToUnixTimeSeconds(), enrichedActivity.Timestamps!.StartUnixSeconds);
+        Check.Equal((now + TimeSpan.FromSeconds(210)).ToUnixTimeSeconds(), enrichedActivity.Timestamps.EndUnixSeconds);
+        Check.Equal(1, coverLookups);
+        Check.Equal(1, composerLookups);
+
+        // Minor 1-second polling jitter must not trigger a redundant SET_ACTIVITY.
+        var countBeforeJitter = firstTransport.SetActivityCount;
+        now = now.AddSeconds(2);
+        service.UpdatePlayback(classicalTrack, TimeSpan.FromSeconds(32.5), now);
+        Thread.Sleep(80);
+        Check.Equal(countBeforeJitter, firstTransport.SetActivityCount);
+
+        // Seeking by 40 seconds pushes updated timestamps immediately.
+        service.UpdatePlayback(classicalTrack, TimeSpan.FromSeconds(72), now);
+        WaitUntil(() => firstTransport.SetActivityCount > countBeforeJitter);
+        var seekedActivity = firstTransport.GetSetActivities().Last(a => a is not null)!;
+        Check.Equal((now - TimeSpan.FromSeconds(72)).ToUnixTimeSeconds(), seekedActivity.Timestamps!.StartUnixSeconds);
+
+        // Pausing immediately sends SET_ACTIVITY with null activity so Rich Presence disappears.
+        var countBeforePause = firstTransport.SetActivityCount;
+        service.UpdatePlayback(classicalTrack with { IsPlaying = false }, TimeSpan.FromSeconds(72), now);
+        WaitUntil(() => firstTransport.SetActivityCount > countBeforePause
+            && firstTransport.GetSetActivities().Last() is null);
+        Check.False(service.State.IsActivityActive);
+
+        // Resuming with a track whose online cover was already resolved by MediaSessionService does NOT call cover provider again.
+        var resolvedTrack = MediaSnapshot.Empty with
+        {
+            HasSession = true,
+            IsPlaying = true,
+            Title = "Last Friday Night (T.G.I.F.)",
+            Artist = "Katy Perry",
+            Album = "Teenage Dream (Deluxe Edition)",
+            Duration = TimeSpan.FromSeconds(231),
+            OnlineCoverArtUrl = "https://ia801503.us.archive.org/23/items/mbid-1/cover.jpg",
+            OnlineCoverArtResolved = true
+        };
+        service.UpdateSettings(new DiscordRichPresenceSettings
+        {
+            Enabled = true,
+            ApplicationId = AlternateSyntheticAppId,
+            TreatComposerAsArtist = false
+        });
+        service.UpdatePlayback(resolvedTrack, TimeSpan.FromSeconds(10), now);
+
+        WaitUntil(() =>
+        {
+            lock (transports)
+            {
+                return transports.Count >= 2
+                    && transports[1].GetSetActivities().Any(a =>
+                        a is not null
+                        && a.Details == "Last Friday Night (T.G.I.F.)"
+                        && a.Assets?.LargeImage == "https://ia801503.us.archive.org/23/items/mbid-1/cover.jpg");
+            }
+        });
+
+        Check.Equal(1, coverLookups);
+        var secondHandshake = transports[1].SentFrames.First(f => f.Opcode == DiscordIpcClient.OpcodeHandshake);
+        Check.Contains(AlternateSyntheticAppId, secondHandshake.Json);
+    }
+
+    private static void WaitUntil(Func<bool> condition, int timeoutMilliseconds = 3000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            Thread.Sleep(15);
+        }
+
+        throw new TimeoutException("Timed out waiting for Discord Rich Presence assertion.");
+    }
+
+    private sealed class FakeDiscordIpcTransport : IDiscordIpcTransport
+    {
+        private readonly string _readyUsername;
+        private readonly bool _sendPingBeforeReady;
+        private readonly string? _rejectHandshakeWithCloseMessage;
+        private readonly object _sync = new();
+        private readonly Queue<byte[]> _incomingChunks = new();
+        private readonly List<(uint Opcode, string Json)> _sentFrames = [];
+        private readonly List<DiscordActivity?> _setActivities = [];
+        private byte[] _currentChunk = [];
+        private int _currentOffset;
+        private bool _connected;
+
+        public FakeDiscordIpcTransport(
+            string readyUsername = "User",
+            bool sendPingBeforeReady = false,
+            string? rejectHandshakeWithCloseMessage = null)
+        {
+            _readyUsername = readyUsername;
+            _sendPingBeforeReady = sendPingBeforeReady;
+            _rejectHandshakeWithCloseMessage = rejectHandshakeWithCloseMessage;
+        }
+
+        public bool IsConnected => _connected;
+        public int PongCount { get; private set; }
+        public int SetActivityCount { get { lock (_sync) { return _setActivities.Count; } } }
+        public IReadOnlyList<(uint Opcode, string Json)> SentFrames { get { lock (_sync) { return _sentFrames.ToArray(); } } }
+
+        public IReadOnlyList<DiscordActivity?> GetSetActivities()
+        {
+            lock (_sync)
+            {
+                return _setActivities.ToArray();
+            }
+        }
+
+        public Task ConnectAsync(CancellationToken cancellationToken)
+        {
+            _connected = true;
+            return Task.CompletedTask;
+        }
+
+        public Task WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)
+        {
+            var span = buffer.Span;
+            var opcode = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(span[..4]);
+            var length = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(span.Slice(4, 4));
+            var json = Encoding.UTF8.GetString(span.Slice(8, length));
+
+            lock (_sync)
+            {
+                _sentFrames.Add((opcode, json));
+                if (opcode == DiscordIpcClient.OpcodePong)
+                {
+                    PongCount++;
+                    return Task.CompletedTask;
+                }
+
+                if (opcode == DiscordIpcClient.OpcodeHandshake)
+                {
+                    if (_sendPingBeforeReady)
+                    {
+                        EnqueueResponse(DiscordIpcClient.OpcodePing, "{}");
+                    }
+
+                    if (!string.IsNullOrEmpty(_rejectHandshakeWithCloseMessage))
+                    {
+                        EnqueueResponse(
+                            DiscordIpcClient.OpcodeClose,
+                            JsonSerializer.Serialize(new { code = 4000, message = _rejectHandshakeWithCloseMessage }));
+                    }
+                    else
+                    {
+                        EnqueueResponse(
+                            DiscordIpcClient.OpcodeFrame,
+                            JsonSerializer.Serialize(new
+                            {
+                                cmd = "DISPATCH",
+                                evt = "READY",
+                                data = new
+                                {
+                                    v = 1,
+                                    user = new { id = "1", username = _readyUsername, global_name = _readyUsername }
+                                }
+                            }));
+                    }
+                }
+                else if (opcode == DiscordIpcClient.OpcodeFrame)
+                {
+                    using var doc = JsonDocument.Parse(json);
+                    var cmd = doc.RootElement.GetProperty("cmd").GetString();
+                    var nonce = doc.RootElement.GetProperty("nonce").GetString();
+                    if (cmd == "SET_ACTIVITY")
+                    {
+                        var actEl = doc.RootElement.GetProperty("args").GetProperty("activity");
+                        _setActivities.Add(ParseActivity(actEl));
+                    }
+
+                    EnqueueResponse(
+                        DiscordIpcClient.OpcodeFrame,
+                        JsonSerializer.Serialize(new { cmd, data = new { }, evt = (string?)null, nonce }));
+                }
+            }
+
+            return Task.CompletedTask;
+        }
+
+        public Task<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+        {
+            lock (_sync)
+            {
+                while (_currentOffset >= _currentChunk.Length)
+                {
+                    if (_incomingChunks.Count == 0)
+                    {
+                        return Task.FromResult(0);
+                    }
+
+                    _currentChunk = _incomingChunks.Dequeue();
+                    _currentOffset = 0;
+                }
+
+                var toCopy = Math.Min(buffer.Length, _currentChunk.Length - _currentOffset);
+                _currentChunk.AsSpan(_currentOffset, toCopy).CopyTo(buffer.Span);
+                _currentOffset += toCopy;
+                return Task.FromResult(toCopy);
+            }
+        }
+
+        public void Close()
+        {
+            _connected = false;
+        }
+
+        public void Dispose()
+        {
+            Close();
+        }
+
+        private void EnqueueResponse(uint opcode, string json)
+        {
+            var payload = Encoding.UTF8.GetBytes(json);
+            _incomingChunks.Enqueue(DiscordIpcClient.EncodeFrame(opcode, payload));
+        }
+
+        private static DiscordActivity? ParseActivity(JsonElement el)
+        {
+            if (el.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            var type = el.GetProperty("type").GetInt32();
+            var statusDisplayType = el.TryGetProperty("status_display_type", out var sdt) ? sdt.GetInt32() : 0;
+            var details = el.GetProperty("details").GetString() ?? string.Empty;
+            var state = el.TryGetProperty("state", out var st) ? st.GetString() : null;
+            DiscordActivityTimestamps? timestamps = null;
+            if (el.TryGetProperty("timestamps", out var ts) && ts.ValueKind == JsonValueKind.Object)
+            {
+                var start = ts.GetProperty("start").GetInt64();
+                long? end = ts.TryGetProperty("end", out var endEl) ? endEl.GetInt64() : null;
+                timestamps = new DiscordActivityTimestamps(start, end);
+            }
+
+            DiscordActivityAssets? assets = null;
+            if (el.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Object)
+            {
+                var largeImage = assetsEl.TryGetProperty("large_image", out var li) ? li.GetString() : null;
+                var largeText = assetsEl.TryGetProperty("large_text", out var lt) ? lt.GetString() : null;
+                assets = new DiscordActivityAssets(largeImage, largeText);
+            }
+
+            return new DiscordActivity(type, statusDisplayType, details, state, timestamps, assets);
         }
     }
 }

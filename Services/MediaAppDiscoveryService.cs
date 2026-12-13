@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -49,11 +50,14 @@ public sealed class MediaAppDiscoveryService
 {
     private const int ClsctxAll = 23;
 
-    private readonly Dictionary<string, (string DisplayName, string FirstAumid)> _packageInfoCache =
+    // Shared across Settings opens so Store package names and extracted icons
+    // do not get re-queried from WinRT/Shell every time the dialog reopens.
+    private static readonly ConcurrentDictionary<string, (string DisplayName, string FirstAumid)> PackageInfoCache =
         new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, ImageSource?> _iconCache =
+    private static readonly ConcurrentDictionary<string, ImageSource> IconCache =
         new(StringComparer.Ordinal);
-    private bool _packageCacheLoaded;
+    private static readonly ConcurrentDictionary<string, string> ExecutableDisplayNameCache =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<DiscoveredMediaApp> DiscoverApps(
         MediaSessionService mediaSessionService,
@@ -77,7 +81,7 @@ public sealed class MediaAppDiscoveryService
             var icon = AppUserModelInterop.TryExtractExecutableIcon(executablePath, 16);
             if (icon is not null)
             {
-                _iconCache[rule.CanonicalKey] = icon;
+                IconCache[rule.CanonicalKey] = icon;
             }
         }
 
@@ -88,7 +92,7 @@ public sealed class MediaAppDiscoveryService
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        if (_iconCache.TryGetValue(app.Rule.CanonicalKey, out var cached) && cached is not null)
+        if (IconCache.TryGetValue(app.Rule.CanonicalKey, out var cached))
         {
             return cached;
         }
@@ -106,7 +110,7 @@ public sealed class MediaAppDiscoveryService
 
         if (icon is not null)
         {
-            _iconCache[app.Rule.CanonicalKey] = icon;
+            IconCache[app.Rule.CanonicalKey] = icon;
             return icon;
         }
 
@@ -472,33 +476,54 @@ public sealed class MediaAppDiscoveryService
         return results;
     }
 
-    private (string DisplayName, string FirstAumid) ResolvePackageInfo(string packageFamilyName)
+    private static (string DisplayName, string FirstAumid) ResolvePackageInfo(string packageFamilyName)
     {
-        EnsurePackageCacheLoaded();
-        return _packageInfoCache.TryGetValue(packageFamilyName, out var info)
-            ? info
-            : (string.Empty, string.Empty);
-    }
-
-    private void EnsurePackageCacheLoaded()
-    {
-        if (_packageCacheLoaded)
+        var normalized = (packageFamilyName ?? string.Empty).Trim();
+        if (normalized.Length == 0)
         {
-            return;
+            return (string.Empty, string.Empty);
         }
 
-        _packageCacheLoaded = true;
+        return PackageInfoCache.GetOrAdd(normalized, QuerySinglePackageFamilyInfo);
+    }
+
+    internal static bool TrySplitPackageFamilyName(
+        string? packageFamilyName,
+        out string packageName,
+        out string publisherId)
+    {
+        packageName = string.Empty;
+        publisherId = string.Empty;
+        var trimmed = (packageFamilyName ?? string.Empty).Trim();
+        var separator = trimmed.LastIndexOf('_');
+        if (separator <= 0 || separator >= trimmed.Length - 1)
+        {
+            return false;
+        }
+
+        packageName = trimmed[..separator];
+        publisherId = trimmed[(separator + 1)..];
+        return packageName.Length > 0 && publisherId.Length > 0;
+    }
+
+    private static (string DisplayName, string FirstAumid) QuerySinglePackageFamilyInfo(string packageFamilyName)
+    {
         try
         {
             var packageManager = new PackageManager();
-            foreach (var package in packageManager.FindPackagesForUser(string.Empty))
+            IEnumerable<Windows.ApplicationModel.Package> packages;
+            if (TrySplitPackageFamilyName(packageFamilyName, out var packageName, out var publisherId))
             {
-                var family = package.Id?.FamilyName;
-                if (string.IsNullOrWhiteSpace(family) || _packageInfoCache.ContainsKey(family))
-                {
-                    continue;
-                }
+                // Query only the matching package family instead of scanning every installed UWP package.
+                packages = packageManager.FindPackagesForUser(string.Empty, packageName, publisherId);
+            }
+            else
+            {
+                return (string.Empty, string.Empty);
+            }
 
+            foreach (var package in packages)
+            {
                 var displayName = (package.DisplayName ?? string.Empty).Trim();
                 var firstAumid = string.Empty;
                 if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
@@ -521,12 +546,17 @@ public sealed class MediaAppDiscoveryService
                     }
                 }
 
-                _packageInfoCache[family] = (displayName, firstAumid);
+                if (displayName.Length > 0 || firstAumid.Length > 0)
+                {
+                    return (displayName, firstAumid);
+                }
             }
         }
         catch
         {
         }
+
+        return (string.Empty, string.Empty);
     }
 
     internal static string ResolveExecutableDisplayName(string? executablePath)
@@ -537,29 +567,32 @@ public sealed class MediaAppDiscoveryService
             return string.Empty;
         }
 
-        try
+        return ExecutableDisplayNameCache.GetOrAdd(trimmed, static path =>
         {
-            if (File.Exists(trimmed))
+            try
             {
-                var info = FileVersionInfo.GetVersionInfo(trimmed);
-                var description = CleanMetadataName(info.FileDescription);
-                if (!string.IsNullOrWhiteSpace(description))
+                if (File.Exists(path))
                 {
-                    return description;
-                }
+                    var info = FileVersionInfo.GetVersionInfo(path);
+                    var description = CleanMetadataName(info.FileDescription);
+                    if (!string.IsNullOrWhiteSpace(description))
+                    {
+                        return description;
+                    }
 
-                var product = CleanMetadataName(info.ProductName);
-                if (!string.IsNullOrWhiteSpace(product))
-                {
-                    return product;
+                    var product = CleanMetadataName(info.ProductName);
+                    if (!string.IsNullOrWhiteSpace(product))
+                    {
+                        return product;
+                    }
                 }
             }
-        }
-        catch
-        {
-        }
+            catch
+            {
+            }
 
-        return Path.GetFileNameWithoutExtension(trimmed);
+            return Path.GetFileNameWithoutExtension(path);
+        });
     }
 
     private static string CleanMetadataName(string? value)

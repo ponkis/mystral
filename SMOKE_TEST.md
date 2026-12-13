@@ -156,7 +156,18 @@ For packaged development builds:
 - Switch to `Only selected apps` with no apps checked and confirm Save is blocked with `Select at least one app before saving.`
 - Play music in a media player (for example Spotify or Apple Music) and open a browser video or another audio app: click `Refresh`, confirm each app appears once with its friendly name, icon, and status (`Playing`, `Paused`, `Playing audio`, or `Audio app`), check only the music player, and save. Confirm Mystral stays locked to the music player even when the browser video starts playing, and returns to idle (showing `Start playback in <app>`) when the music player closes.
 - Use `Add app...` to pick an `.exe` for a closed player, confirm it appears checked with `Not running` and persists across restart, and right-click it to confirm `Remove` works. Switch back to `All apps (default)` and save to confirm global listening resumes immediately while remembering the previous selection if locked again.
-- Open every category, Sources, Social, and Scrobbling included, and confirm nothing is cut off: a section taller than the window scrolls, and the Save and Close buttons stay in place.
+- Open every category, Discord, Sources, Social, and Scrobbling included, and confirm nothing is cut off: a section taller than the window scrolls, and the Save and Close buttons stay in place.
+
+## Discord Rich Presence
+
+- Open Settings → Discord and confirm it defaults to off with the Developer Portal hint explaining that the Discord app's name appears as `Listening to <App Name>`.
+- Enable Discord Rich Presence with an empty or non-numeric Application ID and confirm Save is blocked with a clear validation warning.
+- Enter your Discord Application ID, save with Discord desktop running, and confirm Settings reports `Connected to Discord as <user>`.
+- Play a track with duration: confirm Discord shows `Listening to <App Name>`, online cover art (even when `Prefer online cover art` is off in Behavior), track title, artist, album, and a live progress bar. Seek forward/backward and confirm the progress bar updates to match.
+- Pause playback or stop the media app and confirm the Rich Presence disappears immediately from Discord; resume and confirm it reappears.
+- Enable `Treat composer as artist for classical music`, save, play a classical recording (for example Beethoven's Symphony No. 9 performed by an orchestra), and confirm Discord displays the composer instead of the performer while a pop track still displays its regular artist.
+- Close Discord while Mystral is running, then reopen Discord while a track is playing, and confirm Mystral reconnects automatically and restores Rich Presence.
+- Exit Mystral while playing and confirm Discord clears Rich Presence cleanly.
 
 ## Scrobbling
 

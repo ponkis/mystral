@@ -4,7 +4,7 @@
         Title="Artist photo"
         Icon="pack://siteoforigin:,,,/Resources/ico.ico"
         Width="660"
-        Height="590"
+        Height="612"
         ResizeMode="NoResize"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -38,6 +38,11 @@
                               BlurRadius="2"
                               ShadowDepth="1"
                               Opacity="0.55"
+                              Color="#000000" />
+            <DropShadowEffect x:Key="FloatingTextShadow"
+                              BlurRadius="5"
+                              ShadowDepth="1"
+                              Opacity="0.95"
                               Color="#000000" />
             <DropShadowEffect x:Key="NavGlyphShadow"
                               BlurRadius="6"
@@ -111,19 +116,26 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Margin="14">
+    <Grid x:Name="WindowContainer"
+          Margin="14,14,14,10"
+          Opacity="0"
+          RenderTransformOrigin="0.5,0.5">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="WindowScale" ScaleX="0.96" ScaleY="0.96" />
+        </Grid.RenderTransform>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
         <Border x:Name="RootCard"
+                Grid.Row="0"
                 CornerRadius="9"
                 BorderThickness="1"
                 BorderBrush="#A5DCE9EE"
                 Effect="{StaticResource CardShadow}"
                 ClipToBounds="True"
-                Opacity="0"
-                RenderTransformOrigin="0.5,0.5"
                 SizeChanged="RoundedSurface_SizeChanged">
-            <Border.RenderTransform>
-                <ScaleTransform x:Name="WindowScale" ScaleX="0.96" ScaleY="0.96" />
-            </Border.RenderTransform>
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop x:Name="CardTopStop" Color="#C235434A" Offset="0" />
@@ -182,7 +194,6 @@
                         <RowDefinition Height="32" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!-- Title bar: Close on the left, artist name and photo counter centered. -->
@@ -223,7 +234,7 @@
                     </Grid>
 
                     <!-- Main photo stage -->
-                    <Grid Grid.Row="1" Margin="14,6,14,10">
+                    <Grid Grid.Row="1" Margin="14,6,14,12">
                         <Border CornerRadius="8"
                                 BorderBrush="#66CFE2E8"
                                 BorderThickness="1"
@@ -280,7 +291,7 @@
                     <!-- Thumbnail filmstrip when multiple photos exist -->
                     <ScrollViewer x:Name="ThumbnailStripScroll"
                                   Grid.Row="2"
-                                  Margin="14,0,14,6"
+                                  Margin="14,0,14,12"
                                   HorizontalScrollBarVisibility="Auto"
                                   VerticalScrollBarVisibility="Disabled"
                                   Visibility="Collapsed">
@@ -288,37 +299,45 @@
                                     HorizontalAlignment="Center"
                                     Orientation="Horizontal" />
                     </ScrollViewer>
-
-                    <!-- Floating attribution and Wikimedia Commons source text -->
-                    <Grid Grid.Row="3" Margin="18,4,18,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                            <TextBlock x:Name="AttributionText"
-                                       Foreground="#EDF4F6"
-                                       FontSize="11.5"
-                                       TextTrimming="CharacterEllipsis"
-                                       Effect="{StaticResource TextShadow}" />
-                            <TextBlock x:Name="LicenseText"
-                                       Margin="0,2,0,0"
-                                       Foreground="#C4D6DC"
-                                       FontSize="11"
-                                       TextTrimming="CharacterEllipsis"
-                                       Effect="{StaticResource TextShadow}" />
-                        </StackPanel>
-
-                        <TextBlock x:Name="SourceLinkBlock"
-                                   Grid.Column="1"
-                                   Margin="14,0,0,0"
-                                   VerticalAlignment="Center"
-                                   FontSize="11.5"
-                                   Effect="{StaticResource TextShadow}" />
-                    </Grid>
                 </Grid>
             </Grid>
         </Border>
+
+        <!-- Floating text-only footer outside the main glass card -->
+        <Grid x:Name="FloatingFooter"
+              Grid.Row="1"
+              Margin="6,8,6,0"
+              Background="Transparent">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock x:Name="AttributionText"
+                           Foreground="#F7FAF8"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis"
+                           Effect="{StaticResource FloatingTextShadow}" />
+                <TextBlock x:Name="LicenseText"
+                           Margin="0,1,0,0"
+                           Background="#01000000"
+                           Foreground="#DCEAF0"
+                           FontSize="11"
+                           TextTrimming="CharacterEllipsis"
+                           Effect="{StaticResource FloatingTextShadow}" />
+            </StackPanel>
+
+            <TextBlock x:Name="SourceLinkBlock"
+                       Grid.Column="1"
+                       Margin="14,0,0,0"
+                       Padding="2,2"
+                       Background="#01000000"
+                       VerticalAlignment="Center"
+                       FontSize="11.5"
+                       FontWeight="SemiBold"
+                       Effect="{StaticResource FloatingTextShadow}" />
+        </Grid>
     </Grid>
 </Window>

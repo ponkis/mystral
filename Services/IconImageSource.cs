@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -7,21 +8,16 @@ namespace Mystral.Services;
 
 public static class IconImageSource
 {
-    private static readonly Dictionary<string, ImageSource> SiteImageCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, ImageSource> SiteImageCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, ImageSource> FrameCache = new(StringComparer.OrdinalIgnoreCase);
 
     public static ImageSource LoadSiteImage(string relativePath)
     {
         var normalizedPath = relativePath.TrimStart('/', '\\').Replace('\\', '/');
-        if (SiteImageCache.TryGetValue(normalizedPath, out var cached))
-        {
-            return cached;
-        }
-
-        var source = normalizedPath.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)
-            ? LoadBestFrame(normalizedPath)
-            : LoadBitmap(normalizedPath);
-        SiteImageCache[normalizedPath] = source;
-        return source;
+        return SiteImageCache.GetOrAdd(normalizedPath, static key =>
+            key.EndsWith(".ico", StringComparison.OrdinalIgnoreCase)
+                ? LoadBestFrame(key)
+                : LoadBitmap(key));
     }
 
     public static ImageSource LoadBestFrame(string relativePath)
@@ -52,28 +48,32 @@ public static class IconImageSource
     private static ImageSource LoadFrame(string relativePath, int? targetSize)
     {
         var normalizedPath = relativePath.TrimStart('/', '\\').Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
-        var iconPath = Path.Combine(AppContext.BaseDirectory, normalizedPath);
+        var cacheKey = targetSize is { } size ? $"{normalizedPath}|{size}" : normalizedPath;
+        return FrameCache.GetOrAdd(cacheKey, _ =>
+        {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, normalizedPath);
 
-        var decoder = BitmapDecoder.Create(
-            new Uri(iconPath, UriKind.Absolute),
-            BitmapCreateOptions.PreservePixelFormat,
-            BitmapCacheOption.OnLoad);
+            var decoder = BitmapDecoder.Create(
+                new Uri(iconPath, UriKind.Absolute),
+                BitmapCreateOptions.PreservePixelFormat,
+                BitmapCacheOption.OnLoad);
 
-        var frames = decoder.Frames;
-        var frame = targetSize is null
-            ? frames
-                .OrderByDescending(static candidate => candidate.PixelWidth * candidate.PixelHeight)
-                .ThenByDescending(static candidate => candidate.Format.BitsPerPixel)
-                .First()
-            : frames
-                .OrderBy(candidate => Math.Abs(candidate.PixelWidth - targetSize.Value) + Math.Abs(candidate.PixelHeight - targetSize.Value))
-                .ThenBy(candidate => candidate.PixelWidth < targetSize.Value || candidate.PixelHeight < targetSize.Value)
-                .ThenByDescending(static candidate => candidate.Format.BitsPerPixel)
-                .ThenBy(static candidate => candidate.PixelWidth * candidate.PixelHeight)
-                .First();
+            var frames = decoder.Frames;
+            var frame = targetSize is null
+                ? frames
+                    .OrderByDescending(static candidate => candidate.PixelWidth * candidate.PixelHeight)
+                    .ThenByDescending(static candidate => candidate.Format.BitsPerPixel)
+                    .First()
+                : frames
+                    .OrderBy(candidate => Math.Abs(candidate.PixelWidth - targetSize.Value) + Math.Abs(candidate.PixelHeight - targetSize.Value))
+                    .ThenBy(candidate => candidate.PixelWidth < targetSize.Value || candidate.PixelHeight < targetSize.Value)
+                    .ThenByDescending(static candidate => candidate.Format.BitsPerPixel)
+                    .ThenBy(static candidate => candidate.PixelWidth * candidate.PixelHeight)
+                    .First();
 
-        frame.Freeze();
-        return frame;
+            frame.Freeze();
+            return frame;
+        });
     }
 
     private static ImageSource LoadBitmap(string normalizedPath)

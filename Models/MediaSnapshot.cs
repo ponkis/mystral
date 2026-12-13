@@ -35,6 +35,23 @@ public sealed record MediaSnapshot(
     /// <summary>True while an online cover lookup for this track has not finished.</summary>
     public bool IsCoverArtPending { get; init; }
 
+    /// <summary>
+    /// Genres reported by the Windows media session (when the source player provides them).
+    /// </summary>
+    public IReadOnlyList<string> Genres { get; init; } = [];
+
+    /// <summary>
+    /// Resolved HTTPS URL of the track's online cover art (MusicBrainz / Cover Art Archive
+    /// or iTunes) when the online lookup succeeded.
+    /// </summary>
+    public string OnlineCoverArtUrl { get; init; } = string.Empty;
+
+    /// <summary>
+    /// True once the media session's online cover lookup finished (hit or miss) for this track,
+    /// allowing consumers like Discord Rich Presence to avoid duplicate lookups.
+    /// </summary>
+    public bool OnlineCoverArtResolved { get; init; }
+
     public static MediaSnapshot Empty { get; } = new(
         HasSession: false,
         Title: "No active track",

@@ -72,9 +72,10 @@ public sealed class MusicBrainzService : IDisposable
         }
     }
 
-    private readonly record struct ArtworkFetch(byte[]? Data, ArtworkFetchOutcome Outcome)
+    private readonly record struct ArtworkFetch(byte[]? Data, ArtworkFetchOutcome Outcome, string ResolvedUrl = "")
     {
-        public static ArtworkFetch Retrieved(byte[] data) => new(data, ArtworkFetchOutcome.Retrieved);
+        public static ArtworkFetch Retrieved(byte[] data, string resolvedUrl = "") =>
+            new(data, ArtworkFetchOutcome.Retrieved, resolvedUrl);
         public static readonly ArtworkFetch NotAvailable = new(null, ArtworkFetchOutcome.NotAvailable);
         public static readonly ArtworkFetch Failed = new(null, ArtworkFetchOutcome.Failed);
     }
@@ -170,6 +171,22 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var result = await FetchTrackCoverArtworkWithUrlAsync(
+            title, artist, album, duration, cancellationToken);
+        return result?.Data;
+    }
+
+    /// <summary>
+    /// Resolves the now-playing recording, downloads its release front cover,
+    /// and returns both the encoded image bytes and the final resolved HTTPS URL.
+    /// </summary>
+    public async Task<OnlineCoverArtLookupResult?> FetchTrackCoverArtworkWithUrlAsync(
+        string title,
+        string artist,
+        string album,
+        TimeSpan duration,
+        CancellationToken cancellationToken = default)
+    {
         var match = await FindRecordingAsync(
             title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
         if (match?.Release is null)
@@ -178,7 +195,38 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         var artwork = await FetchReleaseArtworkAsync(match.Release, cancellationToken, includeDisc: false);
-        return artwork.Cover.Data;
+        if (artwork.Cover.Outcome != ArtworkFetchOutcome.Retrieved || artwork.Cover.Data is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        return new OnlineCoverArtLookupResult(
+            artwork.Cover.Data,
+            artwork.Cover.ResolvedUrl,
+            "MusicBrainz");
+    }
+
+    /// <summary>
+    /// Resolves only the final HTTPS image URL of the now-playing recording's
+    /// release front cover without downloading the image body. Used when only a
+    /// remote URL is needed (for example Discord Rich Presence when in-app online
+    /// cover art is turned off).
+    /// </summary>
+    public async Task<string?> FetchTrackCoverArtworkUrlAsync(
+        string title,
+        string artist,
+        string album,
+        TimeSpan duration,
+        CancellationToken cancellationToken = default)
+    {
+        var match = await FindRecordingAsync(
+            title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
+        if (match?.Release is null)
+        {
+            return null;
+        }
+
+        return await ResolveReleaseCoverArtworkUrlAsync(match.Release, cancellationToken);
     }
 
     public static string BuildRecordingUrl(string? recordingId) =>
@@ -484,7 +532,7 @@ public sealed class MusicBrainzService : IDisposable
             .FirstOrDefault();
     }
 
-    private static bool AlbumTitleMatches(string? candidate, string requested)
+    internal static bool AlbumTitleMatches(string? candidate, string requested)
     {
         return MetadataTextEquals(candidate, requested)
             || MetadataTextEquals(
@@ -492,7 +540,7 @@ public sealed class MusicBrainzService : IDisposable
                 StripAlbumEditionQualifier(requested));
     }
 
-    private static string StripAlbumEditionQualifier(string value)
+    internal static string StripAlbumEditionQualifier(string value)
     {
         var current = value.Trim();
         while (true)
@@ -518,8 +566,13 @@ public sealed class MusicBrainzService : IDisposable
 
     private static bool IsUnrequestedAlternateVersion(RecordingResult recording, string requestedTitle)
     {
-        var labels = AlternateVersionLabels($"{recording.Title} {recording.Disambiguation}");
-        return labels.Count > 0 && !labels.IsSubsetOf(AlternateVersionLabels(requestedTitle));
+        return HasUnrequestedAlternateVersion($"{recording.Title} {recording.Disambiguation}", requestedTitle);
+    }
+
+    internal static bool HasUnrequestedAlternateVersion(string? candidateText, string? requestedTitle)
+    {
+        var labels = AlternateVersionLabels(candidateText ?? string.Empty);
+        return labels.Count > 0 && !labels.IsSubsetOf(AlternateVersionLabels(requestedTitle ?? string.Empty));
     }
 
     private static HashSet<string> AlternateVersionLabels(string value)
@@ -553,14 +606,17 @@ public sealed class MusicBrainzService : IDisposable
         var metadataFailed = false;
         try
         {
-            using var response = await SendArtworkRequestAsync(
+            var (response, _) = await SendArtworkRequestAsync(
                 new Uri($"https://coverartarchive.org/release/{release.Id}/"),
                 "application/json",
                 cancellationToken);
-            if (response.StatusCode != HttpStatusCode.NotFound)
+            using (response)
             {
-                response.EnsureSuccessStatusCode();
-                payload = await response.Content.ReadFromJsonAsync<CoverArtResponse>(cancellationToken: cancellationToken);
+                if (response.StatusCode != HttpStatusCode.NotFound)
+                {
+                    response.EnsureSuccessStatusCode();
+                    payload = await response.Content.ReadFromJsonAsync<CoverArtResponse>(cancellationToken: cancellationToken);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -660,6 +716,146 @@ public sealed class MusicBrainzService : IDisposable
             "release-group", releaseGroupId, "cover-release-group-front", releaseId, cancellationToken);
     }
 
+    private async Task<string?> ResolveReleaseCoverArtworkUrlAsync(
+        ReleaseResult release,
+        CancellationToken cancellationToken)
+    {
+        CoverArtResponse? payload = null;
+        try
+        {
+            var (response, _) = await SendArtworkRequestAsync(
+                new Uri($"https://coverartarchive.org/release/{release.Id}/"),
+                "application/json",
+                cancellationToken);
+            using (response)
+            {
+                if (response.StatusCode != HttpStatusCode.NotFound)
+                {
+                    response.EnsureSuccessStatusCode();
+                    payload = await response.Content.ReadFromJsonAsync<CoverArtResponse>(cancellationToken: cancellationToken);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalArtworkFailure(ex))
+        {
+            _diagnostics.RecordArtworkFailure(
+                "metadata-url", release.Id, ArtworkOriginHost, ExtractStatusCode(ex), ex.GetType().Name);
+        }
+
+        var front = payload?.Images.FirstOrDefault(image => image.Approved && image.Front)
+            ?? payload?.Images.FirstOrDefault(image => image.Approved && image.Types.Contains("Front", StringComparer.OrdinalIgnoreCase));
+        if (front is not null)
+        {
+            var candidates = new[]
+            {
+                front.Thumbnails.GetValueOrDefault("500"),
+                front.Thumbnails.GetValueOrDefault("1200"),
+                front.Image
+            };
+            var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var candidate in candidates)
+            {
+                if (string.IsNullOrWhiteSpace(candidate)
+                    || !attempted.Add(candidate)
+                    || !Uri.TryCreate(candidate, UriKind.Absolute, out var uri))
+                {
+                    continue;
+                }
+
+                var resolved = await TryResolveArtworkImageUrlAsync(uri, "cover-indexed-url", release.Id, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(resolved))
+                {
+                    return resolved;
+                }
+            }
+        }
+
+        var releaseFrontUrl = await TryResolveArtworkImageUrlAsync(
+            new Uri($"https://coverartarchive.org/release/{release.Id}/front-500"),
+            "cover-release-front-url",
+            release.Id,
+            cancellationToken);
+        if (!string.IsNullOrWhiteSpace(releaseFrontUrl))
+        {
+            return releaseFrontUrl;
+        }
+
+        var releaseGroupId = release.ReleaseGroup?.Id;
+        if (string.IsNullOrWhiteSpace(releaseGroupId))
+        {
+            return null;
+        }
+
+        return await TryResolveArtworkImageUrlAsync(
+            new Uri($"https://coverartarchive.org/release-group/{releaseGroupId}/front-500"),
+            "cover-release-group-front-url",
+            release.Id,
+            cancellationToken);
+    }
+
+    private async Task<string?> TryResolveArtworkImageUrlAsync(
+        Uri uri,
+        string stage,
+        string? releaseId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (response, finalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken, HttpMethod.Head);
+            using (response)
+            {
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return null;
+                }
+
+                if (response.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotImplemented)
+                {
+                    var (getResponse, getFinalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken, HttpMethod.Get);
+                    using (getResponse)
+                    {
+                        if (getResponse.StatusCode == HttpStatusCode.NotFound)
+                        {
+                            return null;
+                        }
+
+                        getResponse.EnsureSuccessStatusCode();
+                        ValidateArtworkContentType(getResponse);
+                        return getFinalUri.AbsoluteUri;
+                    }
+                }
+
+                response.EnsureSuccessStatusCode();
+                ValidateArtworkContentType(response);
+                return finalUri.AbsoluteUri;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalArtworkFailure(ex))
+        {
+            _diagnostics.RecordArtworkFailure(stage, releaseId, uri.Host, ExtractStatusCode(ex), ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private static void ValidateArtworkContentType(HttpResponseMessage response)
+    {
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (!string.IsNullOrWhiteSpace(mediaType)
+            && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(mediaType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The artwork service returned an invalid image.");
+        }
+    }
+
     private async Task<ArtworkFetch> TryDownloadFrontAsync(
         string entity,
         string id,
@@ -670,14 +866,19 @@ public sealed class MusicBrainzService : IDisposable
         var uri = new Uri($"https://coverartarchive.org/{entity}/{id}/front-500");
         try
         {
-            using var response = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            var (response, finalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
+            using (response)
             {
-                return ArtworkFetch.NotAvailable;
-            }
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    return ArtworkFetch.NotAvailable;
+                }
 
-            response.EnsureSuccessStatusCode();
-            return ArtworkFetch.Retrieved(await ReadArtworkBytesAsync(response, cancellationToken));
+                response.EnsureSuccessStatusCode();
+                return ArtworkFetch.Retrieved(
+                    await ReadArtworkBytesAsync(response, cancellationToken),
+                    finalUri.AbsoluteUri);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -715,14 +916,19 @@ public sealed class MusicBrainzService : IDisposable
 
             try
             {
-                using var response = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
-                if (response.StatusCode == HttpStatusCode.NotFound)
+                var (response, finalUri) = await SendArtworkRequestAsync(uri, "image/*", cancellationToken);
+                using (response)
                 {
-                    continue;
-                }
+                    if (response.StatusCode == HttpStatusCode.NotFound)
+                    {
+                        continue;
+                    }
 
-                response.EnsureSuccessStatusCode();
-                return ArtworkFetch.Retrieved(await ReadArtworkBytesAsync(response, cancellationToken));
+                    response.EnsureSuccessStatusCode();
+                    return ArtworkFetch.Retrieved(
+                        await ReadArtworkBytesAsync(response, cancellationToken),
+                        finalUri.AbsoluteUri);
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -739,19 +945,22 @@ public sealed class MusicBrainzService : IDisposable
         return failed ? ArtworkFetch.Failed : ArtworkFetch.NotAvailable;
     }
 
-    private async Task<HttpResponseMessage> SendArtworkRequestAsync(
+    private async Task<(HttpResponseMessage Response, Uri FinalUri)> SendArtworkRequestAsync(
         Uri uri,
         string accept,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        HttpMethod? method = null)
     {
+        var effectiveMethod = method ?? HttpMethod.Get;
         var target = NormalizeArtworkUri(uri);
         ThrowIfArtworkBackoffActive();
         for (var attempt = 1; ; attempt++)
         {
             HttpResponseMessage response;
+            Uri finalUri;
             try
             {
-                response = await SendArtworkRequestOnceAsync(target, accept, cancellationToken);
+                (response, finalUri) = await SendArtworkRequestOnceAsync(target, accept, effectiveMethod, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -767,7 +976,7 @@ public sealed class MusicBrainzService : IDisposable
 
             if (attempt >= MaxArtworkAttempts || !IsTransientArtworkStatus(response.StatusCode))
             {
-                return response;
+                return (response, finalUri);
             }
 
             // Cover Art Archive / Internet Archive can answer with a transient 429/503;
@@ -776,7 +985,7 @@ public sealed class MusicBrainzService : IDisposable
             var delay = GetArtworkRetryDelay(response, attempt);
             if (delay is null)
             {
-                return response;
+                return (response, finalUri);
             }
 
             response.Dispose();
@@ -787,15 +996,16 @@ public sealed class MusicBrainzService : IDisposable
         }
     }
 
-    private async Task<HttpResponseMessage> SendArtworkRequestOnceAsync(
+    private async Task<(HttpResponseMessage Response, Uri FinalUri)> SendArtworkRequestOnceAsync(
         Uri target,
         string accept,
+        HttpMethod method,
         CancellationToken cancellationToken)
     {
         var current = target;
         for (var redirectCount = 0; redirectCount <= MaxArtworkRedirects; redirectCount++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            using var request = new HttpRequestMessage(method, current);
             request.Headers.Accept.ParseAdd(accept);
             var response = await _httpClient.SendAsync(
                 request,
@@ -803,7 +1013,7 @@ public sealed class MusicBrainzService : IDisposable
                 cancellationToken);
             if (!IsRedirect(response.StatusCode))
             {
-                return response;
+                return (response, current);
             }
 
             var location = response.Headers.Location;
@@ -2137,7 +2347,7 @@ public sealed class MusicBrainzService : IDisposable
         return string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool TitleMatches(string? candidate, string? requested)
+    internal static bool TitleMatches(string? candidate, string? requested)
     {
         return MetadataTextEquals(candidate, requested)
             || MetadataTextEquals(
@@ -2176,14 +2386,14 @@ public sealed class MusicBrainzService : IDisposable
 
     private static readonly string[] ArtistListSeparators = [", ", " & ", "; ", " / ", " x "];
 
-    private static bool MetadataTextEquals(string? left, string? right)
+    internal static bool MetadataTextEquals(string? left, string? right)
     {
         var normalizedLeft = NormalizeMetadataText(left);
         return normalizedLeft.Length > 0
             && string.Equals(normalizedLeft, NormalizeMetadataText(right), StringComparison.Ordinal);
     }
 
-    private static string NormalizeMetadataText(string? value)
+    internal static string NormalizeMetadataText(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
@@ -2211,7 +2421,7 @@ public sealed class MusicBrainzService : IDisposable
         return normalized.ToString();
     }
 
-    private static string StripFeaturingQualifier(string value)
+    internal static string StripFeaturingQualifier(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {

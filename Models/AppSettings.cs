@@ -10,6 +10,7 @@ public sealed record class AppSettings
     public AppearanceSettings Appearance { get; set; } = new();
     public SocialSettings Social { get; set; } = new();
     public ListenBrainzSettings ListenBrainz { get; set; } = new();
+    public DiscordRichPresenceSettings DiscordRichPresence { get; set; } = new();
     public MediaSourceSettings MediaSource { get; set; } = new();
 }
 
@@ -178,6 +179,57 @@ public sealed record class ListenBrainzSettings
 {
     /// <summary>Send finished plays and the song playing now while connected.</summary>
     public bool SendPlays { get; set; } = true;
+}
+
+/// <summary>
+/// Live "Listening to" status broadcast over Discord's local Rich Presence IPC
+/// using the user's own Discord Application ID (Settings → Discord).
+/// </summary>
+public sealed record class DiscordRichPresenceSettings
+{
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Discord Application ID (numeric snowflake) created by the user in the
+    /// Discord Developer Portal. Public identifier, not a secret token.
+    /// </summary>
+    public string ApplicationId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// When enabled, classical pieces display their MusicBrainz work/recording
+    /// composer instead of the performer on Discord Rich Presence.
+    /// </summary>
+    public bool TreatComposerAsArtist { get; set; }
+
+    [JsonIgnore]
+    public bool HasValidApplicationId => IsValidApplicationId(ApplicationId);
+
+    [JsonIgnore]
+    public bool IsValid => !Enabled || HasValidApplicationId;
+
+    public static string NormalizeApplicationId(string? value)
+    {
+        return (value ?? string.Empty).Trim();
+    }
+
+    public static bool IsValidApplicationId(string? value)
+    {
+        var normalized = NormalizeApplicationId(value);
+        if (normalized.Length is < 17 or > 20)
+        {
+            return false;
+        }
+
+        foreach (var ch in normalized)
+        {
+            if (!char.IsAsciiDigit(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 public enum MediaAppMatchKind

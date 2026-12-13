@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
     private readonly LastFmService _lastFmService;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly ListenBrainzConnectionService _listenBrainzService;
+    private readonly DiscordRichPresenceService _discordRichPresenceService;
     private readonly MediaSessionService _mediaSessionService;
     private readonly MediaAppDiscoveryService _mediaAppDiscoveryService = new();
     private readonly Dictionary<string, MediaAppRule> _selectedSourceRules = new(StringComparer.Ordinal);
@@ -50,6 +51,8 @@ public partial class SettingsWindow : Window
     private ImageSource? _socialProfileImage;
     private SocialProfilePresence _socialFramePresence;
     private int _socialAvatarGeneration;
+    private int _mediaSourcesRefreshGeneration;
+    private bool _isWindowClosed;
     private Color _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
 
     internal event EventHandler? CloseRequestCanceled;
@@ -59,12 +62,14 @@ public partial class SettingsWindow : Window
         LastFmService lastFmService,
         GlobeConnectionService globeConnectionService,
         ListenBrainzConnectionService listenBrainzService,
+        DiscordRichPresenceService discordRichPresenceService,
         MediaSessionService mediaSessionService)
     {
         _settingsService = settingsService;
         _lastFmService = lastFmService;
         _globeConnectionService = globeConnectionService;
         _listenBrainzService = listenBrainzService;
+        _discordRichPresenceService = discordRichPresenceService;
         _mediaSessionService = mediaSessionService;
 
         InitializeComponent();
@@ -76,8 +81,10 @@ public partial class SettingsWindow : Window
         SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
         StatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         SourcesStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        DiscordStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         _globeConnectionService.StateChanged += GlobeConnectionService_StateChanged;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
+        _discordRichPresenceService.StateChanged += DiscordRichPresenceService_StateChanged;
         _settingsService.SettingsChanged += SettingsService_SettingsChanged;
         LoadSettings();
         CategoriesListBox.SelectedItem = LastFmCategoryItem;
@@ -85,11 +92,14 @@ public partial class SettingsWindow : Window
         LocalScrobbleCacheService.Instance.ScrobbleAdded += LocalScrobbleCache_ScrobbleAdded;
         Closed += (s, e) =>
         {
+            _isWindowClosed = true;
+            _mediaSourcesRefreshGeneration++;
             CancelSocialSignIn(restoreProfile: false);
             _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
             _globeConnectionService.StateChanged -= GlobeConnectionService_StateChanged;
             _listenBrainzService.StateChanged -= ListenBrainzService_StateChanged;
+            _discordRichPresenceService.StateChanged -= DiscordRichPresenceService_StateChanged;
             StopScrobblingConnectingAnimation();
             _settingsService.SettingsChanged -= SettingsService_SettingsChanged;
             LocalScrobbleCacheService.Instance.ScrobbleAdded -= LocalScrobbleCache_ScrobbleAdded;
@@ -183,6 +193,9 @@ public partial class SettingsWindow : Window
         SendPlaysToServerCheckBox.IsChecked = settings.ListenBrainz.SendPlays;
         ScrobblingServerBox.Text = _listenBrainzService.LastServerText;
         UpdateScrobblingPanel(animate: false);
+        EnableDiscordRichPresenceCheckBox.IsChecked = settings.DiscordRichPresence.Enabled;
+        DiscordApplicationIdBox.Text = settings.DiscordRichPresence.ApplicationId;
+        DiscordTreatComposerAsArtistCheckBox.IsChecked = settings.DiscordRichPresence.TreatComposerAsArtist;
         ListenToAllAppsRadio.IsChecked = !settings.MediaSource.LockToSelectedApps;
         LockToSelectedAppsRadio.IsChecked = settings.MediaSource.LockToSelectedApps;
         _selectedSourceRules.Clear();
@@ -192,7 +205,7 @@ public partial class SettingsWindow : Window
             _selectedSourceRules[rule.CanonicalKey] = rule;
             _knownSourceRules[rule.CanonicalKey] = rule;
         }
-        RefreshMediaSourcesList();
+        UpdateSelectedSourcesCount();
         _ = LoadScrobblingAvatarAsync();
         if (_socialProfile is not null)
         {
@@ -203,6 +216,7 @@ public partial class SettingsWindow : Window
         _hasUnsavedChanges = false;
         UpdateLastFmFieldStates();
         UpdateLastFmStatus();
+        UpdateDiscordStatus();
         UpdateMediaSourcesStatus();
         UpdateDirtyStatus();
     }
@@ -223,6 +237,7 @@ public partial class SettingsWindow : Window
         
         LastFmPanel.Visibility = selectedItem == LastFmCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         ScrobblingPanel.Visibility = selectedItem == ScrobblingCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        DiscordPanel.Visibility = selectedItem == DiscordCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         SourcesPanel.Visibility = selectedItem == SourcesCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         BehaviorPanel.Visibility = selectedItem == BehaviorCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         AppearancePanel.Visibility = selectedItem == AppearanceCategoryItem ? Visibility.Visible : Visibility.Collapsed;
@@ -241,11 +256,17 @@ public partial class SettingsWindow : Window
             SettingsTitleText.Text = "Scrobbling";
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/instrumental.ico", 16);
         }
+        else if (selectedItem == DiscordCategoryItem)
+        {
+            SettingsTitleText.Text = "Discord";
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/user.ico", 16);
+            UpdateDiscordStatus();
+        }
         else if (selectedItem == SourcesCategoryItem)
         {
             SettingsTitleText.Text = "Sources";
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/ico.ico", 16);
-            RefreshMediaSourcesList();
+            _ = RefreshMediaSourcesListAsync();
         }
         else if (selectedItem == BehaviorCategoryItem)
         {
@@ -408,6 +429,7 @@ public partial class SettingsWindow : Window
         var current = CreateSettingsFromFields();
         _hasUnsavedChanges = current != _settingsService.Settings;
         UpdateLastFmStatus();
+        UpdateDiscordStatus();
         UpdateMediaSourcesStatus();
         UpdateDirtyStatus();
     }
@@ -424,9 +446,14 @@ public partial class SettingsWindow : Window
         if (!CanSave(settings))
         {
             UpdateLastFmStatus();
+            UpdateDiscordStatus();
             UpdateMediaSourcesStatus();
             UpdateDirtyStatus();
-            if (!settings.MediaSource.IsValid)
+            if (!settings.DiscordRichPresence.IsValid)
+            {
+                CategoriesListBox.SelectedItem = DiscordCategoryItem;
+            }
+            else if (!settings.MediaSource.IsValid)
             {
                 CategoriesListBox.SelectedItem = SourcesCategoryItem;
             }
@@ -468,10 +495,11 @@ public partial class SettingsWindow : Window
             }
             _hasUnsavedChanges = false;
             UpdateLastFmStatus();
+            UpdateDiscordStatus();
             UpdateMediaSourcesStatus();
             if (CategoriesListBox.SelectedItem == SourcesCategoryItem)
             {
-                RefreshMediaSourcesList();
+                _ = RefreshMediaSourcesListAsync();
             }
             UpdateDirtyStatus();
             if (showSuccess)
@@ -546,6 +574,12 @@ public partial class SettingsWindow : Window
                 // Like globe's, a choice that outlasts the connection.
                 SendPlays = SendPlaysToServerCheckBox.IsChecked == true
             },
+            DiscordRichPresence = new DiscordRichPresenceSettings
+            {
+                Enabled = EnableDiscordRichPresenceCheckBox.IsChecked == true,
+                ApplicationId = DiscordRichPresenceSettings.NormalizeApplicationId(DiscordApplicationIdBox.Text),
+                TreatComposerAsArtist = DiscordTreatComposerAsArtistCheckBox.IsChecked == true
+            },
             MediaSource = new MediaSourceSettings
             {
                 LockToSelectedApps = LockToSelectedAppsRadio.IsChecked == true,
@@ -571,7 +605,7 @@ public partial class SettingsWindow : Window
 
     private void RefreshSourcesButton_Click(object sender, RoutedEventArgs e)
     {
-        RefreshMediaSourcesList();
+        _ = RefreshMediaSourcesListAsync();
     }
 
     private void AddSourceAppButton_Click(object sender, RoutedEventArgs e)
@@ -623,7 +657,7 @@ public partial class SettingsWindow : Window
 
         if (addedAny)
         {
-            RefreshMediaSourcesList();
+            _ = RefreshMediaSourcesListAsync();
             RefreshDirtyState();
         }
     }
@@ -661,21 +695,51 @@ public partial class SettingsWindow : Window
         var key = item.Rule.CanonicalKey;
         _selectedSourceRules.Remove(key);
         _knownSourceRules.Remove(key);
-        RefreshMediaSourcesList();
+        _ = RefreshMediaSourcesListAsync();
         RefreshDirtyState();
     }
 
-    private void RefreshMediaSourcesList()
+    private async Task RefreshMediaSourcesListAsync()
     {
-        var discovered = _mediaAppDiscoveryService.DiscoverApps(
-            _mediaSessionService,
-            _selectedSourceRules.Values.ToArray(),
-            _knownSourceRules.Values.ToArray());
+        var generation = ++_mediaSourcesRefreshGeneration;
+        var selectedSnapshot = _selectedSourceRules.Values.ToArray();
+        var knownSnapshot = _knownSourceRules.Values.ToArray();
+
+        IReadOnlyList<DiscoveredMediaApp> discovered;
+        ImageSource[] icons;
+        try
+        {
+            (discovered, icons) = await Task.Run(() =>
+            {
+                var apps = _mediaAppDiscoveryService.DiscoverApps(
+                    _mediaSessionService,
+                    selectedSnapshot,
+                    knownSnapshot);
+                var resolvedIcons = new ImageSource[apps.Count];
+                for (var i = 0; i < apps.Count; i++)
+                {
+                    resolvedIcons[i] = _mediaAppDiscoveryService.ResolveIcon(apps[i]);
+                }
+
+                return (apps, resolvedIcons);
+            });
+        }
+        catch
+        {
+            return;
+        }
+
+        if (_isWindowClosed || generation != _mediaSourcesRefreshGeneration)
+        {
+            return;
+        }
 
         var rows = new List<MediaSourceRowItem>(discovered.Count);
-        foreach (var app in discovered)
+        for (var i = 0; i < discovered.Count; i++)
         {
-            if (app.IsSelected)
+            var app = discovered[i];
+            var isSelected = _selectedSourceRules.ContainsKey(app.Rule.CanonicalKey);
+            if (isSelected)
             {
                 _selectedSourceRules[app.Rule.CanonicalKey] = app.Rule;
                 _knownSourceRules[app.Rule.CanonicalKey] = app.Rule;
@@ -691,8 +755,8 @@ public partial class SettingsWindow : Window
                 StatusText = app.StatusText,
                 StatusBrush = GetSourceStatusBrush(app.Presence),
                 ToolTipText = tooltip,
-                Icon = _mediaAppDiscoveryService.ResolveIcon(app),
-                IsSelected = app.IsSelected,
+                Icon = icons[i],
+                IsSelected = isSelected,
                 CanRemove = app.Presence == DiscoveredMediaAppPresence.NotRunning
             });
         }
@@ -1840,6 +1904,83 @@ public partial class SettingsWindow : Window
             : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
     }
 
+    private void DiscordRichPresenceService_StateChanged(object? sender, EventArgs e)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => DiscordRichPresenceService_StateChanged(sender, e));
+            return;
+        }
+
+        if (_isWindowClosed)
+        {
+            return;
+        }
+
+        UpdateDiscordStatus();
+    }
+
+    private void OpenDiscordDeveloperPortal_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "https://discord.com/developers/applications",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppDialogWindow.ShowWarning(this, "Could not open browser", ex.Message);
+        }
+    }
+
+    private void UpdateDiscordStatus()
+    {
+        var draft = CreateSettingsFromFields().DiscordRichPresence;
+        var saved = _settingsService.Settings.DiscordRichPresence;
+
+        if (!draft.Enabled)
+        {
+            SetDiscordStatus("Discord Rich Presence is off.", isWarning: false);
+            return;
+        }
+
+        if (!draft.HasValidApplicationId)
+        {
+            SetDiscordStatus(
+                "Enter a valid Discord Application ID (17\u201320 digits) before enabling Rich Presence.",
+                isWarning: true);
+            return;
+        }
+
+        if (draft != saved)
+        {
+            SetDiscordStatus(
+                "Save settings to connect to Discord with this Application ID.",
+                isWarning: false);
+            return;
+        }
+
+        var state = _discordRichPresenceService.State;
+        SetDiscordStatus(
+            state.StatusMessage,
+            isWarning: state.Status is DiscordPresenceConnectionStatus.Error
+                or DiscordPresenceConnectionStatus.InvalidConfiguration);
+    }
+
+    private void SetDiscordStatus(string message, bool isWarning)
+    {
+        DiscordStatusText.Text = message;
+        DiscordStatusText.Foreground = isWarning
+            ? System.Windows.Media.Brushes.DarkRed
+            : System.Windows.Media.Brushes.DimGray;
+        DiscordStatusIcon.Source = isWarning
+            ? IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png")
+            : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+    }
+
     private void UpdateDirtyStatus()
     {
         var settings = CreateSettingsFromFields();
@@ -1849,15 +1990,18 @@ public partial class SettingsWindow : Window
             : _hasUnsavedChanges
                 ? CanSave(settings)
                     ? "Unsaved changes"
-                    : !settings.MediaSource.IsValid
-                        ? "Select at least one app"
-                        : "Complete required fields"
+                    : !settings.DiscordRichPresence.IsValid
+                        ? "Enter a valid Discord App ID"
+                        : !settings.MediaSource.IsValid
+                            ? "Select at least one app"
+                            : "Complete required fields"
                 : string.Empty;
     }
 
     private static bool CanSave(AppSettings settings)
     {
         return (!settings.LastFm.Enabled || settings.LastFm.IsConfigured)
+            && settings.DiscordRichPresence.IsValid
             && settings.MediaSource.IsValid;
     }
 

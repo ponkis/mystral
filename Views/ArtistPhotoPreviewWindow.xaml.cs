@@ -123,7 +123,7 @@ public partial class ArtistPhotoPreviewWindow : Window
             ScaleTransform.ScaleYProperty,
             new DoubleAnimation(0.96, 1, duration) { EasingFunction = easing },
             HandoffBehavior.SnapshotAndReplace);
-        RootCard.BeginAnimation(
+        WindowContainer.BeginAnimation(
             OpacityProperty,
             new DoubleAnimation(0, 1, duration) { EasingFunction = easing },
             HandoffBehavior.SnapshotAndReplace);
@@ -159,7 +159,7 @@ public partial class ArtistPhotoPreviewWindow : Window
             _isCloseCommitted = true;
             Close();
         };
-        RootCard.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
+        WindowContainer.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void BuildThumbnailStrip()

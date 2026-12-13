@@ -119,6 +119,7 @@
                  SelectionChanged="CategoriesListBox_SelectionChanged">
             <ListBoxItem x:Name="LastFmCategoryItem" Height="28" Content="Last.fm" />
             <ListBoxItem x:Name="ScrobblingCategoryItem" Height="28" Content="Scrobbling" />
+            <ListBoxItem x:Name="DiscordCategoryItem" Height="28" Content="Discord" />
             <ListBoxItem x:Name="SourcesCategoryItem" Height="28" Content="Sources" />
             <ListBoxItem x:Name="BehaviorCategoryItem" Height="28" Content="Behavior" />
             <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="Appearance" />
@@ -392,7 +393,7 @@
                     <CheckBox x:Name="PreferOnlineCoverArtCheckBox"
                               Margin="0,8,0,0"
                               Content="Prefer online cover art"
-                              ToolTip="Show the album's cover from MusicBrainz instead of the one the media app provides. Keeps the app's cover unless the same artist and album are found."
+                              ToolTip="Show the album's cover from MusicBrainz or iTunes instead of the one the media app provides. Keeps the app's cover unless the same artist and album are found."
                               Click="SettingsControl_Changed" />
                     <TextBlock Margin="0,18,0,0"
                                FontWeight="Bold"
@@ -768,6 +769,63 @@
                                   Content="Send what I play"
                                   Click="SendPlaysToServerCheckBox_Click" />
                     </StackPanel>
+                </StackPanel>
+
+                <StackPanel x:Name="DiscordPanel"
+                            Visibility="Collapsed">
+                    <TextBlock FontWeight="Bold"
+                               Text="Discord Rich Presence" />
+                    <TextBlock Margin="0,5,0,12"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Broadcast what you're listening to on your Discord profile with online cover art, track details, and a live progress bar. Presence disappears automatically when paused." />
+
+                    <CheckBox x:Name="EnableDiscordRichPresenceCheckBox"
+                              Margin="0,0,0,12"
+                              Content="Enable Discord Rich Presence"
+                              Click="SettingsControl_Changed" />
+
+                    <TextBlock Text="Discord Application ID"
+                               IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
+                    <TextBox x:Name="DiscordApplicationIdBox"
+                             Margin="0,4,0,6"
+                             Style="{StaticResource SettingTextBoxStyle}"
+                             TextChanged="SettingsControl_Changed"
+                             IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
+                    <TextBlock Margin="0,0,0,12"
+                               FontSize="11"
+                               Foreground="#555555"
+                               TextWrapping="Wrap">
+                        Create an app in the <Hyperlink Click="OpenDiscordDeveloperPortal_Click">Discord Developer Portal</Hyperlink> and paste its Application ID here. Whatever name you give that app in Discord is what appears as &quot;Listening to &lt;App Name&gt;&quot; on your profile.
+                    </TextBlock>
+
+                    <CheckBox x:Name="DiscordTreatComposerAsArtistCheckBox"
+                              Margin="0,0,0,4"
+                              Content="Treat composer as artist for classical music"
+                              Click="SettingsControl_Changed"
+                              IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
+                    <TextBlock Margin="18,0,0,12"
+                               FontSize="11"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="For classical pieces, looks up the composer on MusicBrainz and displays them instead of the performer on Discord." />
+
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Image x:Name="DiscordStatusIcon"
+                               Width="16"
+                               Height="16"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Top"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="DiscordStatusText"
+                                   Grid.Column="1"
+                                   Foreground="#555555"
+                                   TextWrapping="Wrap" />
+                    </Grid>
                 </StackPanel>
             </Grid>
             </ScrollViewer>
