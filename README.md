@@ -88,6 +88,9 @@ becomes the fixed tint for the main player and removes its cover-derived blurred
 backgrounds while the expanded view keeps showing the cover itself; the burn
 editor and track notifications continue using their own automatic artwork tint.
 Returning the theme to automatic restores the artwork tint and backgrounds.
+`Appearance` also includes an experimental `Side window controls` option (off by
+default) that places `Close` and `Minimize` vertically on the left side of the
+regular player and `Always on top` and `Fullscreen` vertically on the right.
 
 Mystral's custom title bars place the available Close and Minimize controls on
 the left, keep window-specific actions such as Always on top and Fullscreen on

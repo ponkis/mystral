@@ -164,6 +164,7 @@ public partial class SettingsWindow : Window
             PlayerThemeComboBox.SelectedIndex = 0;
         }
         UpdatePlayerThemeControls();
+        SideActionButtonsCheckBox.IsChecked = settings.Appearance.CompactSideActionButtons;
         var globeState = _globeConnectionService.State;
         _isSocialAccountLinked = globeState.IsLinked;
         _isSocialSharingAvailable = globeState.CanShare;
@@ -488,7 +489,8 @@ public partial class SettingsWindow : Window
                         _selectedPlayerThemeColor.R,
                         _selectedPlayerThemeColor.G,
                         _selectedPlayerThemeColor.B)
-                    : string.Empty
+                    : string.Empty,
+                CompactSideActionButtons = SideActionButtonsCheckBox.IsChecked == true
             },
             Social = new SocialSettings
             {

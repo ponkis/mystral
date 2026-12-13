@@ -89,6 +89,12 @@ public sealed record class AppearanceSettings
     /// </summary>
     public string PlayerThemeColor { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Places the regular player's window buttons on the left and right sides
+    /// of the media card instead of above it.
+    /// </summary>
+    public bool CompactSideActionButtons { get; set; }
+
     public static string NormalizePlayerThemeColor(string? value)
     {
         return TryParsePlayerThemeColor(value, out var red, out var green, out var blue)

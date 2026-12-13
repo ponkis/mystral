@@ -293,6 +293,18 @@
                                 Content="Choose color..."
                                 Click="ChoosePlayerThemeColorButton_Click" />
                     </StackPanel>
+
+                    <TextBlock Margin="0,18,0,0"
+                               FontWeight="Bold"
+                               Text="Experimental" />
+                    <CheckBox x:Name="SideActionButtonsCheckBox"
+                              Margin="0,8,0,0"
+                              Content="Side window controls"
+                              Click="SettingsControl_Changed" />
+                    <TextBlock Margin="0,5,0,0"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Place Close and Minimize on the left and Always on top and Fullscreen on the right in the regular player." />
                 </StackPanel>
 
                 <StackPanel x:Name="SocialPanel"

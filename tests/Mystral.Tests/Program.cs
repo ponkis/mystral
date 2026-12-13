@@ -430,7 +430,8 @@ static class AppSettingsServiceTests
             },
             Appearance = new AppearanceSettings
             {
-                PlayerThemeColor = "  #a1b2c3  "
+                PlayerThemeColor = "  #a1b2c3  ",
+                CompactSideActionButtons = true
             },
             Social = new SocialSettings
             {
@@ -447,6 +448,7 @@ static class AppSettingsServiceTests
         Check.False(service.Settings.Behavior.AlwaysOnTop);
         Check.Equal(BurnLyricsProvider.Lrclib, service.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", service.Settings.Appearance.PlayerThemeColor);
+        Check.True(service.Settings.Appearance.CompactSideActionButtons);
         Check.True(service.Settings.Social.IsAccountLinked);
         Check.True(service.Settings.Social.AutomaticallyShareBurns);
 
@@ -463,6 +465,7 @@ static class AppSettingsServiceTests
         Check.False(reloaded.Settings.Behavior.AlwaysOnTop);
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
+        Check.True(reloaded.Settings.Appearance.CompactSideActionButtons);
         Check.False(reloaded.Settings.Social.IsAccountLinked);
         Check.True(reloaded.Settings.Social.AutomaticallyShareBurns);
 
@@ -478,6 +481,7 @@ static class AppSettingsServiceTests
         Check.NotNull(nullNested.Settings.Behavior);
         Check.NotNull(nullNested.Settings.Appearance);
         Check.Equal(string.Empty, nullNested.Settings.Appearance.PlayerThemeColor);
+        Check.False(nullNested.Settings.Appearance.CompactSideActionButtons);
         Check.NotNull(nullNested.Settings.Social);
         Check.Equal(
             BurnLyricsProvider.MusicBrainzAssisted,
@@ -496,6 +500,7 @@ static class AppSettingsServiceTests
         // Settings saved before the option existed keep the online-cover default.
         Check.True(invalidProvider.Settings.Behavior.PreferOnlineCoverArt);
         Check.Equal(string.Empty, invalidProvider.Settings.Appearance.PlayerThemeColor);
+        Check.False(invalidProvider.Settings.Appearance.CompactSideActionButtons);
 
         var legacyPath = Path.Combine(temp.Path, "legacy-settings.json");
         var legacyStore = new MemorySecureCredentialStore();
@@ -2563,6 +2568,7 @@ static class ModelTests
             new BehaviorSettings().BurnLyricsProvider);
         Check.Equal("#4A5258", AppearanceSettings.DefaultPlayerThemeColor);
         Check.Equal(string.Empty, new AppearanceSettings().PlayerThemeColor);
+        Check.False(new AppearanceSettings().CompactSideActionButtons);
         Check.Equal(
             "#0A7FFF",
             AppearanceSettings.FormatPlayerThemeColor(0x0A, 0x7F, 0xFF));
