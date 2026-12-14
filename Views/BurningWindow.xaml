@@ -1,8 +1,9 @@
-<Window x:Class="Mystral.Views.BurningWindow"
+<views:GlassToolWindow x:Class="Mystral.Views.BurningWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Mystral.Controls"
         xmlns:models="clr-namespace:Mystral.Models"
+        xmlns:views="clr-namespace:Mystral.Views"
         Title="Mystral"
         Icon="pack://siteoforigin:,,,/Resources/ico.ico"
         Width="650"
@@ -19,9 +20,7 @@
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI"
         SnapsToDevicePixels="True"
-        UseLayoutRounding="True"
-        Loaded="Window_Loaded"
-        Closing="Window_Closing">
+        UseLayoutRounding="True">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -587,4 +586,4 @@
             </Grid>
         </Border>
     </Grid>
-</Window>
+</views:GlassToolWindow>

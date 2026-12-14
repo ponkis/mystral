@@ -250,7 +250,7 @@ featured-credit, punctuation, accent, and store-edition differences while still
 requiring a confident match. Temporary lookup failures can be retried
 immediately and are tried again automatically after a short pause while the
 information surface remains open. When an artist
-has Wikimedia Commons photos (from MusicBrainz image relations, Wikidata, or a linked Commons category), Mystral shows the primary portrait without overlaying a caption and lists additional photos in the Artist tab's Photos gallery. Clicking the artist portrait or any gallery thumbnail opens a larger Aero glass photo preview panel with keyboard/arrow navigation, a thumbnail strip, higher-resolution sharpening, and attribution/Wikimedia Commons links. While the next artist's photo loads, the previous artist picture stays,
+has Wikimedia Commons photos (from MusicBrainz image relations, Wikidata, or a linked Commons category), Mystral shows the primary portrait without overlaying a caption and lists additional photos in the Artist tab's Photos gallery. Clicking the artist portrait or any gallery thumbnail opens a larger Aero glass photo preview window with keyboard/arrow navigation, a thumbnail strip, higher-resolution sharpening, and attribution/Wikimedia Commons links. While the next artist's photo loads, the previous artist picture stays,
 grayed and dimmed under a busy wheel, then fades to the new photo; the next song
 by the same artist keeps its photo as it is. An artist without a photo keeps a
 simple initials tile with the artist name.
@@ -342,7 +342,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.4</VersionPrefix>
+<VersionPrefix>2.4.5</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
