@@ -8005,6 +8005,24 @@ public partial class MainWindow : Window
             menu.Items.Add(lastFmItem);
         }
 
+        var globeState = _globeConnectionService.State;
+        if (hasTrack && globeState.IsLinked)
+        {
+            var postToGlobeItem = new MenuItem
+            {
+                Header = "Post to globe…",
+                Icon = CreateMenuIcon("Resources/globe.ico"),
+                IsEnabled = globeState.CanShare
+            };
+            if (!globeState.CanShare)
+            {
+                postToGlobeItem.ToolTip = "globe is unavailable right now.";
+            }
+
+            postToGlobeItem.Click += (_, _) => ShowPostToGlobeDialog();
+            menu.Items.Add(postToGlobeItem);
+        }
+
         menu.Items.Add(new Separator());
 
         var settingsItem = new MenuItem
@@ -8090,6 +8108,62 @@ public partial class MainWindow : Window
     private void ShowAboutWindow()
     {
         AppDialogWindow.ShowAbout(this, (owner, button) => SettingsWindow.CheckForUpdatesAsync(owner, showNoUpdateMessage: true, showErrors: true, button));
+    }
+
+    private void ShowPostToGlobeDialog()
+    {
+        var snapshot = Snapshot;
+        var globeState = _globeConnectionService.State;
+        if (!snapshot.HasSession
+            || string.IsNullOrWhiteSpace(snapshot.Title)
+            || !globeState.IsLinked
+            || !globeState.CanShare)
+        {
+            return;
+        }
+
+        GlobeSongPostResult? postResult;
+        PushDisableTopmost();
+        try
+        {
+            var dialog = new GlobePostWindow(
+                this,
+                snapshot,
+                _globeConnectionService,
+                _musicBrainzService);
+            postResult = dialog.ShowDialog() == true ? dialog.Result : null;
+        }
+        finally
+        {
+            PopRestoreTopmost();
+        }
+
+        if (postResult is null)
+        {
+            return;
+        }
+
+        var username = _globeConnectionService.State.Profile?.UsernameWithoutAt;
+        if (!string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(postResult.PostId))
+        {
+            var postUri = new Uri(
+                AppMetadata.GlobeBaseUri,
+                $"users/{Uri.EscapeDataString(username)}?post={Uri.EscapeDataString(postResult.PostId)}");
+            AppDialogWindow.ShowConfirmationWithLink(
+                this,
+                "Posted to globe",
+                "Your post is live on your globe profile.",
+                "View your post on globe",
+                postUri,
+                iconPath: "Resources/mail.ico");
+            return;
+        }
+
+        AppDialogWindow.ShowConfirmationWithIcon(
+            this,
+            "Posted to globe",
+            "Your post is live on your globe profile.",
+            "Resources/mail.ico");
     }
 
     // ───── Lifecycle ─────

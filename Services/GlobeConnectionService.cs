@@ -740,6 +740,77 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Posts the currently playing track with an optional caption and privacy
+    /// setting to the linked globe profile.
+    /// </summary>
+    public async Task<GlobeSongPostResult> CreateSongPostAsync(
+        GlobeSongPostRequest post,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentNullException.ThrowIfNull(post);
+        await _shareGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await CreateSongPostCoreAsync(post, cancellationToken);
+        }
+        finally
+        {
+            _shareGate.Release();
+        }
+    }
+
+    private async Task<GlobeSongPostResult> CreateSongPostCoreAsync(
+        GlobeSongPostRequest post,
+        CancellationToken cancellationToken)
+    {
+        var token = GetToken();
+        var state = State;
+        if (token is null || !state.IsLinked)
+        {
+            throw new GlobeNotLinkedException();
+        }
+
+        if (state.IsOffline)
+        {
+            _ = await ValidateAsync(cancellationToken);
+            token = GetToken();
+            state = State;
+            if (token is null || !state.IsLinked)
+            {
+                throw new GlobeNotLinkedException();
+            }
+        }
+
+        if (!state.CanShare)
+        {
+            throw new GlobeUnavailableException(OfflineMessage);
+        }
+
+        try
+        {
+            return await _apiClient.CreateSongPostAsync(token, post, cancellationToken);
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            ClearLocalLink(
+                GlobeLinkRevocationSource.PostRequest,
+                ex.Message,
+                notifyRevoked: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsServerUnavailable(ex))
+        {
+            MarkServerUnavailable(State.Profile, notifyUser: false);
+            throw new GlobeUnavailableException(OfflineMessage, ex);
+        }
+    }
+
+    /// <summary>
     /// Sends finished plays to globe's listening history, in requests of up to
     /// 500; returns how many globe did not have yet. Throws
     /// <see cref="GlobeNotLinkedException"/> or
@@ -1189,8 +1260,11 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             throw new InvalidDataException("The protected globe profile cache is invalid.");
         }
 
+        var postMaxLength = value.PostMaxLength > 0
+            ? Math.Min(value.PostMaxLength, 2000)
+            : GlobeSongPostRequest.DefaultMaximumCaptionLength;
         return new CachedGlobeProfile(
-            new GlobeProfile(username, value.Name, value.AvatarUrl, value.CdCount),
+            new GlobeProfile(username, value.Name, value.AvatarUrl, value.CdCount, postMaxLength),
             value.AvatarBytes.ToArray());
     }
 
@@ -1206,6 +1280,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                     Name = cache.Profile.Name,
                     AvatarUrl = cache.Profile.AvatarUrl,
                     CdCount = cache.Profile.CdCount,
+                    PostMaxLength = cache.Profile.PostMaxLength,
                     AvatarBytes = cache.AvatarBytes
                 }));
         }
@@ -1408,6 +1483,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         public string Name { get; init; } = string.Empty;
         public string AvatarUrl { get; init; } = string.Empty;
         public int CdCount { get; init; }
+        public int PostMaxLength { get; init; }
         public byte[] AvatarBytes { get; init; } = [];
     }
 }

@@ -327,6 +327,70 @@ public sealed class GlobeApiClient : IDisposable
             TryReadBoolean(root, "created", out var created) && created);
     }
 
+    internal async Task<GlobeSongPostResult> CreateSongPostAsync(
+        string token,
+        GlobeSongPostRequest post,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+
+        using var request = CreateJsonRequest(
+            HttpMethod.Post,
+            "api/mystral/song-posts",
+            new SongPostPayload
+            {
+                Track = post.Track,
+                Artist = post.Artist,
+                Album = string.IsNullOrWhiteSpace(post.Album) ? null : post.Album,
+                Text = string.IsNullOrWhiteSpace(post.Text) ? null : post.Text,
+                Visibility = post.VisibilityWireValue,
+                Url = string.IsNullOrWhiteSpace(post.TrackUrl) ? null : post.TrackUrl,
+                Cover = post.Cover is null ? null : CreateCoverDataUrl(post.Cover)
+            });
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", NormalizeToken(token));
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var errorCode = response.IsSuccessStatusCode ? string.Empty : ReadErrorCode(body);
+        if (response.StatusCode == HttpStatusCode.Unauthorized
+            || (response.StatusCode == HttpStatusCode.Forbidden && !IsAccountPostingRestrictionCode(errorCode)))
+        {
+            ThrowIfAuthenticationRejected(response);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateApiException(response, body, "globe couldn't post this track.");
+        }
+
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            throw new GlobeApiException("globe didn't confirm that your post was created.");
+        }
+
+        using var document = ParseJson(body, "globe returned an invalid song post response.");
+        var root = UnwrapData(document.RootElement);
+        if (!ReadBoolean(root, "posted"))
+        {
+            throw new GlobeApiException("globe didn't confirm that your post was created.");
+        }
+
+        var postId = ReadString(root, "post_id", "postId");
+        if (string.IsNullOrWhiteSpace(postId)
+            && root.TryGetProperty("post", out var savedPost)
+            && savedPost.ValueKind == JsonValueKind.Object)
+        {
+            postId = ReadString(savedPost, "id");
+        }
+
+        if (string.IsNullOrWhiteSpace(postId))
+        {
+            throw new GlobeApiException("globe returned an incomplete post response.");
+        }
+
+        return new GlobeSongPostResult(postId, "Posted to your globe profile.");
+    }
+
     /// <summary>
     /// Sends finished plays to globe's listening history; returns how many
     /// globe did not have yet. At most <see cref="MaximumListensPerRequest"/>.
@@ -447,11 +511,22 @@ public sealed class GlobeApiClient : IDisposable
             displayName = displayName[..MaximumDisplayNameLength];
         }
 
+        var postMaxLength = ReadInteger(source, "post_max_length", "postMaxLength");
+        if (postMaxLength <= 0)
+        {
+            postMaxLength = GlobeSongPostRequest.DefaultMaximumCaptionLength;
+        }
+        else if (postMaxLength > 2000)
+        {
+            postMaxLength = 2000;
+        }
+
         return new GlobeProfile(
             username,
             displayName,
             avatarUrl,
-            ReadInteger(source, "cd_count", "burn_count", "cdCount", "burnCount"));
+            ReadInteger(source, "cd_count", "burn_count", "cdCount", "burnCount"),
+            postMaxLength);
     }
 
     private HttpRequestMessage CreateAuthorizedRequest(HttpMethod method, string relativePath, string token)
@@ -546,6 +621,36 @@ public sealed class GlobeApiClient : IDisposable
             return "globe couldn't share this CD. Check the album details and try again.";
         }
 
+        if (code == "standing_restricted")
+        {
+            return "Your globe account can't make song posts right now.";
+        }
+
+        if (code == "account_suspended")
+        {
+            return "Your globe account is suspended.";
+        }
+
+        if (code == "region_unavailable")
+        {
+            return "globe isn't available for this account's region.";
+        }
+
+        if (code == "caption_too_long")
+        {
+            return "Your message is too long for globe. Shorten it and try again.";
+        }
+
+        if (code == "invalid_audience")
+        {
+            return "Choose a valid privacy setting and try again.";
+        }
+
+        if (code == "invalid_song_post")
+        {
+            return "globe couldn't post this track. Check the track details and try again.";
+        }
+
         if (code is "invalid_link_code"
             or "invalid_code_challenge"
             or "invalid_code_verifier"
@@ -595,6 +700,14 @@ public sealed class GlobeApiClient : IDisposable
         return root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
             ? data
             : root;
+    }
+
+    private static bool IsAccountPostingRestrictionCode(string errorCode)
+    {
+        return errorCode.Trim().ToLowerInvariant() is
+            "standing_restricted"
+            or "account_suspended"
+            or "region_unavailable";
     }
 
     private static string ReadErrorCode(string body)
@@ -811,6 +924,34 @@ public sealed class GlobeApiClient : IDisposable
 
         [JsonPropertyName("track_count")]
         public int TrackCount { get; init; }
+
+        [JsonPropertyName("cover")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Cover { get; init; }
+    }
+
+    private sealed class SongPostPayload
+    {
+        [JsonPropertyName("track")]
+        public required string Track { get; init; }
+
+        [JsonPropertyName("artist")]
+        public required string Artist { get; init; }
+
+        [JsonPropertyName("album")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Album { get; init; }
+
+        [JsonPropertyName("text")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Text { get; init; }
+
+        [JsonPropertyName("visibility")]
+        public required string Visibility { get; init; }
+
+        [JsonPropertyName("url")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Url { get; init; }
 
         [JsonPropertyName("cover")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
