@@ -11,7 +11,7 @@ A Windows desktop music companion.
 [![CI](https://github.com/ponkis/mystral/actions/workflows/ci.yml/badge.svg)](https://github.com/ponkis/mystral/actions/workflows/ci.yml)
 [![Source License: MIT](https://img.shields.io/badge/source%20license-MIT-blue.svg)](LICENSE)
 
-</div>
+</div> 
 
 It follows the active Windows media session and provides playback controls,
 lyrics, MusicBrainz information, Last.fm integration, themed artwork, and tools
