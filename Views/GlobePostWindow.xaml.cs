@@ -16,7 +16,7 @@ public sealed partial class GlobePostWindow : Window
     private static readonly TimeSpan MusicBrainzResolveWait = TimeSpan.FromMilliseconds(2500);
     private static readonly Brush DefaultCountBrush = new SolidColorBrush(Color.FromRgb(85, 85, 85));
     private static readonly Brush ErrorBrush = new SolidColorBrush(Color.FromRgb(180, 35, 24));
-    private static readonly Brush SendingStatusBrush = new SolidColorBrush(Color.FromRgb(85, 85, 85));
+    private static readonly Brush MutedStatusBrush = new SolidColorBrush(Color.FromRgb(85, 85, 85));
 
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly MusicBrainzService? _musicBrainzService;
@@ -25,9 +25,10 @@ public sealed partial class GlobePostWindow : Window
     private readonly string _trackAlbum;
     private readonly TimeSpan _trackDuration;
     private readonly BitmapSource? _coverSource;
-    private readonly int _maxCaptionLength;
     private readonly CancellationTokenSource _dialogCancellation = new();
     private readonly Task<string> _musicBrainzUrlTask;
+    private GlobeSongPostConfig? _config;
+    private bool _isLoadingConfig;
     private bool _isPosting;
     private bool _linkRevoked;
 
@@ -53,12 +54,9 @@ public sealed partial class GlobePostWindow : Window
         _coverSource = normalized.CoverArt;
 
         var profile = _globeConnectionService.State.Profile;
-        _maxCaptionLength = profile is { PostMaxLength: > 0 }
-            ? profile.PostMaxLength
-            : GlobeSongPostRequest.DefaultMaximumCaptionLength;
 
         Icon = IconImageSource.LoadBestFitFrame("Resources/globe.ico", 16);
-        DialogIcon.Source = IconImageSource.LoadBestFitFrame("Resources/globe.ico", 32);
+        DialogIcon.Source = IconImageSource.LoadBestFitFrame("Resources/globe.ico", 48);
 
         if (owner is not null && owner.IsVisible)
         {
@@ -89,9 +87,21 @@ public sealed partial class GlobePostWindow : Window
         }
 
         TrackArtworkImage.Source = _coverSource ?? LoadFallbackArtwork();
-        UpdateCaptionUi();
+
+        if (profile?.SongPostConfig is { } cachedConfig)
+        {
+            ApplySongPostConfig(cachedConfig);
+        }
+        else
+        {
+            _isLoadingConfig = true;
+            VisibilityComboBox.IsEnabled = false;
+            ShowMutedStatus("Loading options...");
+            UpdateCaptionUi();
+        }
 
         _musicBrainzUrlTask = ResolveMusicBrainzRecordingUrlAsync(_dialogCancellation.Token);
+        Loaded += (_, _) => _ = RefreshSongPostConfigAsync(_dialogCancellation.Token);
         ContentRendered += (_, _) => CaptionTextBox.Focus();
     }
 
@@ -100,7 +110,11 @@ public sealed partial class GlobePostWindow : Window
     private void CaptionTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         UpdateCaptionUi();
-        if (!_isPosting && !_linkRevoked && StatusText.Visibility == Visibility.Visible)
+        if (!_isPosting
+            && !_linkRevoked
+            && !_isLoadingConfig
+            && (_config?.CanPost ?? true)
+            && StatusText.Visibility == Visibility.Visible)
         {
             StatusText.Visibility = Visibility.Collapsed;
         }
@@ -145,22 +159,104 @@ public sealed partial class GlobePostWindow : Window
         _dialogCancellation.Dispose();
     }
 
+    private async Task RefreshSongPostConfigAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var freshConfig = await _globeConnectionService.GetSongPostConfigAsync(cancellationToken);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _isLoadingConfig = false;
+            ApplySongPostConfig(freshConfig);
+            if (freshConfig.CanPost && !_isPosting && StatusText.Foreground == MutedStatusBrush)
+            {
+                StatusText.Visibility = Visibility.Collapsed;
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            _isLoadingConfig = false;
+            _linkRevoked = true;
+            VisibilityComboBox.IsEnabled = false;
+            ShowError(string.IsNullOrWhiteSpace(ex.Message)
+                ? "Your globe account is no longer linked."
+                : ex.Message);
+            UpdatePostButtonEnabled();
+        }
+        catch (GlobeNotLinkedException ex)
+        {
+            _isLoadingConfig = false;
+            _linkRevoked = true;
+            VisibilityComboBox.IsEnabled = false;
+            ShowError(ex.Message);
+            UpdatePostButtonEnabled();
+        }
+        catch (Exception ex)
+        {
+            _isLoadingConfig = false;
+            if (_config is null)
+            {
+                VisibilityComboBox.IsEnabled = false;
+                ShowError(string.IsNullOrWhiteSpace(ex.Message)
+                    ? "globe couldn't load posting options right now."
+                    : ex.Message);
+            }
+
+            UpdatePostButtonEnabled();
+        }
+    }
+
+    private void ApplySongPostConfig(GlobeSongPostConfig config)
+    {
+        var previousSelection = (VisibilityComboBox.SelectedItem as GlobePostVisibilityOption)?.Value;
+        _config = config;
+
+        VisibilityComboBox.ItemsSource = config.Visibilities;
+        var selected = config.Visibilities.FirstOrDefault(option =>
+                !string.IsNullOrWhiteSpace(previousSelection)
+                && string.Equals(option.Value, previousSelection, StringComparison.OrdinalIgnoreCase))
+            ?? config.Visibilities.FirstOrDefault(option =>
+                string.Equals(option.Value, config.DefaultVisibility, StringComparison.OrdinalIgnoreCase))
+            ?? config.Visibilities.FirstOrDefault();
+        VisibilityComboBox.SelectedItem = selected;
+        VisibilityComboBox.IsEnabled = !_isPosting && !_linkRevoked && config.CanPost && config.Visibilities.Count > 0;
+
+        if (!config.CanPost)
+        {
+            ShowError(GlobeApiClient.FriendlyRestrictionMessage(config.RestrictionCode));
+        }
+
+        UpdateCaptionUi();
+    }
+
     private async Task SubmitPostAsync()
     {
-        if (_isPosting || _linkRevoked)
+        if (_isPosting || _linkRevoked || _config is not { CanPost: true } config)
         {
             return;
         }
 
         var normalizedLength = GetNormalizedLength(CaptionTextBox.Text);
-        if (normalizedLength > _maxCaptionLength)
+        if (normalizedLength > config.MaxLength)
         {
-            ShowError($"Your message can be {_maxCaptionLength} characters at most.");
+            ShowError($"Your message can be {config.MaxLength} characters at most.");
+            return;
+        }
+
+        var visibility = (VisibilityComboBox.SelectedItem as GlobePostVisibilityOption)?.Value;
+        if (string.IsNullOrWhiteSpace(visibility))
+        {
+            ShowError("Choose a privacy setting and try again.");
             return;
         }
 
         var caption = GlobeSongPostRequest.NormalizeCaption(CaptionTextBox.Text);
-        var visibility = GetSelectedVisibility();
         var coverBytes = EncodeCoverBytes(_coverSource);
 
         SetPostingState(true);
@@ -170,9 +266,9 @@ public sealed partial class GlobePostWindow : Window
             var request = new GlobeSongPostRequest(
                 track: _trackTitle,
                 artist: _trackArtist,
+                visibility: visibility,
                 album: _trackAlbum,
                 text: caption,
-                visibility: visibility,
                 trackUrl: trackUrl,
                 cover: coverBytes);
 
@@ -259,17 +355,24 @@ public sealed partial class GlobePostWindow : Window
     {
         _isPosting = isPosting;
         CaptionTextBox.IsReadOnly = isPosting;
-        VisibilityComboBox.IsEnabled = !isPosting && !_linkRevoked;
+        VisibilityComboBox.IsEnabled = !isPosting
+            && !_linkRevoked
+            && _config is { CanPost: true, Visibilities.Count: > 0 };
         CancelButton.IsEnabled = !isPosting;
         PostProgressBar.Visibility = isPosting ? Visibility.Visible : Visibility.Collapsed;
         if (isPosting)
         {
-            StatusText.Foreground = SendingStatusBrush;
-            StatusText.Text = "Posting to globe...";
-            StatusText.Visibility = Visibility.Visible;
+            ShowMutedStatus("Posting to globe...");
         }
 
         UpdatePostButtonEnabled();
+    }
+
+    private void ShowMutedStatus(string message)
+    {
+        StatusText.Foreground = MutedStatusBrush;
+        StatusText.Text = message;
+        StatusText.Visibility = Visibility.Visible;
     }
 
     private void ShowError(string message)
@@ -287,26 +390,28 @@ public sealed partial class GlobePostWindow : Window
             : Visibility.Collapsed;
 
         var length = GetNormalizedLength(text);
-        CharacterCountText.Text = $"{length} / {_maxCaptionLength}";
-        CharacterCountText.Foreground = length > _maxCaptionLength ? ErrorBrush : DefaultCountBrush;
+        if (_config is { MaxLength: > 0 } config)
+        {
+            CharacterCountText.Text = $"{length} / {config.MaxLength}";
+            CharacterCountText.Foreground = length > config.MaxLength ? ErrorBrush : DefaultCountBrush;
+        }
+        else
+        {
+            CharacterCountText.Text = string.Empty;
+        }
+
         UpdatePostButtonEnabled();
     }
 
     private void UpdatePostButtonEnabled()
     {
         var length = GetNormalizedLength(CaptionTextBox.Text ?? string.Empty);
-        PostButton.IsEnabled = !_isPosting && !_linkRevoked && length <= _maxCaptionLength;
-    }
-
-    private GlobePostVisibility GetSelectedVisibility()
-    {
-        var tag = (VisibilityComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
-        return tag switch
-        {
-            "friends" => GlobePostVisibility.Friends,
-            "private" => GlobePostVisibility.Private,
-            _ => GlobePostVisibility.Public
-        };
+        PostButton.IsEnabled = !_isPosting
+            && !_linkRevoked
+            && !_isLoadingConfig
+            && _config is { CanPost: true } config
+            && VisibilityComboBox.SelectedItem is GlobePostVisibilityOption
+            && length <= config.MaxLength;
     }
 
     private static int GetNormalizedLength(string text)

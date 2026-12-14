@@ -2,12 +2,26 @@ using System.Globalization;
 
 namespace Mystral.Models;
 
+public sealed record GlobePostVisibilityOption(
+    string Value,
+    string Label)
+{
+    public override string ToString() => Label;
+}
+
+public sealed record GlobeSongPostConfig(
+    int MaxLength,
+    string DefaultVisibility,
+    IReadOnlyList<GlobePostVisibilityOption> Visibilities,
+    bool CanPost = true,
+    string RestrictionCode = "");
+
 public sealed record GlobeProfile(
     string Username,
     string Name,
     string AvatarUrl,
     int CdCount = 0,
-    int PostMaxLength = GlobeSongPostRequest.DefaultMaximumCaptionLength)
+    GlobeSongPostConfig? SongPostConfig = null)
 {
     public string UsernameWithoutAt => Username.Trim().TrimStart('@');
 
@@ -159,23 +173,14 @@ public sealed record GlobeBurnShareResult(
     string Message,
     bool Created = false);
 
-public enum GlobePostVisibility
-{
-    Public,
-    Friends,
-    Private
-}
-
 public sealed record class GlobeSongPostRequest
 {
-    public const int DefaultMaximumCaptionLength = 500;
-
     public GlobeSongPostRequest(
         string track,
         string artist,
+        string visibility,
         string? album = null,
         string? text = null,
-        GlobePostVisibility visibility = GlobePostVisibility.Public,
         string? trackUrl = null,
         byte[]? cover = null)
     {
@@ -189,11 +194,16 @@ public sealed record class GlobeSongPostRequest
             throw new ArgumentException("Artist name is required.", nameof(artist));
         }
 
+        if (string.IsNullOrWhiteSpace(visibility))
+        {
+            throw new ArgumentException("Post privacy visibility is required.", nameof(visibility));
+        }
+
         Track = track.Trim();
         Artist = artist.Trim();
         Album = string.IsNullOrWhiteSpace(album) ? string.Empty : album.Trim();
         Text = NormalizeCaption(text);
-        Visibility = visibility;
+        Visibility = visibility.Trim();
         TrackUrl = string.IsNullOrWhiteSpace(trackUrl) ? string.Empty : trackUrl.Trim();
         Cover = cover?.ToArray();
     }
@@ -206,18 +216,11 @@ public sealed record class GlobeSongPostRequest
 
     public string Text { get; init; }
 
-    public GlobePostVisibility Visibility { get; init; }
+    public string Visibility { get; init; }
 
     public string TrackUrl { get; init; }
 
     public byte[]? Cover { get; init; }
-
-    public string VisibilityWireValue => Visibility switch
-    {
-        GlobePostVisibility.Friends => "friends",
-        GlobePostVisibility.Private => "private",
-        _ => "public"
-    };
 
     public static string NormalizeCaption(string? text)
     {

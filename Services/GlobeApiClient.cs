@@ -327,6 +327,36 @@ public sealed class GlobeApiClient : IDisposable
             TryReadBoolean(root, "created", out var created) && created);
     }
 
+    internal async Task<GlobeSongPostConfig> GetSongPostConfigAsync(
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = CreateAuthorizedRequest(HttpMethod.Get, "api/mystral/song-posts/config", token);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        ThrowIfAuthenticationRejected(response);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateApiException(response, body, "globe couldn't load posting options.");
+        }
+
+        using var document = ParseJson(body, "globe returned invalid posting options.");
+        var root = UnwrapData(document.RootElement);
+        if (root.TryGetProperty("song_post", out var nested) && nested.ValueKind == JsonValueKind.Object)
+        {
+            root = nested;
+        }
+
+        return ReadSongPostConfig(root)
+            ?? throw new GlobeApiException("globe returned incomplete posting options.");
+    }
+
     internal async Task<GlobeSongPostResult> CreateSongPostAsync(
         string token,
         GlobeSongPostRequest post,
@@ -343,7 +373,7 @@ public sealed class GlobeApiClient : IDisposable
                 Artist = post.Artist,
                 Album = string.IsNullOrWhiteSpace(post.Album) ? null : post.Album,
                 Text = string.IsNullOrWhiteSpace(post.Text) ? null : post.Text,
-                Visibility = post.VisibilityWireValue,
+                Visibility = post.Visibility,
                 Url = string.IsNullOrWhiteSpace(post.TrackUrl) ? null : post.TrackUrl,
                 Cover = post.Cover is null ? null : CreateCoverDataUrl(post.Cover)
             });
@@ -511,14 +541,11 @@ public sealed class GlobeApiClient : IDisposable
             displayName = displayName[..MaximumDisplayNameLength];
         }
 
-        var postMaxLength = ReadInteger(source, "post_max_length", "postMaxLength");
-        if (postMaxLength <= 0)
+        GlobeSongPostConfig? songPostConfig = null;
+        if (source.TryGetProperty("song_post", out var songPostElement)
+            && songPostElement.ValueKind == JsonValueKind.Object)
         {
-            postMaxLength = GlobeSongPostRequest.DefaultMaximumCaptionLength;
-        }
-        else if (postMaxLength > 2000)
-        {
-            postMaxLength = 2000;
+            songPostConfig = ReadSongPostConfig(songPostElement);
         }
 
         return new GlobeProfile(
@@ -526,7 +553,73 @@ public sealed class GlobeApiClient : IDisposable
             displayName,
             avatarUrl,
             ReadInteger(source, "cd_count", "burn_count", "cdCount", "burnCount"),
-            postMaxLength);
+            songPostConfig);
+    }
+
+    private static GlobeSongPostConfig? ReadSongPostConfig(JsonElement source)
+    {
+        var maxLength = ReadInteger(source, "max_length", "maxLength", "post_max_length", "postMaxLength");
+        if (maxLength <= 0)
+        {
+            return null;
+        }
+
+        maxLength = Math.Min(maxLength, 10_000);
+        if (!source.TryGetProperty("visibilities", out var visibilitiesElement)
+            || visibilitiesElement.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var options = new List<GlobePostVisibilityOption>();
+        var seenValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in visibilitiesElement.EnumerateArray())
+        {
+            if (options.Count >= 20)
+            {
+                break;
+            }
+
+            if (item.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var value = ReadString(item, "value").Trim();
+            var label = ReadString(item, "label").Trim();
+            if (string.IsNullOrWhiteSpace(value)
+                || value.Length > 64
+                || string.IsNullOrWhiteSpace(label)
+                || label.Length > 80
+                || !seenValues.Add(value))
+            {
+                continue;
+            }
+
+            options.Add(new GlobePostVisibilityOption(value, label));
+        }
+
+        if (options.Count == 0)
+        {
+            return null;
+        }
+
+        var defaultVisibility = ReadString(source, "default_visibility", "defaultVisibility").Trim();
+        if (string.IsNullOrWhiteSpace(defaultVisibility)
+            || !options.Any(option => string.Equals(option.Value, defaultVisibility, StringComparison.OrdinalIgnoreCase)))
+        {
+            defaultVisibility = options[0].Value;
+        }
+
+        var canPost = !TryReadBoolean(source, "can_post", out var parsedCanPost) || parsedCanPost;
+        var restrictionCode = ReadString(source, "restriction_code", "restrictionCode").Trim();
+
+        return new GlobeSongPostConfig(
+            maxLength,
+            defaultVisibility,
+            options,
+            canPost,
+            restrictionCode);
     }
 
     private HttpRequestMessage CreateAuthorizedRequest(HttpMethod method, string relativePath, string token)
@@ -700,6 +793,16 @@ public sealed class GlobeApiClient : IDisposable
         return root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
             ? data
             : root;
+    }
+
+    internal static string FriendlyRestrictionMessage(string restrictionCode)
+    {
+        return restrictionCode.Trim().ToLowerInvariant() switch
+        {
+            "account_suspended" => "Your globe account is suspended.",
+            "region_unavailable" => "globe isn't available for this account's region.",
+            _ => "Your globe account can't make song posts right now."
+        };
     }
 
     private static bool IsAccountPostingRestrictionCode(string errorCode)

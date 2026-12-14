@@ -1493,7 +1493,7 @@ static class GlobeConnectionServiceTests
         using var apiClient = new GlobeApiClient(httpClient, new Uri("http://localhost:3000/"));
         var profile = apiClient.GetStatusAsync("safe-token").GetAwaiter().GetResult();
         Check.Equal(string.Empty, profile.AvatarUrl);
-        Check.Equal(GlobeSongPostRequest.DefaultMaximumCaptionLength, profile.PostMaxLength);
+        Check.Null(profile.SongPostConfig);
     }
 
     public static void PostsSongsWithPrivacyAndHandlesRestrictions()
@@ -1518,7 +1518,35 @@ static class GlobeConnectionServiceTests
                     name = "Ponkis",
                     avatar_url = "http://localhost:3000/assets/img/global/default-pfp.png",
                     cd_count = 2,
-                    post_max_length = 250
+                    song_post = new
+                    {
+                        max_length = 500,
+                        default_visibility = "public",
+                        can_post = true,
+                        visibilities = new[]
+                        {
+                            new { value = "public", label = "Public" },
+                            new { value = "friends", label = "Friends" },
+                            new { value = "private", label = "Only me" }
+                        }
+                    }
+                });
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/mystral/song-posts/config")
+            {
+                Check.Equal("post-token", request.Headers.Authorization?.Parameter);
+                return Json(new
+                {
+                    max_length = 250,
+                    default_visibility = "friends",
+                    can_post = true,
+                    visibilities = new[]
+                    {
+                        new { value = "public", label = "Everyone" },
+                        new { value = "friends", label = "Friends only" },
+                        new { value = "private", label = "Only me" }
+                    }
                 });
             }
 
@@ -1580,15 +1608,24 @@ static class GlobeConnectionServiceTests
         connection.LinkRevoked += (_, args) => revokedArgs = args;
 
         Check.True(connection.ValidateAsync().GetAwaiter().GetResult());
-        Check.Equal(250, connection.State.Profile!.PostMaxLength);
+        Check.NotNull(connection.State.Profile!.SongPostConfig);
+        Check.Equal(500, connection.State.Profile!.SongPostConfig!.MaxLength);
+        Check.Equal(3, connection.State.Profile!.SongPostConfig!.Visibilities.Count);
+
+        // Live server config refresh updates limit & visibility options and caches them.
+        var liveConfig = connection.GetSongPostConfigAsync().GetAwaiter().GetResult();
+        Check.Equal(250, liveConfig.MaxLength);
+        Check.Equal("friends", liveConfig.DefaultVisibility);
+        Check.Equal("Everyone", liveConfig.Visibilities[0].Label);
+        Check.Equal(250, connection.State.Profile!.SongPostConfig!.MaxLength);
 
         var pngCover = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
         var posted = connection.CreateSongPostAsync(new GlobeSongPostRequest(
             track: "Digital Love",
             artist: "Daft Punk",
+            visibility: "friends",
             album: "Discovery",
             text: "**late night**\r\nsecond line",
-            visibility: GlobePostVisibility.Friends,
             trackUrl: "https://musicbrainz.org/recording/1234",
             cover: pngCover)).GetAwaiter().GetResult();
         Check.Equal("77", posted.PostId);
@@ -1608,7 +1645,7 @@ static class GlobeConnectionServiceTests
         var emptyCaptionPosted = connection.CreateSongPostAsync(new GlobeSongPostRequest(
             track: "Aerodynamic",
             artist: "Daft Punk",
-            visibility: GlobePostVisibility.Private)).GetAwaiter().GetResult();
+            visibility: "private")).GetAwaiter().GetResult();
         Check.Equal("78", emptyCaptionPosted.PostId);
         Check.NotNull(capturedEmptyCaptionJson);
         using (var doc = JsonDocument.Parse(capturedEmptyCaptionJson!))
@@ -1623,7 +1660,7 @@ static class GlobeConnectionServiceTests
         GlobeApiException? restrictedError = null;
         try
         {
-            _ = connection.CreateSongPostAsync(new GlobeSongPostRequest("One More Time", "Daft Punk"))
+            _ = connection.CreateSongPostAsync(new GlobeSongPostRequest("One More Time", "Daft Punk", "public"))
                 .GetAwaiter().GetResult();
         }
         catch (GlobeApiException ex)
@@ -1638,7 +1675,7 @@ static class GlobeConnectionServiceTests
 
         // Unauthorized (401) revokes the link with PostRequest source.
         Check.Throws<GlobeAuthenticationException>(() =>
-            connection.CreateSongPostAsync(new GlobeSongPostRequest("One More Time", "Daft Punk"))
+            connection.CreateSongPostAsync(new GlobeSongPostRequest("One More Time", "Daft Punk", "public"))
                 .GetAwaiter().GetResult());
         Check.False(connection.HasStoredToken);
         Check.Equal(GlobeConnectionStatus.Unlinked, connection.State.Status);
