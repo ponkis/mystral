@@ -6,7 +6,8 @@ public sealed record GlobeProfile(
     string Username,
     string Name,
     string AvatarUrl,
-    int CdCount = 0)
+    int CdCount = 0,
+    int PostMaxLength = GlobeSongPostRequest.DefaultMaximumCaptionLength)
 {
     public string UsernameWithoutAt => Username.Trim().TrimStart('@');
 
@@ -65,7 +66,8 @@ public enum GlobeLinkRevocationSource
 {
     StatusCheck,
     BurnRequest,
-    ListeningRequest
+    ListeningRequest,
+    PostRequest
 }
 
 public sealed class GlobeLinkRevokedEventArgs(
@@ -156,6 +158,83 @@ public sealed record GlobeBurnShareResult(
     string CollectionEntryId,
     string Message,
     bool Created = false);
+
+public enum GlobePostVisibility
+{
+    Public,
+    Friends,
+    Private
+}
+
+public sealed record class GlobeSongPostRequest
+{
+    public const int DefaultMaximumCaptionLength = 500;
+
+    public GlobeSongPostRequest(
+        string track,
+        string artist,
+        string? album = null,
+        string? text = null,
+        GlobePostVisibility visibility = GlobePostVisibility.Public,
+        string? trackUrl = null,
+        byte[]? cover = null)
+    {
+        if (string.IsNullOrWhiteSpace(track))
+        {
+            throw new ArgumentException("Track title is required.", nameof(track));
+        }
+
+        if (string.IsNullOrWhiteSpace(artist))
+        {
+            throw new ArgumentException("Artist name is required.", nameof(artist));
+        }
+
+        Track = track.Trim();
+        Artist = artist.Trim();
+        Album = string.IsNullOrWhiteSpace(album) ? string.Empty : album.Trim();
+        Text = NormalizeCaption(text);
+        Visibility = visibility;
+        TrackUrl = string.IsNullOrWhiteSpace(trackUrl) ? string.Empty : trackUrl.Trim();
+        Cover = cover?.ToArray();
+    }
+
+    public string Track { get; init; }
+
+    public string Artist { get; init; }
+
+    public string Album { get; init; }
+
+    public string Text { get; init; }
+
+    public GlobePostVisibility Visibility { get; init; }
+
+    public string TrackUrl { get; init; }
+
+    public byte[]? Cover { get; init; }
+
+    public string VisibilityWireValue => Visibility switch
+    {
+        GlobePostVisibility.Friends => "friends",
+        GlobePostVisibility.Private => "private",
+        _ => "public"
+    };
+
+    public static string NormalizeCaption(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        return text.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Trim();
+    }
+}
+
+public sealed record GlobeSongPostResult(
+    string PostId,
+    string Message);
 
 public sealed record class GlobeConnectionOptions
 {

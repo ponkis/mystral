@@ -36,6 +36,7 @@ internal static class Program
             ("Globe linking retains protected tokens until acknowledgement recovers", GlobeConnectionServiceTests.RecoversPendingAcknowledgement),
             ("Globe missing claim and revoke endpoints fail safely", GlobeConnectionServiceTests.TreatsMissingEndpointsAsFailures),
             ("Globe avatar dimensions reject oversized and extreme inputs", GlobeConnectionServiceTests.ValidatesAvatarDimensions),
+            ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("local scrobble cache adds, removes, caps, and tolerates corrupt files", LocalScrobbleCacheServiceTests.ManagesHistory),
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
             ("lyrics service exact-matches, searches, ranks, parses, and caches results", LyricsServiceTests.FetchesExactOrBestLyricsAndCaches),
@@ -1492,6 +1493,157 @@ static class GlobeConnectionServiceTests
         using var apiClient = new GlobeApiClient(httpClient, new Uri("http://localhost:3000/"));
         var profile = apiClient.GetStatusAsync("safe-token").GetAwaiter().GetResult();
         Check.Equal(string.Empty, profile.AvatarUrl);
+        Check.Equal(GlobeSongPostRequest.DefaultMaximumCaptionLength, profile.PostMaxLength);
+    }
+
+    public static void PostsSongsWithPrivacyAndHandlesRestrictions()
+    {
+        using var temp = TempDir.Create();
+        var secureStore = new MemorySecureCredentialStore();
+        secureStore.Write(GlobeConnectionService.TokenCredentialKey, "post-token");
+        var settings = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), secureStore);
+
+        var postAttempt = 0;
+        string? capturedPayloadJson = null;
+        string? capturedEmptyCaptionJson = null;
+        using var httpClient = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/mystral/link/status")
+            {
+                return Json(new
+                {
+                    linked = true,
+                    acknowledged = true,
+                    username = "ponkis",
+                    name = "Ponkis",
+                    avatar_url = "http://localhost:3000/assets/img/global/default-pfp.png",
+                    cd_count = 2,
+                    post_max_length = 250
+                });
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/mystral/song-posts")
+            {
+                Check.Equal("post-token", request.Headers.Authorization?.Parameter);
+                var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                postAttempt++;
+                if (postAttempt == 1)
+                {
+                    capturedPayloadJson = body;
+                    return new HttpResponseMessage(HttpStatusCode.Created)
+                    {
+                        Content = new StringContent(
+                            "{\"posted\":true,\"post\":{\"id\":77}}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (postAttempt == 2)
+                {
+                    capturedEmptyCaptionJson = body;
+                    return new HttpResponseMessage(HttpStatusCode.Created)
+                    {
+                        Content = new StringContent(
+                            "{\"posted\":true,\"post\":{\"id\":78}}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (postAttempt == 3)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    {
+                        Content = new StringContent(
+                            "{\"error\":\"standing_restricted\",\"code\":\"standing_restricted\",\"message\":\"restricted\"}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = new StringContent(
+                        "{\"linked\":false,\"error\":\"mystral_link_invalid\"}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            throw new InvalidOperationException($"Unexpected path: {request.RequestUri.AbsolutePath}");
+        }));
+
+        using var apiClient = new GlobeApiClient(httpClient, new Uri("http://localhost:3000/"));
+        using var connection = new GlobeConnectionService(apiClient, secureStore, settings);
+        GlobeLinkRevokedEventArgs? revokedArgs = null;
+        connection.LinkRevoked += (_, args) => revokedArgs = args;
+
+        Check.True(connection.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(250, connection.State.Profile!.PostMaxLength);
+
+        var pngCover = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+        var posted = connection.CreateSongPostAsync(new GlobeSongPostRequest(
+            track: "Digital Love",
+            artist: "Daft Punk",
+            album: "Discovery",
+            text: "**late night**\r\nsecond line",
+            visibility: GlobePostVisibility.Friends,
+            trackUrl: "https://musicbrainz.org/recording/1234",
+            cover: pngCover)).GetAwaiter().GetResult();
+        Check.Equal("77", posted.PostId);
+        Check.NotNull(capturedPayloadJson);
+        using (var doc = JsonDocument.Parse(capturedPayloadJson!))
+        {
+            var root = doc.RootElement;
+            Check.Equal("Digital Love", root.GetProperty("track").GetString());
+            Check.Equal("Daft Punk", root.GetProperty("artist").GetString());
+            Check.Equal("Discovery", root.GetProperty("album").GetString());
+            Check.Equal("**late night**\nsecond line", root.GetProperty("text").GetString());
+            Check.Equal("friends", root.GetProperty("visibility").GetString());
+            Check.Equal("https://musicbrainz.org/recording/1234", root.GetProperty("url").GetString());
+            Check.True(root.GetProperty("cover").GetString()!.StartsWith("data:image/png;base64,", StringComparison.Ordinal));
+        }
+
+        var emptyCaptionPosted = connection.CreateSongPostAsync(new GlobeSongPostRequest(
+            track: "Aerodynamic",
+            artist: "Daft Punk",
+            visibility: GlobePostVisibility.Private)).GetAwaiter().GetResult();
+        Check.Equal("78", emptyCaptionPosted.PostId);
+        Check.NotNull(capturedEmptyCaptionJson);
+        using (var doc = JsonDocument.Parse(capturedEmptyCaptionJson!))
+        {
+            var root = doc.RootElement;
+            Check.Equal("private", root.GetProperty("visibility").GetString());
+            Check.False(root.TryGetProperty("text", out _));
+            Check.False(root.TryGetProperty("url", out _));
+        }
+
+        // Standing restrictions return 403 but must NOT unlink the account.
+        GlobeApiException? restrictedError = null;
+        try
+        {
+            _ = connection.CreateSongPostAsync(new GlobeSongPostRequest("One More Time", "Daft Punk"))
+                .GetAwaiter().GetResult();
+        }
+        catch (GlobeApiException ex)
+        {
+            restrictedError = ex;
+        }
+        Check.NotNull(restrictedError);
+        Check.Equal("standing_restricted", restrictedError!.ErrorCode);
+        Check.True(connection.HasStoredToken);
+        Check.Equal(GlobeConnectionStatus.Linked, connection.State.Status);
+        Check.Null(revokedArgs);
+
+        // Unauthorized (401) revokes the link with PostRequest source.
+        Check.Throws<GlobeAuthenticationException>(() =>
+            connection.CreateSongPostAsync(new GlobeSongPostRequest("One More Time", "Daft Punk"))
+                .GetAwaiter().GetResult());
+        Check.False(connection.HasStoredToken);
+        Check.Equal(GlobeConnectionStatus.Unlinked, connection.State.Status);
+        Check.NotNull(revokedArgs);
+        Check.Equal(GlobeLinkRevocationSource.PostRequest, revokedArgs!.Source);
     }
 }
 
