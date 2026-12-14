@@ -99,7 +99,8 @@ internal static class Program
             ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments),
             ("Discord Application ID HTTP validation classifies valid, invalid, and unavailable responses", DiscordRichPresenceTests.HttpApplicationValidatorClassifiesValidInvalidAndUnavailable),
             ("Discord Rich Presence pauses when Discord is down or App ID is invalid and recovers on recheck", DiscordRichPresenceTests.ServicePausesOnInvalidOrUnavailableAppIdAndRecoversOnRecheck),
-            ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs)
+            ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs),
+            ("glass tool windows enforce non-topmost taskbar defaults, transparency sync, and gallery identity", GlassToolWindowTests.EnforcesSharedToolWindowDefaultsAndSync)
         };
 
         var failures = new List<string>();
@@ -8263,6 +8264,127 @@ static class TaskbarPlaybackPolicyTests
         Check.Same(lightPlay, IconImageSource.CreateTaskbarPlaybackIcon(TaskbarPlaybackGlyph.Play, isEnabled: true, TaskbarPlaybackTheme.Light));
         Check.True(!ReferenceEquals(lightPlay, darkPlay));
         Check.True(!ReferenceEquals(lightPlay, lightPlayDisabled));
+    }
+}
+
+static class GlassToolWindowTests
+{
+    private sealed class ProbeGlassToolWindow : GlassToolWindow
+    {
+        public readonly System.Windows.Controls.Border Surface = new();
+        public readonly ScaleTransform Scale = new(1, 1);
+        public readonly List<(bool Immediate, int Transparency)> AppearanceChanges = [];
+        public bool ClosedHookCalled;
+
+        public ProbeGlassToolWindow(AppSettingsService settingsService)
+            : base(settingsService)
+        {
+            InitializeGlassPresentation(Surface, Scale);
+        }
+
+        public int CurrentEffectiveTransparency => EffectiveGlassTransparency;
+
+        public void RunAnimateColor(GradientStop stop, Color color, bool immediate = false) =>
+            AnimateColor(stop, color, immediate);
+
+        public void RunAnimateBrushColor(Brush brush, Color color, bool immediate = false) =>
+            AnimateBrushColor(brush, color, immediate);
+
+        protected override void OnGlassAppearanceChanged(bool immediate)
+        {
+            AppearanceChanges.Add((immediate, EffectiveGlassTransparency));
+        }
+
+        protected override void OnGlassWindowClosed()
+        {
+            ClosedHookCalled = true;
+        }
+    }
+
+    public static void EnforcesSharedToolWindowDefaultsAndSync()
+    {
+        Check.True(typeof(GlassToolWindow).IsAssignableFrom(typeof(BurningWindow)));
+        Check.True(typeof(GlassToolWindow).IsAssignableFrom(typeof(ArtistPhotoPreviewWindow)));
+
+        using var temp = TempDir.Create();
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var settingsService = new AppSettingsService(settingsPath, new MemorySecureCredentialStore());
+        var window = new ProbeGlassToolWindow(settingsService);
+
+        Check.True(window.ShowInTaskbar);
+        Check.False(window.Topmost);
+        Check.Null(window.Owner);
+        Check.Equal(System.Windows.WindowStartupLocation.CenterScreen, window.WindowStartupLocation);
+        Check.Equal(System.Windows.ResizeMode.NoResize, window.ResizeMode);
+        Check.Equal(System.Windows.WindowStyle.None, window.WindowStyle);
+        Check.True(window.AllowsTransparency);
+        Check.Equal(0.0, window.Surface.Opacity);
+        Check.Equal(0.96, window.Scale.ScaleX);
+        Check.Equal(0.96, window.Scale.ScaleY);
+        Check.Equal(AppearanceSettings.DefaultGlassTransparency, window.CurrentEffectiveTransparency);
+
+        // Live slider preview applies immediately, clamps out-of-range values, and reverts on null.
+        window.PreviewGlassTransparency(80);
+        Check.Equal(80, window.CurrentEffectiveTransparency);
+        Check.Equal(1, window.AppearanceChanges.Count);
+        Check.True(window.AppearanceChanges[0].Immediate);
+        Check.Equal(80, window.AppearanceChanges[0].Transparency);
+
+        window.PreviewGlassTransparency(999);
+        Check.Equal(AppearanceSettings.MaximumGlassTransparency, window.CurrentEffectiveTransparency);
+
+        window.PreviewGlassTransparency(null);
+        Check.Equal(AppearanceSettings.DefaultGlassTransparency, window.CurrentEffectiveTransparency);
+        Check.True(window.AppearanceChanges[^1].Immediate);
+
+        // Saving settings triggers non-immediate (animated) glass refresh.
+        settingsService.Save(new AppSettings
+        {
+            Appearance = new AppearanceSettings { GlassTransparency = 25 }
+        });
+        Check.Equal(25, window.CurrentEffectiveTransparency);
+        Check.False(window.AppearanceChanges[^1].Immediate);
+        Check.Equal(25, window.AppearanceChanges[^1].Transparency);
+
+        // Unloaded color helpers apply immediately and safely ignore frozen brushes.
+        var stop = new GradientStop(Colors.Black, 0);
+        var borderBrush = new SolidColorBrush(Colors.Black);
+        var frozenBrush = new SolidColorBrush(Colors.Black);
+        frozenBrush.Freeze();
+        window.RunAnimateColor(stop, Colors.CornflowerBlue);
+        window.RunAnimateBrushColor(borderBrush, Colors.SeaGreen);
+        window.RunAnimateBrushColor(frozenBrush, Colors.Coral);
+        Check.Equal(Colors.CornflowerBlue, stop.Color);
+        Check.Equal(Colors.SeaGreen, borderBrush.Color);
+        Check.Equal(Colors.Black, frozenBrush.Color);
+
+        // Immediate close tears down without playing an animation and unsubscribes settings updates.
+        var changesBeforeClose = window.AppearanceChanges.Count;
+        window.CloseImmediately();
+        Check.True(window.IsClosed);
+        Check.True(window.IsClosingOrClosed);
+        Check.True(window.ClosedHookCalled);
+
+        settingsService.Save(new AppSettings
+        {
+            Appearance = new AppearanceSettings { GlassTransparency = 70 }
+        });
+        window.PreviewGlassTransparency(90);
+        Check.Equal(changesBeforeClose, window.AppearanceChanges.Count);
+
+        // Gallery identity recognizes matching galleries and detects changed URLs, order, or bitmaps.
+        var imageA = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 10, 20, 30, 255 }, 4);
+        imageA.Freeze();
+        var imageB = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 40, 50, 60, 255 }, 4);
+        imageB.Freeze();
+        var itemA = new ArtistPreviewPhotoItem(imageA, "https://commons.wikimedia.org/wiki/File:A.jpg", "Author A", "CC BY 4.0", "");
+        var itemB = new ArtistPreviewPhotoItem(imageB, "https://commons.wikimedia.org/wiki/File:B.jpg", "Author B", "CC BY 4.0", "");
+        var itemAUpper = new ArtistPreviewPhotoItem(imageA, "https://COMMONS.WIKIMEDIA.ORG/wiki/File:A.jpg", "Author A", "CC BY 4.0", "");
+
+        Check.True(ArtistPhotoPreviewWindow.AreSameGallery([itemA, itemB], [itemAUpper, itemB]));
+        Check.False(ArtistPhotoPreviewWindow.AreSameGallery([itemA, itemB], [itemB, itemA]));
+        Check.False(ArtistPhotoPreviewWindow.AreSameGallery([itemA], [itemA, itemB]));
+        Check.False(ArtistPhotoPreviewWindow.AreSameGallery([itemA], [itemA with { Preview = imageB }]));
     }
 }
 

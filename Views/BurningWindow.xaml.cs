@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -8,9 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using Microsoft.Win32;
 using Mystral.Configuration;
 using Mystral.Controls;
@@ -20,21 +17,11 @@ using static Mystral.Services.ArtworkTint;
 
 namespace Mystral.Views;
 
-public partial class BurningWindow : Window
+public partial class BurningWindow : GlassToolWindow
 {
-    private enum DiscVisibilityState
-    {
-        Visible,
-        Hiding,
-        Hidden,
-        Showing
-    }
-
-    private static readonly Color DefaultTint = Color.FromRgb(74, 82, 88);
     private BurnTrackDraft _draft;
     private readonly AudioTagService _audioTagService;
     private readonly ImageArtworkLoader _artworkLoader;
-    private readonly AppSettingsService _settingsService;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly MusicBrainzService _musicBrainzService = new();
     private readonly LyricsService _lyricsService = new();
@@ -49,16 +36,8 @@ public partial class BurningWindow : Window
     private bool _isBusy;
     private bool _isSaving;
     private bool _isClosingConfirmed;
-    private bool _isCloseRequestPending;
-    private bool _isCloseAnimationRunning;
-    private bool _isCloseCommitted;
-    private bool _isClosed;
     private bool _isDiscUploadTilePointerDown;
-    private bool _hasPlayedInitialOpenAnimation;
-    private int _discVisibilityGeneration;
-    private DiscVisibilityState _discVisibilityState = DiscVisibilityState.Visible;
     private BitmapSource? _lastArtworkTintSource;
-    private int? _glassTransparencyPreview;
 
     public BurningWindow(
         BurnTrackDraft draft,
@@ -66,57 +45,18 @@ public partial class BurningWindow : Window
         ImageArtworkLoader artworkLoader,
         AppSettingsService settingsService,
         GlobeConnectionService globeConnectionService)
+        : base(settingsService)
     {
         _draft = draft;
         _audioTagService = audioTagService;
         _artworkLoader = artworkLoader;
-        _settingsService = settingsService;
         _globeConnectionService = globeConnectionService;
         _placeholderArtwork = artworkLoader.LoadApplicationImage("unknown.png");
         _defaultDiscArtwork = artworkLoader.LoadApplicationImage("cd_default_cover.png");
 
         InitializeComponent();
-        _settingsService.SettingsChanged += SettingsService_SettingsChanged;
-        Closed += Window_Closed;
-        RootCard.Opacity = 0;
-        WindowScale.ScaleX = 0.96;
-        WindowScale.ScaleY = 0.96;
+        InitializeGlassPresentation(RootCard, WindowScale);
         LoadDraftIntoEditor(draft);
-    }
-
-    internal void PreviewGlassTransparency(int? transparency)
-    {
-        if (_isClosed)
-        {
-            return;
-        }
-
-        _glassTransparencyPreview = transparency is { } value
-            ? AppearanceSettings.NormalizeGlassTransparency(value)
-            : null;
-        ApplyArtworkTint(_lastArtworkTintSource, immediate: true);
-    }
-
-    private void SettingsService_SettingsChanged(object? sender, EventArgs e)
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            _ = Dispatcher.BeginInvoke(() => SettingsService_SettingsChanged(sender, e));
-            return;
-        }
-
-        if (_isClosed)
-        {
-            return;
-        }
-
-        ApplyArtworkTint(_lastArtworkTintSource, immediate: false);
-    }
-
-    private int GetEffectiveGlassTransparency()
-    {
-        return AppearanceSettings.NormalizeGlassTransparency(
-            _glassTransparencyPreview ?? _settingsService.Settings.Appearance.GlassTransparency);
     }
 
     internal event EventHandler? PresentationChanged;
@@ -135,237 +75,67 @@ public partial class BurningWindow : Window
 
     internal BitmapSource PresentationDisc => _draft.DiscArtwork?.Preview ?? _defaultDiscArtwork;
 
-    internal void HideForDiscRemoval()
+    internal void HideForDiscRemoval() => PlayAnimatedHide();
+
+    internal void ShowAfterDiscInsertion() => PlayAnimatedShow();
+
+    protected override void OnGlassAppearanceChanged(bool immediate)
     {
-        if (_isClosed
-            || _isCloseCommitted
-            || _isCloseRequestPending
-            || _isCloseAnimationRunning
-            || _discVisibilityState is DiscVisibilityState.Hidden or DiscVisibilityState.Hiding)
-        {
-            return;
-        }
-
-        if (!IsVisible)
-        {
-            _discVisibilityState = DiscVisibilityState.Hidden;
-            return;
-        }
-
-        var fromOpacity = RootCard.Opacity;
-        var fromScaleX = WindowScale.ScaleX;
-        var fromScaleY = WindowScale.ScaleY;
-        StopPresentationAnimations(fromOpacity, fromScaleX, fromScaleY);
-
-        var generation = ++_discVisibilityGeneration;
-        _discVisibilityState = DiscVisibilityState.Hiding;
-        var duration = TimeSpan.FromMilliseconds(155);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseIn };
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(fromScaleX, 0.94, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(fromScaleY, 0.94, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-
-        var fade = new DoubleAnimation(fromOpacity, 0, duration) { EasingFunction = easing };
-        fade.Completed += (_, _) =>
-        {
-            if (generation != _discVisibilityGeneration
-                || _discVisibilityState != DiscVisibilityState.Hiding
-                || _isClosed
-                || _isCloseAnimationRunning)
-            {
-                return;
-            }
-
-            Hide();
-            StopPresentationAnimations(0, 0.96, 0.96);
-            _discVisibilityState = DiscVisibilityState.Hidden;
-        };
-        RootCard.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
+        ApplyArtworkTint(_lastArtworkTintSource, immediate);
     }
 
-    internal void ShowAfterDiscInsertion()
+    protected override Task OnGlassWindowLoadedAsync()
     {
-        if (_isClosed || _isCloseCommitted || _isCloseAnimationRunning)
-        {
-            return;
-        }
-
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = WindowState.Normal;
-        }
-
-        if (_discVisibilityState == DiscVisibilityState.Visible && IsVisible)
-        {
-            Activate();
-            return;
-        }
-
-        var wasVisible = IsVisible;
-        var fromOpacity = wasVisible ? RootCard.Opacity : 0;
-        var fromScaleX = wasVisible ? WindowScale.ScaleX : 0.96;
-        var fromScaleY = wasVisible ? WindowScale.ScaleY : 0.96;
-        var generation = ++_discVisibilityGeneration;
-        _discVisibilityState = DiscVisibilityState.Showing;
-        StopPresentationAnimations(fromOpacity, fromScaleX, fromScaleY);
-        if (!wasVisible)
-        {
-            Show();
-        }
-
-        void BeginAnimation()
-        {
-            if (generation != _discVisibilityGeneration
-                || _discVisibilityState != DiscVisibilityState.Showing
-                || _isClosed
-                || _isCloseAnimationRunning)
-            {
-                return;
-            }
-
-            StartDiscShowAnimation(generation, fromOpacity, fromScaleX, fromScaleY);
-        }
-
-        if (wasVisible)
-        {
-            BeginAnimation();
-        }
-        else
-        {
-            Dispatcher.BeginInvoke(BeginAnimation, DispatcherPriority.Loaded);
-        }
-
-        Activate();
+        return RefreshArtworkUiAsync();
     }
 
-    internal void PrepareForCloseRequest()
+    protected override async Task<bool> ConfirmCloseAsync()
     {
-        if (_isClosed || _isCloseCommitted || _isCloseAnimationRunning)
-        {
-            return;
-        }
-
-        _discVisibilityGeneration++;
-        _discVisibilityState = DiscVisibilityState.Visible;
-        StopPresentationAnimations(1, 1, 1);
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = WindowState.Normal;
-        }
-
-        if (!IsVisible)
-        {
-            Show();
-        }
-
-        Activate();
-    }
-
-    private async void Window_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (!_hasPlayedInitialOpenAnimation)
-        {
-            _hasPlayedInitialOpenAnimation = true;
-            PlayOpenAnimation();
-        }
-        await RefreshArtworkUiAsync();
-    }
-
-    private async void Window_Closing(object? sender, CancelEventArgs e)
-    {
-        if (_isCloseCommitted)
-        {
-            return;
-        }
-
-        e.Cancel = true;
-        if (_isCloseRequestPending || _isCloseAnimationRunning)
-        {
-            return;
-        }
-
-        _discVisibilityGeneration++;
-        _discVisibilityState = DiscVisibilityState.Visible;
-        StopPresentationAnimations(1, 1, 1);
-
         if (_isBusy)
         {
             CloseRequestCanceled?.Invoke(this, EventArgs.Empty);
-            return;
+            return false;
         }
 
-        _isCloseRequestPending = true;
-        try
+        if (!_isClosingConfirmed && _hasUnsavedChanges)
         {
-            if (!_isClosingConfirmed && _hasUnsavedChanges)
+            var result = AppDialogWindow.ShowQuestion(
+                this,
+                "Unsaved changes",
+                "Save your CD metadata before closing?");
+            if (result == MessageBoxResult.Cancel)
             {
-                var result = AppDialogWindow.ShowQuestion(
-                    this,
-                    "Unsaved changes",
-                    "Save your CD metadata before closing?");
-                if (result == MessageBoxResult.Cancel)
-                {
-                    CloseRequestCanceled?.Invoke(this, EventArgs.Empty);
-                    return;
-                }
-
-                if (result == MessageBoxResult.No)
-                {
-                    _isClosingConfirmed = true;
-                }
-                else
-                {
-                    if (!await SaveBurnedFileAsync())
-                    {
-                        CloseRequestCanceled?.Invoke(this, EventArgs.Empty);
-                        return;
-                    }
-
-                    _isClosingConfirmed = true;
-                }
+                CloseRequestCanceled?.Invoke(this, EventArgs.Empty);
+                return false;
             }
 
-            PlayCloseAnimation();
+            if (result == MessageBoxResult.No)
+            {
+                _isClosingConfirmed = true;
+            }
+            else
+            {
+                if (!await SaveBurnedFileAsync())
+                {
+                    CloseRequestCanceled?.Invoke(this, EventArgs.Empty);
+                    return false;
+                }
+
+                _isClosingConfirmed = true;
+            }
         }
-        finally
-        {
-            _isCloseRequestPending = false;
-        }
+
+        return true;
     }
 
-    private void Window_Closed(object? sender, EventArgs e)
+    protected override void OnGlassWindowClosed()
     {
-        _isClosed = true;
-        _settingsService.SettingsChanged -= SettingsService_SettingsChanged;
-        _discVisibilityGeneration++;
-        _discVisibilityState = DiscVisibilityState.Hidden;
         _operationCts?.Cancel();
         _operationCts?.Dispose();
         _operationCts = null;
         _musicBrainzService.Dispose();
         _lyricsService.Dispose();
         Mouse.OverrideCursor = null;
-    }
-
-    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed)
-        {
-            return;
-        }
-
-        try
-        {
-            DragMove();
-        }
-        catch (InvalidOperationException)
-        {
-        }
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e)
@@ -606,7 +376,7 @@ public partial class BurningWindow : Window
         {
             Mouse.OverrideCursor = null;
             EndOperation();
-            if (!_isClosed)
+            if (!IsClosed)
             {
                 SetBusy(false);
             }
@@ -675,13 +445,13 @@ public partial class BurningWindow : Window
         {
             Mouse.OverrideCursor = null;
             EndOperation();
-            if (!_isClosed)
+            if (!IsClosed)
             {
                 SetBusy(false);
             }
         }
 
-        if (replacement is null || _isClosed)
+        if (replacement is null || IsClosed)
         {
             return;
         }
@@ -712,7 +482,7 @@ public partial class BurningWindow : Window
         var lookupTitle = _draft.Title;
         var lookupArtist = _draft.Artist;
         var lookupAlbum = _draft.Album;
-        var lyricsProvider = _settingsService.Settings.Behavior.BurnLyricsProvider;
+        var lyricsProvider = SettingsService.Settings.Behavior.BurnLyricsProvider;
 
         BeginOperation();
         var cancellationToken = _operationCts!.Token;
@@ -930,7 +700,7 @@ public partial class BurningWindow : Window
         finally
         {
             EndOperation();
-            if (!_isClosed)
+            if (!IsClosed)
             {
                 SetBusy(false);
             }
@@ -1073,7 +843,7 @@ public partial class BurningWindow : Window
         {
             _isSaving = false;
             EndOperation();
-            if (!_isClosed)
+            if (!IsClosed)
             {
                 SetBusy(false);
             }
@@ -1088,7 +858,7 @@ public partial class BurningWindow : Window
         var isLinked = globeState.IsLinked;
         var canShare = globeState.CanShare;
         var automaticallyShare = canShare
-            && _settingsService.Settings.Social.AutomaticallyShareBurns;
+            && SettingsService.Settings.Social.AutomaticallyShareBurns;
 
         if (automaticallyShare)
         {
@@ -1537,98 +1307,11 @@ public partial class BurningWindow : Window
             : Convert.ToHexString(SHA256.HashData(artwork.Data));
     }
 
-    private void PlayOpenAnimation()
-    {
-        var generation = ++_discVisibilityGeneration;
-        _discVisibilityState = DiscVisibilityState.Showing;
-        StopPresentationAnimations(0, 0.96, 0.96);
-        StartDiscShowAnimation(generation, 0, 0.96, 0.96);
-    }
-
-    private void StartDiscShowAnimation(
-        int generation,
-        double fromOpacity,
-        double fromScaleX,
-        double fromScaleY)
-    {
-        var duration = TimeSpan.FromMilliseconds(190);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(fromScaleX, 1, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(fromScaleY, 1, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-
-        var fade = new DoubleAnimation(fromOpacity, 1, duration) { EasingFunction = easing };
-        fade.Completed += (_, _) =>
-        {
-            if (generation != _discVisibilityGeneration
-                || _discVisibilityState != DiscVisibilityState.Showing
-                || _isClosed
-                || _isCloseAnimationRunning)
-            {
-                return;
-            }
-
-            StopPresentationAnimations(1, 1, 1);
-            _discVisibilityState = DiscVisibilityState.Visible;
-        };
-        RootCard.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
-    }
-
-    private void StopPresentationAnimations(double opacity, double scaleX, double scaleY)
-    {
-        RootCard.BeginAnimation(OpacityProperty, null);
-        WindowScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        WindowScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        RootCard.Opacity = opacity;
-        WindowScale.ScaleX = scaleX;
-        WindowScale.ScaleY = scaleY;
-    }
-
-    private void PlayCloseAnimation()
-    {
-        if (_isCloseAnimationRunning || _isClosed)
-        {
-            return;
-        }
-
-        _discVisibilityGeneration++;
-        _discVisibilityState = DiscVisibilityState.Hiding;
-        _isCloseAnimationRunning = true;
-        var duration = TimeSpan.FromMilliseconds(155);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseIn };
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(0.94, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(0.94, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-
-        var fade = new DoubleAnimation(0, duration) { EasingFunction = easing };
-        fade.Completed += (_, _) =>
-        {
-            if (_isClosed)
-            {
-                return;
-            }
-
-            _isCloseCommitted = true;
-            Close();
-        };
-        RootCard.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
-    }
-
     private void ApplyArtworkTint(BitmapSource? cover, bool immediate = false)
     {
         _lastArtworkTintSource = cover;
-        var tint = ExtractDominantTint(cover) ?? DefaultTint;
-        var transparency = GetEffectiveGlassTransparency();
+        var tint = ExtractDominantTint(cover) ?? DefaultGlassTint;
+        var transparency = EffectiveGlassTransparency;
         BlurredCoverImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.16, transparency);
         HeaderGlassGloss.Opacity = GlassTransparency.ScaleGlossOpacity(0.52, transparency);
         AnimateColor(CardTopStop, WithAlpha(Blend(tint, Colors.White, 0.20), GlassTransparency.ScaleBackingAlpha(0x90, transparency)), immediate);
@@ -1638,57 +1321,6 @@ public partial class BurningWindow : Window
         AnimateColor(GlowPrimaryStop, WithAlpha(Blend(tint, Colors.White, 0.56), GlassTransparency.ScaleGlowAlpha(0x76, transparency)), immediate);
         AnimateColor(GlowSecondaryStop, WithAlpha(Blend(tint, Colors.White, 0.10), GlassTransparency.ScaleGlowAlpha(0x1C, transparency)), immediate);
         AnimateBrushColor(RootCard.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), GlassTransparency.ScaleBorderAlpha(0xA5, transparency)), immediate);
-    }
-
-    private void AnimateColor(GradientStop stop, Color color, bool immediate = false)
-    {
-        if (immediate || !IsLoaded)
-        {
-            stop.BeginAnimation(GradientStop.ColorProperty, null);
-            stop.Color = color;
-            return;
-        }
-
-        stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation
-        {
-            To = color,
-            Duration = TimeSpan.FromMilliseconds(460),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        }, HandoffBehavior.SnapshotAndReplace);
-    }
-
-    private void AnimateBrushColor(Brush brush, Color color, bool immediate = false)
-    {
-        if (brush is not SolidColorBrush solidBrush)
-        {
-            return;
-        }
-
-        if (immediate || !IsLoaded)
-        {
-            solidBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-            solidBrush.Color = color;
-            return;
-        }
-
-        solidBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation
-        {
-            To = color,
-            Duration = TimeSpan.FromMilliseconds(460),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        }, HandoffBehavior.SnapshotAndReplace);
-    }
-
-    private void RoundedSurface_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (sender is not FrameworkElement element || e.NewSize.Width <= 0 || e.NewSize.Height <= 0)
-        {
-            return;
-        }
-
-        var geometry = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 9, 9);
-        geometry.Freeze();
-        element.Clip = geometry;
     }
 
     private void BeginOperation()

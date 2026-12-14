@@ -637,67 +637,7 @@ public partial class MusicInfoPanel
             return;
         }
 
-        ClosePhotoPreviewWindow();
-
-        var owner = Window.GetWindow(this);
-        var window = new ArtistPhotoPreviewWindow(
-            artistName,
-            photos,
-            initialIndex,
-            _artistArtworkService,
-            _glassTransparency)
-        {
-            WindowStartupLocation = owner is { IsVisible: true }
-                ? WindowStartupLocation.CenterOwner
-                : WindowStartupLocation.CenterScreen
-        };
-
-        if (owner is { IsVisible: true })
-        {
-            window.Owner = owner;
-        }
-
-        _photoPreviewWindow = window;
-        window.Closed += PhotoPreviewWindow_Closed;
-        window.Show();
-    }
-
-    private void PhotoPreviewWindow_Closed(object? sender, EventArgs e)
-    {
-        if (sender is ArtistPhotoPreviewWindow window)
-        {
-            window.Closed -= PhotoPreviewWindow_Closed;
-            if (ReferenceEquals(_photoPreviewWindow, window))
-            {
-                _photoPreviewWindow = null;
-            }
-        }
-    }
-
-    private void ClosePhotoPreviewWindow(bool immediate = false)
-    {
-        if (_photoPreviewWindow is null)
-        {
-            return;
-        }
-
-        var window = _photoPreviewWindow;
-        _photoPreviewWindow = null;
-        window.Closed -= PhotoPreviewWindow_Closed;
-        try
-        {
-            if (immediate)
-            {
-                window.CloseImmediately();
-            }
-            else
-            {
-                window.Close();
-            }
-        }
-        catch (InvalidOperationException)
-        {
-        }
+        ArtistPhotoPreviewRequested?.Invoke(artistName, photos, initialIndex);
     }
 
     private static void AddSectionHeaderRule(Panel panel, string title)

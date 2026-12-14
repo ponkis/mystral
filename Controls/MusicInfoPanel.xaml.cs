@@ -74,7 +74,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private ArtistArtworkService? _artistArtworkService;
     private WikimediaSummaryService? _wikimediaSummaryService;
     private LastFmService? _lastFmService;
-    private ArtistPhotoPreviewWindow? _photoPreviewWindow;
     private CancellationTokenSource? _trackLookupCts;
     private CancellationTokenSource? _artistLookupCts;
     private CancellationTokenSource? _albumLookupCts;
@@ -143,6 +142,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     internal Brush ShellBorderBrush => InfoShell.BorderBrush;
 
     internal event Action<Color>? TintChanged;
+
+    internal event Action<string, IReadOnlyList<ArtistPreviewPhotoItem>, int>? ArtistPhotoPreviewRequested;
 
     internal void Initialize(
         MusicBrainzService musicBrainzService,
@@ -248,7 +249,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _albumTrackBatchGeneration++;
         _hasAppliedBackdropTint = false;
         _lastBackdropArtwork = null;
-        ClosePhotoPreviewWindow();
         HideArtistPictureLoading(immediately: true);
         _isHeroTransitioning = false;
         ResetHeroTransform();
@@ -2097,7 +2097,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _glassTransparency = AppearanceSettings.NormalizeGlassTransparency(transparency);
         ApplyGlassOverlayOpacities(_glassTransparency, immediate);
         ApplyTintColors(_currentTint, immediate);
-        _photoPreviewWindow?.SetGlassTransparency(_glassTransparency);
     }
 
     private void ApplyGlassOverlayOpacities(int transparency, bool immediate)
@@ -2281,7 +2280,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _albumTrackBatchGeneration++;
         _hasAppliedBackdropTint = false;
         _lastBackdropArtwork = null;
-        ClosePhotoPreviewWindow(immediate: true);
         CancelLookups();
         _trackLookupCts?.Dispose();
         _artistLookupCts?.Dispose();

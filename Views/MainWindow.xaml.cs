@@ -139,10 +139,12 @@ public partial class MainWindow : Window
     private bool _isBurnDiscInserting;
     private bool _isOpeningBurningWindow;
     private BurningWindow? _burningWindow;
+    private ArtistPhotoPreviewWindow? _artistPhotoPreviewWindow;
     private bool _isBurnPresentationDetached;
     private bool _isBurnPresentationReading;
     private bool _isBurningWindowHiddenByDiscRemoval;
     private bool _isWaitingForBurningWindowClose;
+    private bool _isWaitingForArtistPhotoPreviewWindowClose;
     private bool _isWaitingForSettingsWindowClose;
     private BitmapSource? _defaultCompactBurnDiscArtwork;
     private BitmapSource? _burnPresentationDiscSource;
@@ -347,6 +349,7 @@ public partial class MainWindow : Window
         _mediaService.PreferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         _mediaService.SetSourceFilter(_settingsService.Settings.MediaSource);
         MusicInfoPanel.TintChanged += MusicInfoPanel_TintChanged;
+        MusicInfoPanel.ArtistPhotoPreviewRequested += MusicInfoPanel_ArtistPhotoPreviewRequested;
         _mediaService.SnapshotChanged += OnSnapshotChanged;
         _volumeService.Changed += VolumeService_Changed;
         _settingsService.SettingsChanged += OnSettingsChanged;
@@ -1268,12 +1271,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            if (openBurningWindow.WindowState == WindowState.Minimized)
-            {
-                openBurningWindow.WindowState = WindowState.Normal;
-            }
-
-            openBurningWindow.Activate();
+            openBurningWindow.BringToFront();
             return;
         }
 
@@ -1332,15 +1330,8 @@ public partial class MainWindow : Window
                 audioTagService,
                 artworkLoader,
                 _settingsService,
-                _globeConnectionService)
-            {
-                WindowStartupLocation = WindowStartupLocation.CenterScreen
-            };
+                _globeConnectionService);
             _burningWindow = burningWindow;
-            if (_glassTransparencyPreview is { } previewTransparency)
-            {
-                burningWindow.PreviewGlassTransparency(previewTransparency);
-            }
             CancelBurnDiscReading();
             _isBurnPresentationDetached = false;
             _isBurningWindowHiddenByDiscRemoval = false;
@@ -1351,8 +1342,7 @@ public partial class MainWindow : Window
             burningWindow.CloseRequestCanceled += BurningWindow_CloseRequestCanceled;
             try
             {
-                burningWindow.Show();
-                burningWindow.Activate();
+                ShowGlassToolWindow(burningWindow);
                 RefreshCompactBurnPresentation();
             }
             catch
@@ -1379,6 +1369,98 @@ public partial class MainWindow : Window
             ResetCompactBurnDisc();
             PopRestoreTopmost();
             _isOpeningBurningWindow = false;
+        }
+    }
+
+    private void ShowGlassToolWindow(GlassToolWindow window)
+    {
+        if (_glassTransparencyPreview is { } previewTransparency)
+        {
+            window.PreviewGlassTransparency(previewTransparency);
+        }
+
+        window.Show();
+        window.Activate();
+    }
+
+    private IEnumerable<GlassToolWindow> GetOpenGlassToolWindows()
+    {
+        if (_burningWindow is not null)
+        {
+            yield return _burningWindow;
+        }
+
+        if (_artistPhotoPreviewWindow is not null)
+        {
+            yield return _artistPhotoPreviewWindow;
+        }
+    }
+
+    private void MusicInfoPanel_ArtistPhotoPreviewRequested(
+        string artistName,
+        IReadOnlyList<ArtistPreviewPhotoItem> photos,
+        int initialIndex)
+    {
+        OpenArtistPhotoPreview(artistName, photos, initialIndex);
+    }
+
+    private void OpenArtistPhotoPreview(
+        string artistName,
+        IReadOnlyList<ArtistPreviewPhotoItem> photos,
+        int initialIndex)
+    {
+        if (photos.Count == 0)
+        {
+            return;
+        }
+
+        if (_artistPhotoPreviewWindow is { IsClosingOrClosed: false } openWindow)
+        {
+            openWindow.ShowGallery(artistName, photos, initialIndex);
+            openWindow.BringToFront();
+            return;
+        }
+
+        var window = new ArtistPhotoPreviewWindow(
+            artistName,
+            photos,
+            initialIndex,
+            _artistArtworkService,
+            _settingsService);
+        _artistPhotoPreviewWindow = window;
+        window.Closed += ArtistPhotoPreviewWindow_Closed;
+        try
+        {
+            ShowGlassToolWindow(window);
+        }
+        catch
+        {
+            window.Closed -= ArtistPhotoPreviewWindow_Closed;
+            if (ReferenceEquals(_artistPhotoPreviewWindow, window))
+            {
+                _artistPhotoPreviewWindow = null;
+            }
+            throw;
+        }
+    }
+
+    private void ArtistPhotoPreviewWindow_Closed(object? sender, EventArgs e)
+    {
+        if (sender is ArtistPhotoPreviewWindow window)
+        {
+            window.Closed -= ArtistPhotoPreviewWindow_Closed;
+        }
+
+        if (!ReferenceEquals(_artistPhotoPreviewWindow, sender))
+        {
+            return;
+        }
+
+        _artistPhotoPreviewWindow = null;
+        if (_isWaitingForArtistPhotoPreviewWindowClose)
+        {
+            _isWaitingForArtistPhotoPreviewWindowClose = false;
+            Dispatcher.BeginInvoke(PlayCloseAnimation, DispatcherPriority.Normal);
         }
     }
 
@@ -6422,7 +6504,7 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Settings-driven preview: overrides the saved glass transparency on the
-    /// live player, music information surfaces, and open burn editor until
+    /// live player, music information surfaces, and open glass tool windows until
     /// cleared with null on save or close.
     /// </summary>
     internal void PreviewGlassTransparency(int? transparency)
@@ -6431,7 +6513,10 @@ public partial class MainWindow : Window
             ? AppearanceSettings.NormalizeGlassTransparency(value)
             : null;
         ApplyPlayerAppearance(immediate: true);
-        _burningWindow?.PreviewGlassTransparency(_glassTransparencyPreview);
+        foreach (var window in GetOpenGlassToolWindows())
+        {
+            window.PreviewGlassTransparency(_glassTransparencyPreview);
+        }
     }
 
     private string GetEffectivePlayerThemeColor()
@@ -6698,7 +6783,10 @@ public partial class MainWindow : Window
 
     private void PlayCloseAnimation()
     {
-        if (_isClosing || _isWaitingForSettingsWindowClose || _isWaitingForBurningWindowClose)
+        if (_isClosing
+            || _isWaitingForSettingsWindowClose
+            || _isWaitingForBurningWindowClose
+            || _isWaitingForArtistPhotoPreviewWindowClose)
         {
             return;
         }
@@ -6734,6 +6822,14 @@ public partial class MainWindow : Window
             }
             burningWindow.PrepareForCloseRequest();
             burningWindow.Close();
+            return;
+        }
+
+        if (!ShouldCloseToTray() && _artistPhotoPreviewWindow is { IsClosed: false } photoPreviewWindow)
+        {
+            _isWaitingForArtistPhotoPreviewWindowClose = true;
+            photoPreviewWindow.PrepareForCloseRequest();
+            photoPreviewWindow.Close();
             return;
         }
 
@@ -9297,7 +9393,12 @@ public partial class MainWindow : Window
         _animatedArtworkCts?.Dispose();
         StopAnimatedArtwork();
         MusicInfoPanel.TintChanged -= MusicInfoPanel_TintChanged;
+        MusicInfoPanel.ArtistPhotoPreviewRequested -= MusicInfoPanel_ArtistPhotoPreviewRequested;
         MusicInfoPanel.Dispose();
+        foreach (var window in GetOpenGlassToolWindows().ToArray())
+        {
+            window.CloseImmediately();
+        }
         _settingsWindow?.Close();
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _globeConnectionService.LinkRevoked -= GlobeConnectionService_LinkRevoked;

@@ -1,12 +1,9 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using Mystral.Models;
 using Mystral.Services;
 using static Mystral.Services.ArtworkTint;
 
@@ -19,25 +16,19 @@ internal sealed record ArtistPreviewPhotoItem(
     string LicenseName,
     string LicenseUrl);
 
-public partial class ArtistPhotoPreviewWindow : Window
+public partial class ArtistPhotoPreviewWindow : GlassToolWindow
 {
-    private static readonly Color DefaultTint = Color.FromRgb(74, 82, 88);
     private static readonly SolidColorBrush LinkBrush = CreateFrozenBrush(Color.FromRgb(164, 224, 248));
     private static readonly SolidColorBrush UnselectedThumbBorderBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0xCF, 0xE2, 0xE8));
     private static readonly SolidColorBrush ThumbBackgroundBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0x10, 0x16, 0x1A));
     private static readonly RectangleGeometry StripThumbnailClip = CreateFrozenRoundedClip(58, 44, 5, 1, 1);
-    private readonly IReadOnlyList<ArtistPreviewPhotoItem> _photos;
+    private IReadOnlyList<ArtistPreviewPhotoItem> _photos = Array.Empty<ArtistPreviewPhotoItem>();
     private readonly ArtistArtworkService? _artworkService;
     private readonly ImageArtworkLoader _artworkLoader = new();
     private readonly Dictionary<string, BitmapSource> _largeCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<(Grid Tile, Border BorderOverlay)> _thumbnails = [];
     private CancellationTokenSource? _upgradeCts;
     private int _currentIndex;
-    private bool _hasPlayedOpenAnimation;
-    private bool _isCloseAnimationRunning;
-    private bool _isCloseCommitted;
-    private bool _isClosed;
-    private int _glassTransparency;
     private BitmapSource? _lastTintSource;
 
     internal ArtistPhotoPreviewWindow(
@@ -45,37 +36,138 @@ public partial class ArtistPhotoPreviewWindow : Window
         IReadOnlyList<ArtistPreviewPhotoItem> photos,
         int initialIndex,
         ArtistArtworkService? artworkService,
-        int glassTransparency = AppearanceSettings.DefaultGlassTransparency)
+        AppSettingsService settingsService)
+        : base(settingsService)
     {
-        InitializeComponent();
-        _photos = photos ?? throw new ArgumentNullException(nameof(photos));
+        ArgumentNullException.ThrowIfNull(photos);
         _artworkService = artworkService;
-        _glassTransparency = AppearanceSettings.NormalizeGlassTransparency(glassTransparency);
-        HeaderTitleText.Text = string.IsNullOrWhiteSpace(artistName) ? "Artist photo" : artistName.Trim();
-        Title = HeaderTitleText.Text;
 
-        ApplyGlassOverlayOpacities(_glassTransparency);
-        BuildThumbnailStrip();
+        InitializeComponent();
+        InitializeGlassPresentation(WindowContainer, WindowScale);
+        ShowGallery(artistName, photos, initialIndex);
+    }
+
+    internal void ShowGallery(
+        string artistName,
+        IReadOnlyList<ArtistPreviewPhotoItem> photos,
+        int initialIndex)
+    {
+        ArgumentNullException.ThrowIfNull(photos);
+        if (IsClosingOrClosed)
+        {
+            return;
+        }
+
+        var title = string.IsNullOrWhiteSpace(artistName) ? "Artist photo" : artistName.Trim();
+        HeaderTitleText.Text = title;
+        Title = title;
+
+        if (!AreSameGallery(_photos, photos))
+        {
+            CancelPendingUpgrade();
+            if (!SharesAnySourceUrl(_photos, photos))
+            {
+                _largeCache.Clear();
+            }
+
+            _photos = photos;
+            BuildThumbnailStrip();
+        }
+
         if (_photos.Count > 0)
         {
             ShowPhoto(Math.Clamp(initialIndex, 0, _photos.Count - 1));
         }
         else
         {
+            CancelPendingUpgrade();
+            PreviewImage.Source = null;
+            BlurredPhotoImage.Source = null;
+            CounterText.Text = string.Empty;
+            AttributionText.Text = string.Empty;
+            PopulateLicense(string.Empty, string.Empty);
+            PopulateSourceLink(string.Empty);
             ApplyTint(null);
         }
     }
 
-    internal void SetGlassTransparency(int transparency)
+    internal static bool AreSameGallery(
+        IReadOnlyList<ArtistPreviewPhotoItem> first,
+        IReadOnlyList<ArtistPreviewPhotoItem> second)
     {
-        if (_isClosed)
+        if (ReferenceEquals(first, second))
         {
-            return;
+            return true;
         }
 
-        _glassTransparency = AppearanceSettings.NormalizeGlassTransparency(transparency);
-        ApplyGlassOverlayOpacities(_glassTransparency);
-        ApplyTint(_lastTintSource);
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < first.Count; i++)
+        {
+            if (!string.Equals(first[i].SourcePageUrl, second[i].SourcePageUrl, StringComparison.OrdinalIgnoreCase)
+                || !ReferenceEquals(first[i].Preview, second[i].Preview))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool SharesAnySourceUrl(
+        IReadOnlyList<ArtistPreviewPhotoItem> first,
+        IReadOnlyList<ArtistPreviewPhotoItem> second)
+    {
+        if (first.Count == 0 || second.Count == 0)
+        {
+            return false;
+        }
+
+        var urls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < first.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(first[i].SourcePageUrl))
+            {
+                urls.Add(first[i].SourcePageUrl);
+            }
+        }
+
+        if (urls.Count == 0)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < second.Count; i++)
+        {
+            if (!string.IsNullOrWhiteSpace(second[i].SourcePageUrl)
+                && urls.Contains(second[i].SourcePageUrl))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    protected override void OnGlassAppearanceChanged(bool immediate)
+    {
+        ApplyTint(_lastTintSource, immediate);
+    }
+
+    protected override void OnGlassWindowClosed()
+    {
+        CancelPendingUpgrade();
+        _largeCache.Clear();
+    }
+
+    private void CancelPendingUpgrade()
+    {
+        _upgradeCts?.Cancel();
+        _upgradeCts?.Dispose();
+        _upgradeCts = null;
     }
 
     private void ApplyGlassOverlayOpacities(int transparency)
@@ -83,17 +175,6 @@ public partial class ArtistPhotoPreviewWindow : Window
         BlurredPhotoImage.Opacity = GlassTransparency.ScaleBackdropOpacity(0.18, transparency);
         CardGlowOverlay.Opacity = GlassTransparency.ScaleGlowOpacity(0.36, transparency);
         CardGlossOverlay.Opacity = GlassTransparency.ScaleGlossOpacity(0.32, transparency);
-    }
-
-    internal void CloseImmediately()
-    {
-        if (_isClosed)
-        {
-            return;
-        }
-
-        _isCloseCommitted = true;
-        Close();
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
@@ -113,82 +194,6 @@ public partial class ArtistPhotoPreviewWindow : Window
         var clip = new RectangleGeometry(new Rect(offsetX, offsetY, width, height), radius, radius);
         clip.Freeze();
         return clip;
-    }
-
-    private void Window_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (!_hasPlayedOpenAnimation)
-        {
-            _hasPlayedOpenAnimation = true;
-            PlayOpenAnimation();
-        }
-    }
-
-    private void Window_Closing(object? sender, CancelEventArgs e)
-    {
-        if (_isCloseCommitted)
-        {
-            return;
-        }
-
-        e.Cancel = true;
-        PlayCloseAnimation();
-    }
-
-    private void PlayOpenAnimation()
-    {
-        if (_isClosed || _isCloseAnimationRunning)
-        {
-            return;
-        }
-
-        var duration = TimeSpan.FromMilliseconds(190);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(0.96, 1, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(0.96, 1, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-        WindowContainer.BeginAnimation(
-            OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-    }
-
-    private void PlayCloseAnimation()
-    {
-        if (_isCloseAnimationRunning || _isClosed)
-        {
-            return;
-        }
-
-        _isCloseAnimationRunning = true;
-        var duration = TimeSpan.FromMilliseconds(155);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseIn };
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(0.94, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-        WindowScale.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(0.94, duration) { EasingFunction = easing },
-            HandoffBehavior.SnapshotAndReplace);
-
-        var fade = new DoubleAnimation(0, duration) { EasingFunction = easing };
-        fade.Completed += (_, _) =>
-        {
-            if (_isClosed)
-            {
-                return;
-            }
-
-            _isCloseCommitted = true;
-            Close();
-        };
-        WindowContainer.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void BuildThumbnailStrip()
@@ -285,9 +290,7 @@ public partial class ArtistPhotoPreviewWindow : Window
 
     private async Task UpgradeToLargePreviewAsync(ArtistPreviewPhotoItem item, int index)
     {
-        _upgradeCts?.Cancel();
-        _upgradeCts?.Dispose();
-        _upgradeCts = null;
+        CancelPendingUpgrade();
 
         if (_artworkService is null
             || string.IsNullOrWhiteSpace(item.SourcePageUrl)
@@ -309,7 +312,10 @@ public partial class ArtistPhotoPreviewWindow : Window
             }
 
             var loaded = await _artworkLoader.LoadAsync(bytes, cts.Token);
-            if (cts.IsCancellationRequested || _currentIndex != index)
+            if (cts.IsCancellationRequested
+                || !ReferenceEquals(_upgradeCts, cts)
+                || IsClosed
+                || _currentIndex != index)
             {
                 return;
             }
@@ -394,17 +400,18 @@ public partial class ArtistPhotoPreviewWindow : Window
         }
     }
 
-    private void ApplyTint(BitmapSource? source)
+    private void ApplyTint(BitmapSource? source, bool immediate = false)
     {
         _lastTintSource = source;
-        var tint = ExtractDominantTint(source) ?? DefaultTint;
-        var transparency = _glassTransparency;
-        CardTopStop.Color = WithAlpha(Blend(tint, Colors.White, 0.16), GlassTransparency.ScaleBackingAlpha(0xC2, transparency));
-        CardUpperStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.12), GlassTransparency.ScaleBackingAlpha(0xBC, transparency));
-        CardLowerStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.48), GlassTransparency.ScaleBackingAlpha(0xCC, transparency));
-        CardBottomStop.Color = WithAlpha(Blend(tint, Colors.Black, 0.70), GlassTransparency.ScaleBackingAlpha(0xD8, transparency));
-        GlowStop.Color = WithAlpha(Blend(tint, Colors.White, 0.56), GlassTransparency.ScaleGlowAlpha(0x70, transparency));
-        RootCard.BorderBrush = CreateFrozenBrush(WithAlpha(Blend(tint, Colors.White, 0.62), GlassTransparency.ScaleBorderAlpha(0xA5, transparency)));
+        var tint = ExtractDominantTint(source) ?? DefaultGlassTint;
+        var transparency = EffectiveGlassTransparency;
+        ApplyGlassOverlayOpacities(transparency);
+        AnimateColor(CardTopStop, WithAlpha(Blend(tint, Colors.White, 0.16), GlassTransparency.ScaleBackingAlpha(0xC2, transparency)), immediate);
+        AnimateColor(CardUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.12), GlassTransparency.ScaleBackingAlpha(0xBC, transparency)), immediate);
+        AnimateColor(CardLowerStop, WithAlpha(Blend(tint, Colors.Black, 0.48), GlassTransparency.ScaleBackingAlpha(0xCC, transparency)), immediate);
+        AnimateColor(CardBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.70), GlassTransparency.ScaleBackingAlpha(0xD8, transparency)), immediate);
+        AnimateColor(GlowStop, WithAlpha(Blend(tint, Colors.White, 0.56), GlassTransparency.ScaleGlowAlpha(0x70, transparency)), immediate);
+        AnimateBrushColor(RootCard.BorderBrush, WithAlpha(Blend(tint, Colors.White, 0.62), GlassTransparency.ScaleBorderAlpha(0xA5, transparency)), immediate);
     }
 
     private void PreviousButton_Click(object sender, RoutedEventArgs e)
@@ -428,14 +435,6 @@ public partial class ArtistPhotoPreviewWindow : Window
         Close();
     }
 
-    private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.ChangedButton == MouseButton.Left && e.ButtonState == MouseButtonState.Pressed)
-        {
-            DragMove();
-        }
-    }
-
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         switch (e.Key)
@@ -455,32 +454,8 @@ public partial class ArtistPhotoPreviewWindow : Window
         }
     }
 
-    private void RoundedSurface_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        ApplyRoundedClip(sender, e, 9);
-    }
-
     private void PhotoStageHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         ApplyRoundedClip(sender, e, 7);
-    }
-
-    private static void ApplyRoundedClip(object sender, SizeChangedEventArgs e, double radius)
-    {
-        if (sender is not FrameworkElement element || e.NewSize.Width <= 0 || e.NewSize.Height <= 0)
-        {
-            return;
-        }
-
-        element.Clip = CreateFrozenRoundedClip(e.NewSize.Width, e.NewSize.Height, radius);
-    }
-
-    private void Window_Closed(object? sender, EventArgs e)
-    {
-        _isClosed = true;
-        _upgradeCts?.Cancel();
-        _upgradeCts?.Dispose();
-        _upgradeCts = null;
-        _largeCache.Clear();
     }
 }
