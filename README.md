@@ -17,10 +17,10 @@ It follows the active Windows media session and provides playback controls,
 lyrics, MusicBrainz information, Last.fm integration, themed artwork, and tools
 for creating a retagged copy of an audio file with CD and jewel-case artwork.
 
-![Main player](assets/screenshots/1.png)
-![Burn editor](assets/screenshots/2.png)
-![Lyrics](assets/screenshots/3.png)
-![Fullscreen view](assets/screenshots/4.png)
+![Main player](assets/screenshots/1.png?v=2)
+![Burn editor](assets/screenshots/2.png?v=2)
+![Lyrics](assets/screenshots/3.png?v=2)
+![Fullscreen view](assets/screenshots/4.png?v=2)
 
 ## Features
 
