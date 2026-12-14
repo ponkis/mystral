@@ -740,6 +740,62 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Fetches live song-post limits, privacy options, and posting eligibility
+    /// directly from globe and updates the cached profile config.
+    /// </summary>
+    public async Task<GlobeSongPostConfig> GetSongPostConfigAsync(
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var token = GetToken();
+        var state = State;
+        if (token is null || !state.IsLinked)
+        {
+            throw new GlobeNotLinkedException();
+        }
+
+        if (state.IsOffline)
+        {
+            _ = await ValidateAsync(cancellationToken);
+            token = GetToken();
+            state = State;
+            if (token is null || !state.IsLinked)
+            {
+                throw new GlobeNotLinkedException();
+            }
+        }
+
+        if (!state.CanShare)
+        {
+            throw new GlobeUnavailableException(OfflineMessage);
+        }
+
+        try
+        {
+            var config = await _apiClient.GetSongPostConfigAsync(token, cancellationToken);
+            UpdateCachedSongPostConfig(config);
+            return config;
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            ClearLocalLink(
+                GlobeLinkRevocationSource.PostRequest,
+                ex.Message,
+                notifyRevoked: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsServerUnavailable(ex))
+        {
+            MarkServerUnavailable(State.Profile, notifyUser: false);
+            throw new GlobeUnavailableException(OfflineMessage, ex);
+        }
+    }
+
+    /// <summary>
     /// Posts the currently playing track with an optional caption and privacy
     /// setting to the linked globe profile.
     /// </summary>
@@ -1260,11 +1316,29 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             throw new InvalidDataException("The protected globe profile cache is invalid.");
         }
 
-        var postMaxLength = value.PostMaxLength > 0
-            ? Math.Min(value.PostMaxLength, 2000)
-            : GlobeSongPostRequest.DefaultMaximumCaptionLength;
+        GlobeSongPostConfig? songPostConfig = null;
+        if (value.SongPostConfig is { MaxLength: > 0, Visibilities.Length: > 0 } cachedConfig)
+        {
+            var options = cachedConfig.Visibilities
+                .Where(item => !string.IsNullOrWhiteSpace(item.Value) && !string.IsNullOrWhiteSpace(item.Label))
+                .Select(item => new GlobePostVisibilityOption(item.Value.Trim(), item.Label.Trim()))
+                .ToList();
+            if (options.Count > 0)
+            {
+                var defaultVisibility = string.IsNullOrWhiteSpace(cachedConfig.DefaultVisibility)
+                    ? options[0].Value
+                    : cachedConfig.DefaultVisibility.Trim();
+                songPostConfig = new GlobeSongPostConfig(
+                    Math.Min(cachedConfig.MaxLength, 10_000),
+                    defaultVisibility,
+                    options,
+                    cachedConfig.CanPost,
+                    cachedConfig.RestrictionCode ?? string.Empty);
+            }
+        }
+
         return new CachedGlobeProfile(
-            new GlobeProfile(username, value.Name, value.AvatarUrl, value.CdCount, postMaxLength),
+            new GlobeProfile(username, value.Name, value.AvatarUrl, value.CdCount, songPostConfig),
             value.AvatarBytes.ToArray());
     }
 
@@ -1272,6 +1346,22 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     {
         try
         {
+            CachedSongPostConfigData? cachedConfig = cache.Profile.SongPostConfig is { } config
+                ? new CachedSongPostConfigData
+                {
+                    MaxLength = config.MaxLength,
+                    DefaultVisibility = config.DefaultVisibility,
+                    CanPost = config.CanPost,
+                    RestrictionCode = config.RestrictionCode,
+                    Visibilities = config.Visibilities
+                        .Select(option => new CachedVisibilityOptionData
+                        {
+                            Value = option.Value,
+                            Label = option.Label
+                        })
+                        .ToArray()
+                }
+                : null;
             _credentialStore.Write(
                 ProfileCacheCredentialKey,
                 JsonSerializer.Serialize(new CachedGlobeProfileData
@@ -1280,7 +1370,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                     Name = cache.Profile.Name,
                     AvatarUrl = cache.Profile.AvatarUrl,
                     CdCount = cache.Profile.CdCount,
-                    PostMaxLength = cache.Profile.PostMaxLength,
+                    SongPostConfig = cachedConfig,
                     AvatarBytes = cache.AvatarBytes
                 }));
         }
@@ -1475,6 +1565,37 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             : second ?? string.Empty;
     }
 
+    private void UpdateCachedSongPostConfig(GlobeSongPostConfig config)
+    {
+        CachedGlobeProfile? cacheToWrite = null;
+        GlobeConnectionState? updatedState = null;
+        lock (_sync)
+        {
+            if (_state.Profile is not { } current)
+            {
+                return;
+            }
+
+            var updatedProfile = current with { SongPostConfig = config };
+            updatedState = _state with { Profile = updatedProfile };
+            if (_profileCache is not null)
+            {
+                _profileCache = _profileCache with { Profile = updatedProfile };
+                cacheToWrite = _profileCache;
+            }
+        }
+
+        if (cacheToWrite is not null)
+        {
+            TryWriteProfileCache(cacheToWrite);
+        }
+
+        if (updatedState is not null)
+        {
+            PublishState(updatedState);
+        }
+    }
+
     private sealed record CachedGlobeProfile(GlobeProfile Profile, byte[] AvatarBytes);
 
     private sealed class CachedGlobeProfileData
@@ -1483,7 +1604,22 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         public string Name { get; init; } = string.Empty;
         public string AvatarUrl { get; init; } = string.Empty;
         public int CdCount { get; init; }
-        public int PostMaxLength { get; init; }
+        public CachedSongPostConfigData? SongPostConfig { get; init; }
         public byte[] AvatarBytes { get; init; } = [];
+    }
+
+    private sealed class CachedSongPostConfigData
+    {
+        public int MaxLength { get; init; }
+        public string DefaultVisibility { get; init; } = string.Empty;
+        public bool CanPost { get; init; } = true;
+        public string RestrictionCode { get; init; } = string.Empty;
+        public CachedVisibilityOptionData[] Visibilities { get; init; } = [];
+    }
+
+    private sealed class CachedVisibilityOptionData
+    {
+        public string Value { get; init; } = string.Empty;
+        public string Label { get; init; } = string.Empty;
     }
 }
