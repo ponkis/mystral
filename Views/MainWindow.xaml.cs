@@ -297,7 +297,11 @@ public partial class MainWindow : Window
     private static readonly ImageSource ActiveLyricHighlightSource =
         IconImageSource.LoadSiteImage("Resources/Images/cd_thing.png");
     private static readonly TimeSpan LyricActivationLead = TimeSpan.FromMilliseconds(1000);
+    private static readonly TimeSpan WordTimedLyricActivationLead = TimeSpan.FromMilliseconds(180);
     private static readonly TimeSpan LyricRegressionTolerance = TimeSpan.FromMilliseconds(1750);
+    private const double RegularLyricsDuetInset = 28;
+    private const double MusicInfoLyricsDuetInset = 18;
+    private const double FullscreenLyricsDuetInset = 84;
     private bool _hasAppliedArtworkTint;
     private BitmapSource? _lastArtworkTintSource;
     private bool _isExitingFromTray;
@@ -3576,6 +3580,7 @@ public partial class MainWindow : Window
 
     private void RenderSyncedMusicInfoLyrics()
     {
+        var duetInset = Lyrics.HasSecondaryVocals ? MusicInfoLyricsDuetInset : 0;
         for (var i = 0; i < Lyrics.SyncedLines.Count; i++)
         {
             var line = Lyrics.SyncedLines[i];
@@ -3586,14 +3591,16 @@ public partial class MainWindow : Window
                 line.Time,
                 MusicInfoLyricsStackPanel,
                 _musicInfoLyricWaitIndicators,
-                isFullscreen: false);
+                isFullscreen: false,
+                isSecondaryVocal: line.IsSecondaryVocal);
             var block = AddMusicInfoLyricBlock(
                 line.Text,
                 15.5,
                 0.28,
                 new Thickness(0, 8, 0, 8),
                 Color.FromRgb(124, 132, 132),
-                line);
+                line,
+                duetInset);
             ConfigureSyncedLyricBlock(block, line.Time);
         }
     }
@@ -3628,7 +3635,8 @@ public partial class MainWindow : Window
         double opacity,
         Thickness margin,
         Color foreground,
-        LyricLine? karaokeLine = null)
+        LyricLine? karaokeLine = null,
+        double duetOppositeInset = 0)
     {
         return AddHighlightedLyricBlock(
             MusicInfoLyricsStackPanel,
@@ -3639,7 +3647,8 @@ public partial class MainWindow : Window
             opacity,
             margin,
             foreground,
-            karaokeLine);
+            karaokeLine,
+            duetOppositeInset);
     }
 
     private static TextBlock AddHighlightedLyricBlock(
@@ -3651,7 +3660,8 @@ public partial class MainWindow : Window
         double opacity,
         Thickness margin,
         Color foreground,
-        LyricLine? karaokeLine = null)
+        LyricLine? karaokeLine = null,
+        double duetOppositeInset = 0)
     {
         var row = new Grid
         {
@@ -3696,7 +3706,8 @@ public partial class MainWindow : Window
                 fontSize,
                 opacity,
                 contentMargin,
-                foreground);
+                foreground,
+                duetOppositeInset);
             blocks.Add(block);
             row.Children.Add(content);
         }
@@ -3835,7 +3846,8 @@ public partial class MainWindow : Window
         TimeSpan nextLineTime,
         Panel panel,
         ICollection<LyricWaitIndicator> indicators,
-        bool isFullscreen)
+        bool isFullscreen,
+        bool isSecondaryVocal = false)
     {
         var gap = nextLineTime - previousLineTime;
         if (gap < LyricWaitMinimumGap)
@@ -3846,14 +3858,14 @@ public partial class MainWindow : Window
         var start = lineIndex == 0
             ? TimeSpan.Zero
             : previousLineTime + LyricWaitAfterLineDelay;
-        var end = nextLineTime - LyricActivationLead;
+        var end = nextLineTime - GetLyricActivationLead();
 
         if (end <= start || end - start < LyricWaitMinimumDuration)
         {
             return;
         }
 
-        AddLyricWaitIndicator(start, end, lineIndex, panel, indicators, isFullscreen);
+        AddLyricWaitIndicator(start, end, lineIndex, panel, indicators, isFullscreen, isSecondaryVocal);
     }
 
     private void AddLyricWaitIndicator(
@@ -3862,12 +3874,13 @@ public partial class MainWindow : Window
         int lineIndex,
         Panel targetPanel,
         ICollection<LyricWaitIndicator> indicators,
-        bool isFullscreen)
+        bool isFullscreen,
+        bool isSecondaryVocal = false)
     {
         var indicatorPanel = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = isSecondaryVocal ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             Height = isFullscreen ? 24 : 18,
             Margin = isFullscreen ? new Thickness(0, 22, 0, 22) : new Thickness(0, 16, 0, 12),
             Opacity = isFullscreen ? 0.0 : 0.24,
@@ -4162,6 +4175,11 @@ public partial class MainWindow : Window
         }
     }
 
+    private TimeSpan GetLyricActivationLead()
+    {
+        return Lyrics.HasWordTiming ? WordTimedLyricActivationLead : LyricActivationLead;
+    }
+
     private void UpdateSyncedLyricsUi(TimeSpan position, bool isFullscreen = false)
     {
         if (Lyrics.Status != LyricsStatus.Synced || Lyrics.SyncedLines.Count == 0)
@@ -4179,7 +4197,7 @@ public partial class MainWindow : Window
             UpdateLyricWaitIndicators(stabilizedPosition);
         }
 
-        var activeIndex = FindActiveLyricIndex(Lyrics.SyncedLines, stabilizedPosition + LyricActivationLead);
+        var activeIndex = FindActiveLyricIndex(Lyrics.SyncedLines, stabilizedPosition + GetLyricActivationLead());
 
         if (isFullscreen)
         {
@@ -4220,7 +4238,7 @@ public partial class MainWindow : Window
         UpdateMusicInfoLyricWaitIndicators(stabilizedPosition);
         var activeIndex = FindActiveLyricIndex(
             Lyrics.SyncedLines,
-            stabilizedPosition + LyricActivationLead);
+            stabilizedPosition + GetLyricActivationLead());
         if (activeIndex == _activeMusicInfoLyricIndex)
         {
             return;
@@ -7137,11 +7155,21 @@ public partial class MainWindow : Window
         ICollection<LyricWaitIndicator> waitIndicators,
         bool isFullscreen)
     {
+        var duetInset = Lyrics.HasSecondaryVocals
+            ? (isFullscreen ? FullscreenLyricsDuetInset : RegularLyricsDuetInset)
+            : 0;
         for (var i = 0; i < Lyrics.SyncedLines.Count; i++)
         {
             var line = Lyrics.SyncedLines[i];
             var previousLineTime = i == 0 ? TimeSpan.Zero : Lyrics.SyncedLines[i - 1].Time;
-            AddLyricWaitIndicatorIfNeeded(i, previousLineTime, line.Time, panel, waitIndicators, isFullscreen);
+            AddLyricWaitIndicatorIfNeeded(
+                i,
+                previousLineTime,
+                line.Time,
+                panel,
+                waitIndicators,
+                isFullscreen,
+                isSecondaryVocal: line.IsSecondaryVocal);
             var block = AddHighlightedLyricBlock(
                 panel,
                 blocks,
@@ -7151,7 +7179,8 @@ public partial class MainWindow : Window
                 isFullscreen ? 0.35 : 0.30,
                 isFullscreen ? new Thickness(0, 22, 0, 22) : new Thickness(0, 13, 0, 13),
                 isFullscreen ? Color.FromRgb(150, 158, 158) : Color.FromRgb(124, 132, 132),
-                line);
+                line,
+                duetInset);
             ConfigureSyncedLyricBlock(block, line.Time);
         }
     }

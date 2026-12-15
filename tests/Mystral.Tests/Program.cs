@@ -23,7 +23,10 @@ internal static class Program
         {
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
             ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
+            ("LRC parser and vocal resolver classify multi-singer alignment safely", LrcParserTests.ParseDetectsMultiSingerVocalAlignment),
+            ("LyricsPlus parser reads multi-singer agents, syllables, and background vocals", LrcParserTests.LyricsPlusParsesMultiSingerWordTimingAndBackgroundVocals),
             ("karaoke timing fills word by word only from real word timing", LrcParserTests.KaraokeTimingUsesOnlyRealWordTiming),
+            ("karaoke lyric rows align primary vocals left and secondary vocals right", LrcParserTests.KaraokeRowAlignsPrimaryLeftAndSecondaryRight),
             ("metadata cleaner normalizes media snapshots and rejects non-songs", LastFmMetadataCleanerTests.CleansAndClassifiesTracks),
             ("settings service protects and migrates Last.fm credentials", AppSettingsServiceTests.ProtectsMigratesNormalizesAndFallsBack),
             ("DPAPI store protects current-user credentials at rest", DpapiCredentialStoreTests.ProtectsRoundTripsAndDeletes),
@@ -44,6 +47,7 @@ internal static class Program
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
             ("lyrics service exact-matches, searches, ranks, parses, and caches results", LyricsServiceTests.FetchesExactOrBestLyricsAndCaches),
             ("lyrics service normalizes Apple Music media-session metadata", LyricsServiceTests.NormalizesAppleMusicMetadata),
+            ("lyrics service prefers confident multi-singer LyricsPlus results and falls back to LRCLIB", LyricsServiceTests.PrefersMultiSingerLyricsPlusAndFallsBackToLrclib),
             ("animated artwork parses playlists, prefers H.264, and keys by album", AnimatedArtworkServiceTests.ParsesPlaylistsAndKeys),
             ("Last.fm service validates, fetches, scrobbles, signs, and caches", LastFmServiceTests.UsesLastFmApiSafely),
             ("Last.fm service stops asking once Last.fm rejects the API key", LastFmServiceTests.StopsWhenKeyIsRefused),
@@ -417,6 +421,249 @@ static class LrcParserTests
         Check.Equal(0.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(0.5)));
         Check.Equal(0.5, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(1.5)));
         Check.Equal(1.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(3)));
+    }
+
+    public static void ParseDetectsMultiSingerVocalAlignment()
+    {
+        var voiceTagged = LrcParser.Parse("""
+            [00:05.00]v2: <00:05.00>Bruno <00:05.50>starts
+            [bg: <00:05.80>(ooh)<00:06.20>]
+            [00:10.00][v1:] Lady sings
+            [00:15.00] [v1000:] Together now
+            [00:20.00] [v2000:] Sample line
+            [00:25.00] v1 & v2: Both voices
+            """);
+
+        Check.Equal(5, voiceTagged.Count);
+        Check.Equal("Bruno starts", voiceTagged[0].MainText);
+        Check.Equal("ooh", voiceTagged[0].BackgroundText);
+        Check.Equal(LyricVocalAlignment.Secondary, voiceTagged[0].Alignment);
+        Check.True(voiceTagged[0].IsSecondaryVocal);
+        Check.Equal(2, voiceTagged[0].Words.Count);
+        Check.Equal(1, voiceTagged[0].BackgroundWords.Count);
+
+        Check.Equal("Lady sings", voiceTagged[1].Text);
+        Check.Equal(LyricVocalAlignment.Primary, voiceTagged[1].Alignment);
+        Check.Equal("Together now", voiceTagged[2].Text);
+        Check.Equal(LyricVocalAlignment.Primary, voiceTagged[2].Alignment);
+        Check.Equal("Sample line", voiceTagged[3].Text);
+        Check.Equal(LyricVocalAlignment.Secondary, voiceTagged[3].Alignment);
+        Check.Equal("Both voices", voiceTagged[4].Text);
+        Check.Equal(LyricVocalAlignment.Primary, voiceTagged[4].Alignment);
+
+        // Duet LRC {1} / {2} / {B}
+        var braceDuet = LrcParser.Parse("""
+            [00:01.00]{1} Left verse
+            [00:02.00]{2} Right verse
+            [00:03.00]{B} Shared chorus
+            """);
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            braceDuet.Select(line => line.Alignment));
+        Check.Sequence(["Left verse", "Right verse", "Shared chorus"], braceDuet.Select(line => line.Text));
+
+        // Guarded M: / F: / D: triggers when multiple distinct markers appear.
+        var genderDuet = LrcParser.Parse("""
+            [00:01.00]F: First singer
+            [00:02.00]M: Second singer
+            [00:03.00]D: Both together
+            """);
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            genderDuet.Select(line => line.Alignment));
+        Check.Sequence(["First singer", "Second singer", "Both together"], genderDuet.Select(line => line.Text));
+
+        // Single stray single-letter colon or ordinary colon must never be stripped or right-aligned.
+        var nonDuet = LrcParser.Parse("""
+            [00:01.00]F: single accidental line
+            [00:02.00]Time: 2:00 AM
+            """);
+        Check.Equal("F: single accidental line", nonDuet[0].Text);
+        Check.Equal("Time: 2:00 AM", nonDuet[1].Text);
+        Check.True(nonDuet.All(line => !line.IsSecondaryVocal));
+
+        // Lone mislabeled v2-only song stays left-aligned rather than right-aligning the whole track.
+        var loneSecondary = LrcParser.Parse("""
+            [00:01.00]v2: Only singer line one
+            [00:02.00]v2: Only singer line two
+            """);
+        Check.True(loneSecondary.All(line => line.Alignment == LyricVocalAlignment.Primary));
+
+        // Real Apple Music agent layouts via LyricVocalAlignmentResolver.
+        var shallowTypes = new Dictionary<string, string?>
+        {
+            ["v1"] = "person",
+            ["v2"] = "person",
+            ["v3"] = "group"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            LyricVocalAlignmentResolver.Resolve(["v1", "v2", "v3"], shallowTypes));
+
+        var lutherTypes = new Dictionary<string, string?>
+        {
+            ["v1"] = "person",
+            ["v2"] = "person",
+            ["v1000"] = "group",
+            ["v2000"] = "other"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            LyricVocalAlignmentResolver.Resolve(["v2000", "v1", "v2", "v1000"], lutherTypes));
+
+        var bangBangTypes = new Dictionary<string, string?>
+        {
+            ["v2"] = "person",
+            ["v3"] = "person",
+            ["v4"] = "group"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Secondary],
+            LyricVocalAlignmentResolver.Resolve(["v4", "v2", "v3"], bangBangTypes));
+
+        // Unanchored v2 + v3 person duet promotes first singer to Primary and second to Secondary.
+        var noV1Types = new Dictionary<string, string?>
+        {
+            ["v2"] = "person",
+            ["v3"] = "person"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary],
+            LyricVocalAlignmentResolver.Resolve(["v2", "v3"], noV1Types));
+    }
+
+    public static void LyricsPlusParsesMultiSingerWordTimingAndBackgroundVocals()
+    {
+        var json = """
+            {
+              "type": "Word",
+              "metadata": {
+                "source": "Apple",
+                "title": "APT.",
+                "artist": "ROSÉ, Bruno Mars",
+                "album": "rosie",
+                "totalDuration": "2:49.917",
+                "agents": {
+                  "v1": { "type": "person", "name": "", "alias": "v1" },
+                  "v2": { "type": "person", "name": "", "alias": "v2" },
+                  "v1000": { "type": "group", "name": "", "alias": "v1000" }
+                }
+              },
+              "lyrics": [
+                {
+                  "time": 22929,
+                  "duration": 2957,
+                  "text": "I'm tryna kiss your lips for real (Uh-huh, uh-huh)",
+                  "syllabus": [
+                    { "time": 22929, "duration": 248, "text": "I'm " },
+                    { "time": 23177, "duration": 344, "text": "tryna " },
+                    { "time": 23521, "duration": 208, "text": "ro" },
+                    { "time": 23729, "duration": 232, "text": "mance " },
+                    { "time": 24955, "duration": 230, "text": "(Uh-", "isBackground": true },
+                    { "time": 25185, "duration": 217, "text": "huh)", "isBackground": true }
+                  ],
+                  "element": { "key": "L1", "singer": "v1" }
+                },
+                {
+                  "time": 57787,
+                  "duration": 3000,
+                  "text": "Turn this party into a club (yeah)",
+                  "syllabus": [
+                    { "time": 57787, "duration": 500, "text": "Turn " },
+                    { "time": 58287, "duration": 500, "text": "up " },
+                    { "time": 58787, "duration": 500, "text": "(yeah)" }
+                  ],
+                  "element": { "key": "L2", "singer": "v2" }
+                },
+                {
+                  "time": 62000,
+                  "duration": 2000,
+                  "text": "Hold on, hold on",
+                  "syllabus": [],
+                  "element": { "key": "L3", "singer": "v1000" }
+                }
+              ]
+            }
+            """;
+
+        var parsed = LyricsPlusParser.Parse(json);
+        Check.NotNull(parsed);
+        Check.Equal("LyricsPlus (Apple Music)", parsed!.SourceName);
+        Check.Equal("APT.", parsed.Title);
+        Check.Equal("ROSÉ, Bruno Mars", parsed.Artist);
+        Check.True(Math.Abs(parsed.DurationSeconds - 169.917) < 0.01);
+        Check.Equal(3, parsed.Lines.Count);
+
+        var lead = parsed.Lines[0];
+        Check.Equal(LyricVocalAlignment.Primary, lead.Alignment);
+        Check.Equal("I'm tryna romance", lead.MainText);
+        Check.Equal("Uh-huh", lead.BackgroundText);
+        Check.Equal(4, lead.Words.Count);
+        Check.Equal("ro", lead.Words[2].Text);
+        Check.Equal("mance", lead.Words[3].Text);
+        Check.Equal(2, lead.BackgroundWords.Count);
+        Check.Equal("Uh-", lead.BackgroundWords[0].Text);
+        Check.Equal("huh", lead.BackgroundWords[1].Text);
+
+        var secondary = parsed.Lines[1];
+        Check.Equal(LyricVocalAlignment.Secondary, secondary.Alignment);
+        Check.Equal("Turn up", secondary.MainText);
+        Check.Equal("yeah", secondary.BackgroundText);
+        Check.Equal(2, secondary.Words.Count);
+        Check.Equal(1, secondary.BackgroundWords.Count);
+
+        var group = parsed.Lines[2];
+        Check.Equal(LyricVocalAlignment.Primary, group.Alignment);
+        Check.Equal("Hold on, hold on", group.MainText);
+        Check.Equal(0, group.Words.Count);
+
+        Check.True(parsed.SyncedLrcText.Contains("[00:22.93]", StringComparison.Ordinal));
+        Check.True(parsed.PlainText.Contains("Hold on, hold on", StringComparison.Ordinal));
+
+        // Static / invalid / unsynced payloads are rejected cleanly.
+        Check.Null(LyricsPlusParser.Parse("not json"));
+        Check.Null(LyricsPlusParser.Parse("""{"type":"Static","lyrics":[{"time":0,"text":"Plain"}]}"""));
+        Check.Null(LyricsPlusParser.Parse("""{"type":"Line","lyrics":[{"time":0,"text":"A"},{"time":0,"text":"B"}]}"""));
+    }
+
+    public static void KaraokeRowAlignsPrimaryLeftAndSecondaryRight()
+    {
+        var primaryLine = new LyricLine(TimeSpan.FromSeconds(1), "Hello world (ooh)")
+        {
+            MainText = "Hello world",
+            BackgroundText = "ooh",
+            Alignment = LyricVocalAlignment.Primary
+        };
+        var secondaryLine = new LyricLine(TimeSpan.FromSeconds(4), "Right side (yeah)")
+        {
+            MainText = "Right side",
+            BackgroundText = "yeah",
+            Alignment = LyricVocalAlignment.Secondary
+        };
+
+        var baseMargin = new System.Windows.Thickness(6, 13, 4, 13);
+        var (soloContent, _, soloKaraoke) = MainWindow.CreateKaraokeLyricContent(
+            primaryLine, 22, 0.3, baseMargin, Colors.White, duetOppositeInset: 0);
+        Check.Equal(System.Windows.TextAlignment.Left, soloKaraoke.Main.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Left, soloKaraoke.Main.Overlay.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Left, soloKaraoke.Background!.Base.TextAlignment);
+        Check.Equal(baseMargin, soloContent.Margin);
+
+        var (duetPrimaryContent, _, duetPrimaryKaraoke) = MainWindow.CreateKaraokeLyricContent(
+            primaryLine, 22, 0.3, baseMargin, Colors.White, duetOppositeInset: 28);
+        Check.Equal(System.Windows.TextAlignment.Left, duetPrimaryKaraoke.Main.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Left, duetPrimaryKaraoke.Main.Overlay.TextAlignment);
+        Check.Equal(6.0, duetPrimaryContent.Margin.Left);
+        Check.Equal(32.0, duetPrimaryContent.Margin.Right);
+
+        var (duetSecondaryContent, _, duetSecondaryKaraoke) = MainWindow.CreateKaraokeLyricContent(
+            secondaryLine, 22, 0.3, baseMargin, Colors.White, duetOppositeInset: 28);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Main.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Main.Overlay.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Background!.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Background.Overlay.TextAlignment);
+        Check.Equal(34.0, duetSecondaryContent.Margin.Left);
+        Check.Equal(4.0, duetSecondaryContent.Margin.Right);
     }
 }
 
@@ -2749,6 +2996,171 @@ static class LyricsServiceTests
         Check.Equal(
             "",
             AppleMusicMediaMetadata.ResolveArtist("", "Album Artist", "chrome.exe"));
+    }
+
+    public static void PrefersMultiSingerLyricsPlusAndFallsBackToLrclib()
+    {
+        var lrclibCalls = 0;
+        var lyricsPlusCalls = 0;
+        var lrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            lrclibCalls++;
+            return Json(new
+            {
+                id = 10,
+                trackName = "APT.",
+                artistName = "ROSÉ & Bruno Mars",
+                albumName = "rosie",
+                duration = 170d,
+                instrumental = false,
+                plainLyrics = "LRCLIB plain",
+                syncedLyrics = "[00:01.00]LRCLIB fallback line"
+            });
+        });
+        var lyricsPlusHandler = new FakeHttpMessageHandler(request =>
+        {
+            lyricsPlusCalls++;
+            Check.Equal("/v2/lyrics/get", request.RequestUri!.AbsolutePath);
+            var query = ParseQuery(request.RequestUri);
+            Check.Equal("apple,lyricsplus", query["source"]);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {
+                      "type": "Word",
+                      "metadata": {
+                        "source": "Apple",
+                        "title": "APT. (Bonus Track)",
+                        "artist": "ROSÉ, Bruno Mars",
+                        "album": "rosie",
+                        "totalDuration": "2:50.000",
+                        "agents": {
+                          "v1": { "type": "person", "alias": "v1" },
+                          "v2": { "type": "person", "alias": "v2" }
+                        }
+                      },
+                      "lyrics": [
+                        {
+                          "time": 1000,
+                          "duration": 1500,
+                          "text": "Kissy face",
+                          "syllabus": [
+                            { "time": 1000, "duration": 700, "text": "Kissy " },
+                            { "time": 1700, "duration": 800, "text": "face" }
+                          ],
+                          "element": { "singer": "v1" }
+                        },
+                        {
+                          "time": 3000,
+                          "duration": 1500,
+                          "text": "Whatever you like",
+                          "syllabus": [
+                            { "time": 3000, "duration": 1500, "text": "Whatever" }
+                          ],
+                          "element": { "singer": "v2" }
+                        }
+                      ]
+                    }
+                    """, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var richService = new LyricsService(new HttpClient(lrclibHandler), new HttpClient(lyricsPlusHandler));
+        var duetSnapshot = Snapshot("APT.", "ROSE", "rosie", TimeSpan.FromSeconds(170));
+        var richResult = richService.GetLyricsAsync(duetSnapshot, CancellationToken.None).GetAwaiter().GetResult();
+        var cachedResult = richService.GetLyricsAsync(duetSnapshot, CancellationToken.None).GetAwaiter().GetResult();
+
+        Check.Same(richResult, cachedResult);
+        Check.Equal(1, lyricsPlusCalls);
+        Check.Equal(0, lrclibCalls);
+        Check.Equal(LyricsStatus.Synced, richResult.Status);
+        Check.True(richResult.HasSecondaryVocals);
+        Check.True(richResult.HasWordTiming);
+        Check.Equal("LyricsPlus (Apple Music)", richResult.TrackInfo!.SourceName);
+        Check.Equal(LyricVocalAlignment.Primary, richResult.SyncedLines[0].Alignment);
+        Check.Equal(LyricVocalAlignment.Secondary, richResult.SyncedLines[1].Alignment);
+
+        // Live/wrong-duration LyricsPlus mismatch is rejected and falls back cleanly to LRCLIB.
+        var fallbackLrclibCalls = 0;
+        var mismatchPlusHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                {
+                  "type": "Word",
+                  "metadata": {
+                    "source": "Apple",
+                    "title": "Die With A Smile (Live)",
+                    "artist": "Lady Gaga",
+                    "totalDuration": "1:42.000"
+                  },
+                  "lyrics": [
+                    { "time": 1000, "duration": 1000, "text": "Wrong live track" }
+                  ]
+                }
+                """, Encoding.UTF8, "application/json")
+        });
+        var fallbackLrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            fallbackLrclibCalls++;
+            return Json(new
+            {
+                id = 11,
+                trackName = "Die With A Smile",
+                artistName = "Lady Gaga",
+                albumName = "Mayhem",
+                duration = 252d,
+                instrumental = false,
+                plainLyrics = "Studio plain",
+                syncedLyrics = "[00:09.16]Studio LRCLIB line"
+            });
+        });
+
+        using var mismatchService = new LyricsService(new HttpClient(fallbackLrclibHandler), new HttpClient(mismatchPlusHandler));
+        var mismatchResult = mismatchService.GetLyricsAsync(
+            Snapshot("Die With A Smile", "Lady Gaga", "Mayhem", TimeSpan.FromSeconds(252)),
+            CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(1, fallbackLrclibCalls);
+        Check.Equal("LRCLIB", mismatchResult.TrackInfo!.SourceName);
+        Check.Equal("Studio LRCLIB line", mismatchResult.SyncedLines.Single().Text);
+
+        // Transport errors / timeouts from LyricsPlus also fall back cleanly to LRCLIB.
+        var errorLrclibCalls = 0;
+        var throwingPlusHandler = new FakeHttpMessageHandler(_ => throw new HttpRequestException("offline"));
+        var recoveringLrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            errorLrclibCalls++;
+            return Json(new
+            {
+                id = 12,
+                trackName = "Shallow",
+                artistName = "Lady Gaga",
+                albumName = "A Star Is Born",
+                duration = 216d,
+                instrumental = false,
+                plainLyrics = "",
+                syncedLyrics = "[00:15.52]Recovered via LRCLIB"
+            });
+        });
+
+        using var recoveryService = new LyricsService(new HttpClient(recoveringLrclibHandler), new HttpClient(throwingPlusHandler));
+        var recoveryResult = recoveryService.GetLyricsAsync(
+            Snapshot("Shallow", "Lady Gaga", "A Star Is Born", TimeSpan.FromSeconds(216)),
+            CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(1, errorLrclibCalls);
+        Check.Equal("Recovered via LRCLIB", recoveryResult.SyncedLines.Single().Text);
+
+        // Caller cancellation must still propagate rather than swallowing into fallback.
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancelLrclibCalls = 0;
+        using var cancelService = new LyricsService(
+            new HttpClient(new FakeHttpMessageHandler(_ => { cancelLrclibCalls++; return new HttpResponseMessage(HttpStatusCode.NotFound); })),
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new TaskCanceledException("canceled"))));
+        Check.Throws<OperationCanceledException>(() =>
+            cancelService.GetLyricsAsync(Snapshot("Shallow", "Lady Gaga", "A Star Is Born", TimeSpan.FromSeconds(216)), cts.Token)
+                .GetAwaiter()
+                .GetResult());
+        Check.Equal(0, cancelLrclibCalls);
     }
 
     private static Dictionary<string, string> ParseQuery(Uri uri)

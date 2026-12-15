@@ -176,16 +176,26 @@ resolved through the `artwork.m8tec.top` lookup service and cached in the user's
 temp directory, where Windows disk cleanup can reclaim them.
 
 Synchronized lyric lines become seek targets when the active media session
-allows seeking; plain lyrics remain read-only text. In the regular,
+allows seeking; plain lyrics remain read-only text. For playback, Mystral first
+checks LyricsPlus for Apple Music–style word-timed and multi-singer lyrics
+(validating title, artist, and duration) and falls back automatically to LRCLIB
+when unmatched or unavailable. In the regular,
 information-side, and fullscreen views, the active synchronized line uses the
 same three-layer `cd_thing.png` glow as the playing row in an album track list;
 inactive and plain lines remain unframed. The active line lights with a soft
-glow. When the lyrics carry word timing (enhanced LRC `<mm:ss.xx>` tags), it
+glow. When the lyrics carry word timing (from LyricsPlus or enhanced LRC
+`<mm:ss.xx>` tags), it
 fills karaoke style instead: each word brightens from left to right, character
 by character, at its own timestamp, and the glow swells on held notes.
 Line-timed lyrics light the whole line at once, since they have no word timing
-to follow. Background vocals, written in parentheses or on an enhanced-LRC
-`[bg:...]` line, appear as a smaller sub-line under the lead vocal and light
+to follow. When a track's lyric data distinguishes multiple singers (Apple Music
+agent metadata or multi-singer LRC tags such as `v1:`/`v2:`, `{1}`/`{2}`, or
+`M:`/`F:`/`D:`), primary and shared/group vocals stay left-aligned while
+secondary/opposing vocalists align to the right—matching Apple Music's duet
+layout—along with their background vocals and leading wait dots, while solo
+tracks stay untouched. Background vocals, written in parentheses, on an
+enhanced-LRC `[bg:...]` line, or marked as background syllables, appear as a
+smaller sub-line under the lead vocal and light
 with it, or on their own word timing when they have it. Wrapped active lines stay below the
 regular lyrics header instead of clipping against the top of the viewport.
 During automatic following, completed lines leave the regular lyrics viewport;

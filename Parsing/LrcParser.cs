@@ -5,14 +5,17 @@ using Mystral.Models;
 namespace Mystral.Parsing;
 
 /// <summary>
-/// Parses LRC lyrics, including enhanced-LRC word tags (<c>&lt;mm:ss.xx&gt;</c>) and
-/// background vocals: parenthesized phrases and <c>[bg:...]</c> lines that follow a
-/// timed line become that line's <see cref="LyricLine.BackgroundText"/>.
+/// Parses LRC lyrics, including enhanced-LRC word tags (<c>&lt;mm:ss.xx&gt;</c>),
+/// background vocals (parenthesized phrases and <c>[bg:...]</c> lines), and multi-singer
+/// vocalist markers (<c>v1:</c>/<c>v2:</c>, <c>[v1:]</c>/<c>[v2:]</c>, <c>{1}</c>/<c>{2}</c>/<c>{B}</c>,
+/// and multi-voice <c>M:</c>/<c>F:</c>/<c>D:</c>).
 /// </summary>
 public static class LrcParser
 {
     private static readonly TimeSpan MinimumWordDuration = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan EstimatedTimePerCharacter = TimeSpan.FromMilliseconds(80);
+
+    private sealed record ParsedEntry(LyricLine Line, string? Agent);
 
     public static IReadOnlyList<LyricLine> Parse(string? syncedLyrics)
     {
@@ -21,30 +24,45 @@ public static class LrcParser
             return [];
         }
 
-        var lines = new List<LyricLine>();
+        var rawLines = syncedLyrics.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var allowSingleLetterMarkers = HasMultiSingerSingleLetterMarkers(rawLines);
+        var entries = new List<ParsedEntry>();
         var previousLineStart = -1;
-        foreach (var rawLine in syncedLyrics.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        foreach (var rawLine in rawLines)
         {
-            if (TryParseBackgroundLine(rawLine, lines, previousLineStart))
+            if (TryParseBackgroundLine(rawLine, entries, previousLineStart))
             {
                 continue;
             }
 
-            var countBefore = lines.Count;
-            ParseLine(rawLine, lines);
-            if (lines.Count > countBefore)
+            var countBefore = entries.Count;
+            ParseLine(rawLine, entries, allowSingleLetterMarkers);
+            if (entries.Count > countBefore)
             {
                 previousLineStart = countBefore;
             }
         }
 
-        return lines
-            .OrderBy(line => line.Time)
-            .ThenBy(line => line.Text)
+        var ordered = entries
+            .OrderBy(entry => entry.Line.Time)
+            .ThenBy(entry => entry.Line.Text)
             .ToList();
+
+        var alignments = LyricVocalAlignmentResolver.Resolve(
+            ordered.Select(entry => entry.Agent).ToList());
+
+        var result = new List<LyricLine>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var line = ordered[i].Line;
+            var alignment = alignments[i];
+            result.Add(alignment == line.Alignment ? line : line with { Alignment = alignment });
+        }
+
+        return result;
     }
 
-    private static void ParseLine(string rawLine, List<LyricLine> lines)
+    private static void ParseLine(string rawLine, List<ParsedEntry> entries, bool allowSingleLetterMarkers)
     {
         if (string.IsNullOrWhiteSpace(rawLine))
         {
@@ -53,6 +71,7 @@ public static class LrcParser
 
         var stamps = new List<TimeSpan>();
         var cursor = 0;
+        string? bracketAgent = null;
 
         while (cursor < rawLine.Length && rawLine[cursor] == '[')
         {
@@ -67,6 +86,10 @@ public static class LrcParser
             {
                 stamps.Add(time);
             }
+            else if (stamps.Count > 0 && TryParseBracketedAgentToken(token, out var parsedAgent))
+            {
+                bracketAgent = parsedAgent;
+            }
 
             cursor = close + 1;
         }
@@ -77,12 +100,19 @@ public static class LrcParser
         }
 
         var content = rawLine[cursor..];
+        var agent = bracketAgent;
+        if (TryExtractLeadingAgent(content, allowSingleLetterMarkers, out var inlineAgent, out var strippedContent))
+        {
+            agent ??= inlineAgent;
+            content = strippedContent;
+        }
+
         foreach (var stamp in stamps)
         {
             var line = CreateLine(stamp, content);
             if (line is not null)
             {
-                lines.Add(line);
+                entries.Add(new ParsedEntry(line, agent));
             }
         }
     }
@@ -118,7 +148,7 @@ public static class LrcParser
         };
     }
 
-    private static bool TryParseBackgroundLine(string rawLine, List<LyricLine> lines, int previousLineStart)
+    private static bool TryParseBackgroundLine(string rawLine, List<ParsedEntry> entries, int previousLineStart)
     {
         var trimmed = rawLine.Trim();
         if (!trimmed.StartsWith("[bg:", StringComparison.OrdinalIgnoreCase))
@@ -126,16 +156,17 @@ public static class LrcParser
             return false;
         }
 
-        if (previousLineStart < 0 || previousLineStart >= lines.Count)
+        if (previousLineStart < 0 || previousLineStart >= entries.Count)
         {
             return true;
         }
 
         var close = trimmed.LastIndexOf(']');
         var content = close > 4 ? trimmed[4..close] : trimmed[4..];
-        for (var i = previousLineStart; i < lines.Count; i++)
+        for (var i = previousLineStart; i < entries.Count; i++)
         {
-            var line = lines[i];
+            var entry = entries[i];
+            var line = entry.Line;
             var segments = StripParentheses(ParseSegments(content, line.Time, out var hasWordTags, out _));
             var text = JoinText(segments);
             if (!HasLetterOrDigit(text))
@@ -143,13 +174,264 @@ public static class LrcParser
                 continue;
             }
 
-            lines[i] = line with
+            entries[i] = entry with
             {
-                BackgroundText = line.HasBackground ? $"{line.BackgroundText} {text}" : text,
-                BackgroundWords = hasWordTags && (!line.HasBackground || line.BackgroundWords.Count > 0)
-                    ? [.. AppendSpace(line.BackgroundWords), .. ToWords(segments)]
-                    : []
+                Line = line with
+                {
+                    BackgroundText = line.HasBackground ? $"{line.BackgroundText} {text}" : text,
+                    BackgroundWords = hasWordTags && (!line.HasBackground || line.BackgroundWords.Count > 0)
+                        ? [.. AppendSpace(line.BackgroundWords), .. ToWords(segments)]
+                        : []
+                }
             };
+        }
+
+        return true;
+    }
+
+    private static bool HasMultiSingerSingleLetterMarkers(string[] rawLines)
+    {
+        HashSet<char>? markers = null;
+        foreach (var rawLine in rawLines)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine))
+            {
+                continue;
+            }
+
+            var cursor = 0;
+            var hasTimestamp = false;
+            while (cursor < rawLine.Length && rawLine[cursor] == '[')
+            {
+                var close = rawLine.IndexOf(']', cursor);
+                if (close < 0)
+                {
+                    break;
+                }
+
+                if (TryParseTimestamp(rawLine.Substring(cursor + 1, close - cursor - 1), out _))
+                {
+                    hasTimestamp = true;
+                }
+
+                cursor = close + 1;
+            }
+
+            if (!hasTimestamp)
+            {
+                continue;
+            }
+
+            if (TryMatchSingleLetterMarker(rawLine.AsSpan(cursor), out var marker, out _))
+            {
+                markers ??= [];
+                markers.Add(marker);
+                if (markers.Count >= 2)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractLeadingAgent(
+        string content,
+        bool allowSingleLetterMarkers,
+        out string? agent,
+        out string remainder)
+    {
+        agent = null;
+        remainder = content;
+        var span = content.AsSpan().TrimStart();
+        if (span.IsEmpty)
+        {
+            return false;
+        }
+
+        // Bracketed voice tag with leading whitespace, e.g. "[v1:] Hello" or "[v1 & v2:] Hello"
+        if (span[0] == '[')
+        {
+            var close = span.IndexOf(']');
+            if (close > 1 && TryParseBracketedAgentToken(span[1..close].ToString(), out var parsedBracket))
+            {
+                agent = parsedBracket;
+                remainder = span[(close + 1)..].ToString();
+                return true;
+            }
+        }
+
+        // Duet LRC curly-brace tag, e.g. "{1} Hello", "{2} Hello", "{B} Hello"
+        if (span[0] == '{')
+        {
+            var close = span.IndexOf('}');
+            if (close > 1 && close <= 4)
+            {
+                var inner = span[1..close].Trim();
+                if (IsDuetBraceAgent(inner))
+                {
+                    agent = inner.ToString();
+                    remainder = span[(close + 1)..].ToString();
+                    return true;
+                }
+            }
+        }
+
+        // Unambiguous bare voice prefix, e.g. "v1:", "v2:", "v1000:", "v2000:", "voice1:", "v1 & v2:"
+        if (TryMatchVoicePrefix(span, out var voiceAgent, out var consumed))
+        {
+            agent = voiceAgent;
+            remainder = span[consumed..].ToString();
+            return true;
+        }
+
+        // Guarded classic LRC single-letter marker: "M: ", "F: ", "D: ", "B: "
+        if (allowSingleLetterMarkers && TryMatchSingleLetterMarker(span, out var letter, out var letterConsumed))
+        {
+            agent = letter.ToString();
+            remainder = span[letterConsumed..].ToString();
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseBracketedAgentToken(string token, out string agent)
+    {
+        agent = string.Empty;
+        var trimmed = token.Trim();
+        if (trimmed.EndsWith(':'))
+        {
+            trimmed = trimmed[..^1].TrimEnd();
+        }
+
+        if (!IsVoiceAgentIdentifier(trimmed.AsSpan()))
+        {
+            return false;
+        }
+
+        agent = trimmed;
+        return true;
+    }
+
+    private static bool TryMatchVoicePrefix(ReadOnlySpan<char> span, out string agent, out int consumed)
+    {
+        agent = string.Empty;
+        consumed = 0;
+        var colon = span.IndexOf(':');
+        if (colon < 2 || colon > 24)
+        {
+            return false;
+        }
+
+        var candidate = span[..colon].Trim();
+        if (!IsVoiceAgentIdentifier(candidate))
+        {
+            return false;
+        }
+
+        var afterColon = colon + 1;
+        if (afterColon < span.Length && span[afterColon] == ':')
+        {
+            return false;
+        }
+
+        agent = candidate.ToString();
+        consumed = afterColon;
+        return true;
+    }
+
+    private static bool IsVoiceAgentIdentifier(ReadOnlySpan<char> candidate)
+    {
+        if (candidate.IsEmpty)
+        {
+            return false;
+        }
+
+        // Combined voice tags like "v1 & v2", "v1+v2", "v1: & v2"
+        var separator = candidate.IndexOfAny('&', '+');
+        if (separator > 0)
+        {
+            var left = candidate[..separator].Trim().TrimEnd(':');
+            var right = candidate[(separator + 1)..].Trim().TrimEnd(':');
+            return IsSingleVoiceIdentifier(left) && IsSingleVoiceIdentifier(right);
+        }
+
+        return IsSingleVoiceIdentifier(candidate);
+    }
+
+    private static bool IsSingleVoiceIdentifier(ReadOnlySpan<char> token)
+    {
+        if (token.Length < 2)
+        {
+            return false;
+        }
+
+        if ((token[0] is 'v' or 'V') && AllAsciiDigits(token[1..]))
+        {
+            return true;
+        }
+
+        if (token.StartsWith("voice", StringComparison.OrdinalIgnoreCase)
+            && token.Length > 5
+            && AllAsciiDigits(token[5..]))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsDuetBraceAgent(ReadOnlySpan<char> inner)
+    {
+        if (inner.Length == 1 && (inner[0] is 'b' or 'B' or 'd' or 'D'))
+        {
+            return true;
+        }
+
+        return AllAsciiDigits(inner);
+    }
+
+    private static bool TryMatchSingleLetterMarker(ReadOnlySpan<char> raw, out char marker, out int consumed)
+    {
+        marker = '\0';
+        consumed = 0;
+        var span = raw.TrimStart();
+        if (span.Length < 3 || span[1] != ':')
+        {
+            return false;
+        }
+
+        var letter = char.ToUpperInvariant(span[0]);
+        if (letter is not ('M' or 'F' or 'D' or 'B'))
+        {
+            return false;
+        }
+
+        if (!char.IsWhiteSpace(span[2]) && span[2] != '<')
+        {
+            return false;
+        }
+
+        marker = letter;
+        consumed = 2;
+        return true;
+    }
+
+    private static bool AllAsciiDigits(ReadOnlySpan<char> span)
+    {
+        if (span.IsEmpty)
+        {
+            return false;
+        }
+
+        foreach (var c in span)
+        {
+            if (c < '0' || c > '9')
+            {
+                return false;
+            }
         }
 
         return true;

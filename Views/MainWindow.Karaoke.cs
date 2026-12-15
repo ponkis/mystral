@@ -31,7 +31,7 @@ public partial class MainWindow
     private static readonly TimeSpan KaraokeHeldWordThreshold = TimeSpan.FromMilliseconds(700);
     private static readonly Color KaraokeLitColor = Color.FromRgb(255, 255, 255);
 
-    private sealed class KaraokeWord(LyricWord word, GradientStop lit, GradientStop unlit, double edge)
+    internal sealed class KaraokeWord(LyricWord word, GradientStop lit, GradientStop unlit, double edge)
     {
         public LyricWord Word { get; } = word;
         public GradientStop Lit { get; } = lit;
@@ -43,7 +43,7 @@ public partial class MainWindow
         public double Progress { get; set; } = -1;
     }
 
-    private sealed class KaraokeText(
+    internal sealed class KaraokeText(
         TextBlock baseText,
         TextBlock overlay,
         DropShadowEffect glow,
@@ -66,18 +66,27 @@ public partial class MainWindow
         public double LitOpacity { get; set; } = -1;
     }
 
-    private sealed record KaraokeRow(KaraokeText Main, KaraokeText? Background);
+    internal sealed record KaraokeRow(KaraokeText Main, KaraokeText? Background);
 
-    private static (FrameworkElement Content, TextBlock Block, KaraokeRow Karaoke) CreateKaraokeLyricContent(
+    internal static (FrameworkElement Content, TextBlock Block, KaraokeRow Karaoke) CreateKaraokeLyricContent(
         LyricLine line,
         double fontSize,
         double opacity,
         Thickness margin,
-        Color foreground)
+        Color foreground,
+        double duetOppositeInset = 0)
     {
+        var isSecondary = line.IsSecondaryVocal;
+        var textAlignment = isSecondary ? TextAlignment.Right : TextAlignment.Left;
+        var effectiveMargin = duetOppositeInset > 0
+            ? isSecondary
+                ? new Thickness(margin.Left + duetOppositeInset, margin.Top, margin.Right, margin.Bottom)
+                : new Thickness(margin.Left, margin.Top, margin.Right + duetOppositeInset, margin.Bottom)
+            : margin;
+
         var content = new StackPanel
         {
-            Margin = margin,
+            Margin = effectiveMargin,
             SnapsToDevicePixels = true,
             UseLayoutRounding = true
         };
@@ -89,7 +98,8 @@ public partial class MainWindow
             FontWeights.Bold,
             opacity,
             foreground,
-            glowRadius: Math.Round(fontSize * 0.5));
+            glowRadius: Math.Round(fontSize * 0.5),
+            textAlignment: textAlignment);
         content.Children.Add(main.Host);
 
         KaraokeText? background = null;
@@ -103,7 +113,8 @@ public partial class MainWindow
                 FontWeights.SemiBold,
                 opacity * KaraokeBackgroundInactiveOpacityScale,
                 foreground,
-                glowRadius: Math.Round(backgroundFontSize * 0.45));
+                glowRadius: Math.Round(backgroundFontSize * 0.45),
+                textAlignment: textAlignment);
             created.Host.Margin = new Thickness(0, Math.Round(fontSize * 0.14), 0, 0);
             content.Children.Add(created.Host);
             background = created.Text;
@@ -123,11 +134,13 @@ public partial class MainWindow
         FontWeight fontWeight,
         double opacity,
         Color foreground,
-        double glowRadius)
+        double glowRadius,
+        TextAlignment textAlignment = TextAlignment.Left)
     {
         TextBlock CreateTextBlock() => new()
         {
             TextWrapping = TextWrapping.Wrap,
+            TextAlignment = textAlignment,
             FontSize = fontSize,
             FontWeight = fontWeight,
             SnapsToDevicePixels = true,
