@@ -15,7 +15,8 @@ public sealed partial class LyricsService : IDisposable
     private static readonly Uri DefaultLrclibBaseAddress = new("https://lrclib.net");
     private static readonly Uri DefaultLyricsPlusBaseAddress = new("https://lyricsplus.binimum.org");
     private static readonly TimeSpan LyricsPlusTimeout = TimeSpan.FromSeconds(6);
-    private const double MaxLyricsPlusDurationDeltaSeconds = 12.0;
+    private const double AutoMaxLyricsPlusDurationDeltaSeconds = 5.0;
+    private const double ExplicitMaxLyricsPlusDurationDeltaSeconds = 12.0;
 
     private static readonly string[] VersionQualifiers =
     [
@@ -40,6 +41,8 @@ public sealed partial class LyricsService : IDisposable
     private readonly HttpClient _httpClient;
     private readonly HttpClient? _lyricsPlusHttpClient;
     private readonly Dictionary<string, LyricsResult> _cache = new(StringComparer.OrdinalIgnoreCase);
+
+    public PlayerLyricsProvider Provider { get; set; } = PlayerLyricsProvider.Auto;
 
     public LyricsService()
         : this(
@@ -97,8 +100,21 @@ public sealed partial class LyricsService : IDisposable
         return $"{NormalizeKey(snapshot.Title)}|{NormalizeKey(snapshot.Artist)}|{NormalizeKey(snapshot.Album)}";
     }
 
-    public async Task<LyricsResult> GetLyricsAsync(MediaSnapshot snapshot, CancellationToken cancellationToken)
+    public Task<LyricsResult> GetLyricsAsync(MediaSnapshot snapshot, CancellationToken cancellationToken)
     {
+        return GetLyricsAsync(snapshot, Provider, cancellationToken);
+    }
+
+    public async Task<LyricsResult> GetLyricsAsync(
+        MediaSnapshot snapshot,
+        PlayerLyricsProvider provider,
+        CancellationToken cancellationToken)
+    {
+        if (!Enum.IsDefined(provider))
+        {
+            provider = PlayerLyricsProvider.Auto;
+        }
+
         snapshot = AppleMusicMediaMetadata.NormalizeLyricsLookup(snapshot);
         var key = CreateTrackKey(snapshot);
         if (string.IsNullOrWhiteSpace(key) || !snapshot.HasSession || string.IsNullOrWhiteSpace(snapshot.Title))
@@ -106,13 +122,14 @@ public sealed partial class LyricsService : IDisposable
             return LyricsResult.Empty;
         }
 
-        if (_cache.TryGetValue(key, out var cached))
+        var cacheKey = $"{provider}|{key}";
+        if (_cache.TryGetValue(cacheKey, out var cached))
         {
             return cached;
         }
 
-        var result = await FetchLyricsAsync(snapshot, cancellationToken);
-        _cache[key] = result;
+        var result = await FetchLyricsAsync(snapshot, provider, cancellationToken);
+        _cache[cacheKey] = result;
         return result;
     }
 
@@ -123,6 +140,17 @@ public sealed partial class LyricsService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken)
     {
+        return GetLyricsAsync(title, artist, album, duration, Provider, cancellationToken);
+    }
+
+    public Task<LyricsResult> GetLyricsAsync(
+        string title,
+        string artist,
+        string album,
+        TimeSpan duration,
+        PlayerLyricsProvider provider,
+        CancellationToken cancellationToken)
+    {
         var snapshot = MediaSnapshot.Empty with
         {
             HasSession = true,
@@ -131,16 +159,38 @@ public sealed partial class LyricsService : IDisposable
             Album = album,
             Duration = duration
         };
-        return GetLyricsAsync(snapshot, cancellationToken);
+        return GetLyricsAsync(snapshot, provider, cancellationToken);
     }
 
-    private async Task<LyricsResult> FetchLyricsAsync(MediaSnapshot snapshot, CancellationToken cancellationToken)
+    private async Task<LyricsResult> FetchLyricsAsync(
+        MediaSnapshot snapshot,
+        PlayerLyricsProvider provider,
+        CancellationToken cancellationToken)
     {
         var durationSeconds = Math.Max(0, (int)Math.Round(snapshot.Duration.TotalSeconds));
-        var rich = await TryGetLyricsPlusAsync(snapshot, durationSeconds, cancellationToken);
-        if (rich is not null)
+        if (provider == PlayerLyricsProvider.LyricsPlus)
         {
-            return rich;
+            var explicitRich = await TryGetLyricsPlusAsync(
+                snapshot,
+                durationSeconds,
+                ExplicitMaxLyricsPlusDurationDeltaSeconds,
+                propagateErrors: true,
+                cancellationToken);
+            return explicitRich ?? LyricsResult.NotFound;
+        }
+
+        if (provider == PlayerLyricsProvider.Auto)
+        {
+            var rich = await TryGetLyricsPlusAsync(
+                snapshot,
+                durationSeconds,
+                AutoMaxLyricsPlusDurationDeltaSeconds,
+                propagateErrors: false,
+                cancellationToken);
+            if (rich is not null)
+            {
+                return rich;
+            }
         }
 
         var exact = await GetExactAsync(snapshot, durationSeconds, cancellationToken);
@@ -156,6 +206,8 @@ public sealed partial class LyricsService : IDisposable
     private async Task<LyricsResult?> TryGetLyricsPlusAsync(
         MediaSnapshot snapshot,
         int durationSeconds,
+        double maxDurationDeltaSeconds,
+        bool propagateErrors,
         CancellationToken cancellationToken)
     {
         if (_lyricsPlusHttpClient is null
@@ -189,14 +241,24 @@ public sealed partial class LyricsService : IDisposable
         try
         {
             using var response = await _lyricsPlusHttpClient.GetAsync(path, cancellationToken);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
             if (!response.IsSuccessStatusCode)
             {
+                if (propagateErrors)
+                {
+                    response.EnsureSuccessStatusCode();
+                }
+
                 return null;
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var parsed = await LyricsPlusParser.ParseAsync(stream, cancellationToken);
-            if (parsed is null || !IsConfidentLyricsPlusMatch(snapshot, durationSeconds, parsed))
+            if (parsed is null || !IsConfidentLyricsPlusMatch(snapshot, durationSeconds, parsed, maxDurationDeltaSeconds))
             {
                 return null;
             }
@@ -218,7 +280,7 @@ public sealed partial class LyricsService : IDisposable
         {
             throw;
         }
-        catch (Exception)
+        catch (Exception) when (!propagateErrors)
         {
             // Fall back cleanly to LRCLIB whenever the community multi-singer endpoint is unavailable or times out.
             return null;
@@ -228,7 +290,8 @@ public sealed partial class LyricsService : IDisposable
     internal static bool IsConfidentLyricsPlusMatch(
         MediaSnapshot snapshot,
         int requestedDurationSeconds,
-        ParsedLyricsPlus parsed)
+        ParsedLyricsPlus parsed,
+        double maxDurationDeltaSeconds = AutoMaxLyricsPlusDurationDeltaSeconds)
     {
         if (parsed.Lines.Count == 0)
         {
@@ -251,7 +314,7 @@ public sealed partial class LyricsService : IDisposable
         {
             if (parsed.DurationSeconds > 0)
             {
-                if (Math.Abs(parsed.DurationSeconds - requestedDurationSeconds) > MaxLyricsPlusDurationDeltaSeconds)
+                if (Math.Abs(parsed.DurationSeconds - requestedDurationSeconds) > maxDurationDeltaSeconds)
                 {
                     return false;
                 }

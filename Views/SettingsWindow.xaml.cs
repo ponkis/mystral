@@ -36,6 +36,8 @@ public partial class SettingsWindow : Window
     private readonly Dictionary<string, MediaAppRule> _knownSourceRules = new(StringComparer.Ordinal);
     private bool _isLoadingSettings;
     private bool _isUpdatingThemeControls;
+    private bool _isUpdatingDefaultLyricOffset;
+    private TimeSpan _defaultLyricOffset = TimeSpan.Zero;
     private bool _hasUnsavedChanges;
     private bool _isClosingConfirmed;
     private bool _isSaving;
@@ -188,9 +190,21 @@ public partial class SettingsWindow : Window
         CheckForUpdatesOnStartupCheckBox.IsChecked = settings.Behavior.CheckForUpdatesOnStartup;
         PreferOnlineCoverArtCheckBox.IsChecked = settings.Behavior.PreferOnlineCoverArt;
         ShowLyricOffsetOverlayCheckBox.IsChecked = settings.Behavior.ShowLyricOffsetOverlay;
-        BurnLyricsProviderComboBox.SelectedIndex = settings.Behavior.BurnLyricsProvider == BurnLyricsProvider.Lrclib
-            ? 1
-            : 0;
+        PlayerLyricsProviderComboBox.SelectedIndex = settings.Behavior.PlayerLyricsProvider switch
+        {
+            PlayerLyricsProvider.LyricsPlus => 1,
+            PlayerLyricsProvider.Lrclib => 2,
+            _ => 0
+        };
+        SetDefaultLyricOffsetControl(TimeSpan.FromSeconds(settings.Behavior.DefaultLyricOffsetSeconds));
+        BurnLyricsProviderComboBox.SelectedIndex = settings.Behavior.BurnLyricsProvider switch
+        {
+            BurnLyricsProvider.MusicBrainzLyricsPlus => 1,
+            BurnLyricsProvider.MusicBrainzLrclib => 2,
+            BurnLyricsProvider.LyricsPlus => 3,
+            BurnLyricsProvider.Lrclib => 4,
+            _ => 0
+        };
         if (AppearanceSettings.TryParsePlayerThemeColor(
                 settings.Appearance.PlayerThemeColor,
                 out var themeRed,
@@ -341,6 +355,77 @@ public partial class SettingsWindow : Window
     private void SettingsControl_Changed(object sender, RoutedEventArgs e)
     {
         UpdateLastFmFieldStates();
+        RefreshDirtyState();
+    }
+
+    private void SetDefaultLyricOffsetControl(TimeSpan offset)
+    {
+        _defaultLyricOffset = LyricOffsetStore.NormalizeOffset(offset);
+        _isUpdatingDefaultLyricOffset = true;
+        try
+        {
+            DefaultLyricOffsetBox.Text = LyricOffsetStore.FormatOffsetText(_defaultLyricOffset);
+        }
+        finally
+        {
+            _isUpdatingDefaultLyricOffset = false;
+        }
+
+        DefaultLyricOffsetResetButton.IsEnabled = _defaultLyricOffset != TimeSpan.Zero;
+    }
+
+    private TimeSpan GetSelectedDefaultLyricOffset()
+    {
+        if (DefaultLyricOffsetBox is not null
+            && LyricOffsetStore.TryParseOffsetText(DefaultLyricOffsetBox.Text, out var parsed))
+        {
+            return parsed;
+        }
+
+        return _defaultLyricOffset;
+    }
+
+    private void DefaultLyricOffsetDecreaseButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetDefaultLyricOffsetControl(LyricOffsetStore.StepOffset(GetSelectedDefaultLyricOffset(), -1));
+        RefreshDirtyState();
+    }
+
+    private void DefaultLyricOffsetIncreaseButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetDefaultLyricOffsetControl(LyricOffsetStore.StepOffset(GetSelectedDefaultLyricOffset(), 1));
+        RefreshDirtyState();
+    }
+
+    private void DefaultLyricOffsetResetButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetDefaultLyricOffsetControl(TimeSpan.Zero);
+        RefreshDirtyState();
+    }
+
+    private void DefaultLyricOffsetBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isLoadingSettings || _isUpdatingDefaultLyricOffset)
+        {
+            return;
+        }
+
+        if (LyricOffsetStore.TryParseOffsetText(DefaultLyricOffsetBox.Text, out var parsed))
+        {
+            _defaultLyricOffset = parsed;
+            DefaultLyricOffsetResetButton.IsEnabled = _defaultLyricOffset != TimeSpan.Zero;
+            RefreshDirtyState();
+        }
+    }
+
+    private void DefaultLyricOffsetBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings || _isUpdatingDefaultLyricOffset)
+        {
+            return;
+        }
+
+        SetDefaultLyricOffsetControl(GetSelectedDefaultLyricOffset());
         RefreshDirtyState();
     }
 
@@ -626,9 +711,21 @@ public partial class SettingsWindow : Window
                 CheckForUpdatesOnStartup = CheckForUpdatesOnStartupCheckBox.IsChecked == true,
                 PreferOnlineCoverArt = PreferOnlineCoverArtCheckBox.IsChecked == true,
                 ShowLyricOffsetOverlay = ShowLyricOffsetOverlayCheckBox.IsChecked == true,
-                BurnLyricsProvider = BurnLyricsProviderComboBox.SelectedIndex == 1
-                    ? BurnLyricsProvider.Lrclib
-                    : BurnLyricsProvider.MusicBrainzAssisted
+                DefaultLyricOffsetSeconds = GetSelectedDefaultLyricOffset().TotalSeconds,
+                PlayerLyricsProvider = PlayerLyricsProviderComboBox.SelectedIndex switch
+                {
+                    1 => PlayerLyricsProvider.LyricsPlus,
+                    2 => PlayerLyricsProvider.Lrclib,
+                    _ => PlayerLyricsProvider.Auto
+                },
+                BurnLyricsProvider = BurnLyricsProviderComboBox.SelectedIndex switch
+                {
+                    1 => BurnLyricsProvider.MusicBrainzLyricsPlus,
+                    2 => BurnLyricsProvider.MusicBrainzLrclib,
+                    3 => BurnLyricsProvider.LyricsPlus,
+                    4 => BurnLyricsProvider.Lrclib,
+                    _ => BurnLyricsProvider.MusicBrainzAssisted
+                }
             },
             Appearance = new AppearanceSettings
             {
@@ -1067,6 +1164,14 @@ public partial class SettingsWindow : Window
                 ScrobblingConnectionsList.Children.Add(row.Root);
             }
 
+            if (ScrobblingConnectionsList.Children.IndexOf(row.Root) != i)
+            {
+                ScrobblingConnectionsList.Children.Remove(row.Root);
+                ScrobblingConnectionsList.Children.Insert(i, row.Root);
+            }
+
+            ApplyScrobblingRowSeparator(row.Root, ShouldShowScrobblingRowSeparator(i, connections.Count));
+
             row.HostText.Text = connection.Host;
             row.UserText.Text = connection.UserName;
             if (connection.IsOffline)
@@ -1181,12 +1286,10 @@ public partial class SettingsWindow : Window
 
         var root = new Border
         {
-            Margin = new Thickness(0, 0, 0, 10),
-            Padding = new Thickness(0, 0, 0, 10),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)),
-            BorderThickness = new Thickness(0, 0, 0, 1),
             Child = rowGrid
         };
+        ApplyScrobblingRowSeparator(root, hasSeparator: false);
 
         var visual = new ScrobblingServerRowVisual
         {
@@ -1209,6 +1312,25 @@ public partial class SettingsWindow : Window
         };
 
         return visual;
+    }
+
+    internal static bool ShouldShowScrobblingRowSeparator(int index, int totalCount) =>
+        index >= 0 && index < totalCount - 1;
+
+    private static void ApplyScrobblingRowSeparator(Border rowRoot, bool hasSeparator)
+    {
+        if (hasSeparator)
+        {
+            rowRoot.BorderThickness = new Thickness(0, 0, 0, 1);
+            rowRoot.Padding = new Thickness(0, 0, 0, 10);
+            rowRoot.Margin = new Thickness(0, 0, 0, 10);
+        }
+        else
+        {
+            rowRoot.BorderThickness = new Thickness(0);
+            rowRoot.Padding = new Thickness(0);
+            rowRoot.Margin = new Thickness(0, 0, 0, 8);
+        }
     }
 
     private static SocialProfilePresence GetScrobblingFramePresence(ListenBrainzConnectionState state)

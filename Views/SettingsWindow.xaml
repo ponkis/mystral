@@ -401,12 +401,70 @@
                               Content="Prefer online cover art"
                               ToolTip="Show the album's cover from MusicBrainz or iTunes instead of the one the media app provides. Keeps the app's cover unless the same artist and album are found."
                               Click="SettingsControl_Changed" />
+
+                    <TextBlock Margin="0,16,0,0"
+                               FontWeight="Bold"
+                               Text="Lyrics" />
+                    <TextBlock Margin="0,7,0,4"
+                               Text="Lyrics provider" />
+                    <ComboBox x:Name="PlayerLyricsProviderComboBox"
+                              Width="245"
+                              Height="23"
+                              HorizontalAlignment="Left"
+                              SelectionChanged="SettingsControl_Changed">
+                        <ComboBoxItem Content="Auto (default)" />
+                        <ComboBoxItem Content="LyricsPlus (Apple Music)" />
+                        <ComboBoxItem Content="LRCLIB" />
+                    </ComboBox>
+                    <TextBlock Margin="0,5,0,0"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Auto selects the best match—LyricsPlus (Apple Music) first for word-timed and multi-singer lyrics, falling back to LRCLIB." />
+
+                    <TextBlock Margin="0,12,0,4"
+                               Text="Default lyric timing offset" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="DefaultLyricOffsetDecreaseButton"
+                                Width="24"
+                                Height="23"
+                                Margin="0,0,4,0"
+                                Content="−"
+                                ToolTip="Advance default lyrics by 0.25s"
+                                Click="DefaultLyricOffsetDecreaseButton_Click" />
+                        <TextBox x:Name="DefaultLyricOffsetBox"
+                                 Width="84"
+                                 Height="23"
+                                 HorizontalContentAlignment="Center"
+                                 Style="{StaticResource SettingTextBoxStyle}"
+                                 ToolTip="Global default offset in seconds (e.g. -0.50s or +1.00s)"
+                                 TextChanged="DefaultLyricOffsetBox_TextChanged"
+                                 LostFocus="DefaultLyricOffsetBox_LostFocus" />
+                        <Button x:Name="DefaultLyricOffsetIncreaseButton"
+                                Width="24"
+                                Height="23"
+                                Margin="4,0,0,0"
+                                Content="+"
+                                ToolTip="Delay default lyrics by 0.25s"
+                                Click="DefaultLyricOffsetIncreaseButton_Click" />
+                        <Button x:Name="DefaultLyricOffsetResetButton"
+                                MinWidth="56"
+                                Height="23"
+                                Margin="8,0,0,0"
+                                Content="Reset"
+                                Click="DefaultLyricOffsetResetButton_Click" />
+                    </StackPanel>
+                    <TextBlock Margin="0,5,0,0"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Applied to every song, plus any per-track hover adjustment. Positive delays lyrics; negative moves them earlier." />
+
                     <CheckBox x:Name="ShowLyricOffsetOverlayCheckBox"
-                              Margin="0,8,0,0"
+                              Margin="0,10,0,0"
                               Content="Show lyric timing offset on hover"
                               ToolTip="Show a floating offset control when hovering synced lyrics and remember per-track timing offsets."
                               Click="SettingsControl_Changed" />
-                    <TextBlock Margin="0,18,0,0"
+
+                    <TextBlock Margin="0,16,0,0"
                                FontWeight="Bold"
                                Text="Burn lyrics" />
                     <TextBlock Margin="0,7,0,4"
@@ -416,13 +474,16 @@
                               Height="23"
                               HorizontalAlignment="Left"
                               SelectionChanged="SettingsControl_Changed">
-                        <ComboBoxItem Content="MusicBrainz (default)" />
+                        <ComboBoxItem Content="Auto (MusicBrainz + best lyrics)" />
+                        <ComboBoxItem Content="MusicBrainz + LyricsPlus (Apple Music)" />
+                        <ComboBoxItem Content="MusicBrainz + LRCLIB" />
+                        <ComboBoxItem Content="LyricsPlus (Apple Music)" />
                         <ComboBoxItem Content="LRCLIB" />
                     </ComboBox>
                     <TextBlock Margin="0,6,0,0"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="MusicBrainz looks up the song's official details first, which usually finds better lyrics. LRCLIB searches using exactly what's typed in the burn editor." />
+                               Text="MusicBrainz options look up official song details first before fetching lyrics. Direct options search using exactly what's typed in the burn editor." />
                 </StackPanel>
 
                 <StackPanel x:Name="AppearancePanel"
