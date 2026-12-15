@@ -19,8 +19,10 @@ public sealed partial class ItunesCoverArtService : IDisposable
     private const int MaxAttempts = 3;
     private const int MaxSearchPayloadBytes = 2 * 1024 * 1024;
     private const int MaxArtworkBytes = 20 * 1024 * 1024;
+    private const int MaxThumbnailBytes = 2 * 1024 * 1024;
     private const int MaxArtworkRedirects = 4;
     private const int MaxCacheEntries = 64;
+    private const int MaxArtistCatalogCacheEntries = 32;
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly string[] ArtistListSeparators = [", ", " & ", "; ", " / ", " x "];
@@ -31,6 +33,8 @@ public sealed partial class ItunesCoverArtService : IDisposable
     private readonly object _cacheSync = new();
     private readonly Dictionary<string, string?> _urlCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _urlCacheOrder = new();
+    private readonly Dictionary<string, ArtistCatalogInfo?> _artistCatalogCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _artistCatalogCacheOrder = new();
 
     public ItunesCoverArtService()
         : this(CreateHttpClient(), ownsHttpClient: true, enforceTrustedHosts: true)
@@ -157,6 +161,409 @@ public sealed partial class ItunesCoverArtService : IDisposable
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Resolves an artist's top popular songs (up to 10) and deduplicated albums
+    /// with popularity rank, release dates, and allowlisted 300px artwork URLs.
+    /// </summary>
+    public async Task<ArtistCatalogInfo?> FetchArtistCatalogAsync(
+        string artistName,
+        CancellationToken cancellationToken = default)
+    {
+        var cleanArtist = artistName?.Trim() ?? string.Empty;
+        if (cleanArtist.Length == 0)
+        {
+            return null;
+        }
+
+        lock (_cacheSync)
+        {
+            if (_artistCatalogCache.TryGetValue(cleanArtist, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        ArtistCatalogInfo? resolved;
+        try
+        {
+            var artistId = await SearchArtistIdAsync(cleanArtist, cancellationToken);
+            if (artistId is null)
+            {
+                CacheArtistCatalog(cleanArtist, null);
+                return null;
+            }
+
+            var songsTask = LookupArtistItemsAsync(artistId.Value, "song", 40, cancellationToken);
+            var albumsTask = LookupArtistItemsAsync(artistId.Value, "album", 100, cancellationToken);
+            await Task.WhenAll(songsTask, albumsTask);
+
+            var catalog = BuildArtistCatalog(
+                await songsTask,
+                await albumsTask,
+                cleanArtist,
+                _enforceTrustedHosts);
+            resolved = catalog.TopSongs.Count > 0 || catalog.Albums.Count > 0 ? catalog : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalFailure(ex))
+        {
+            // Transient failures must not poison the artist catalog cache.
+            return null;
+        }
+
+        CacheArtistCatalog(cleanArtist, resolved);
+        return resolved;
+    }
+
+    /// <summary>
+    /// Downloads bounded thumbnail bytes from an allowlisted iTunes artwork URL.
+    /// </summary>
+    public async Task<byte[]?> DownloadThumbnailBytesAsync(
+        string imageUrl,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(imageUrl)
+            || !Uri.TryCreate(imageUrl.Trim(), UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var response = await SendWithRetryAsync(uri, "image/*", isArtworkDownload: true, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var bytes = await ReadBoundedBytesAsync(
+                response,
+                MaxThumbnailBytes,
+                requireImageContentType: true,
+                cancellationToken);
+            return bytes.Length > 0 ? bytes : null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsOptionalFailure(ex))
+        {
+            return null;
+        }
+    }
+
+    private async Task<long?> SearchArtistIdAsync(string artistName, CancellationToken cancellationToken)
+    {
+        var uri = new Uri(
+            $"https://itunes.apple.com/search?term={Uri.EscapeDataString(artistName)}&media=music&entity=musicArtist&limit=8");
+        using var response = await SendWithRetryAsync(uri, "application/json", isArtworkDownload: false, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var payloadBytes = await ReadBoundedBytesAsync(response, MaxSearchPayloadBytes, requireImageContentType: false, cancellationToken);
+        var payload = JsonSerializer.Deserialize<ItunesSearchResponse>(payloadBytes);
+        if (payload?.Results is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        return SelectBestArtistId(payload.Results, artistName);
+    }
+
+    private async Task<IReadOnlyList<ItunesTrackItem>> LookupArtistItemsAsync(
+        long artistId,
+        string entity,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var uri = new Uri($"https://itunes.apple.com/lookup?id={artistId}&entity={entity}&limit={limit}");
+        using var response = await SendWithRetryAsync(uri, "application/json", isArtworkDownload: false, cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return [];
+        }
+
+        var payloadBytes = await ReadBoundedBytesAsync(response, MaxSearchPayloadBytes, requireImageContentType: false, cancellationToken);
+        var payload = JsonSerializer.Deserialize<ItunesSearchResponse>(payloadBytes);
+        return payload?.Results ?? [];
+    }
+
+    internal static long? SelectBestArtistId(IReadOnlyList<ItunesTrackItem> candidates, string requestedArtist)
+    {
+        long? bestId = null;
+        var bestScore = int.MinValue;
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var item = candidates[i];
+            if (!string.Equals(item.WrapperType, "artist", StringComparison.OrdinalIgnoreCase)
+                || item.ArtistId is not > 0
+                || string.IsNullOrWhiteSpace(item.ArtistName))
+            {
+                continue;
+            }
+
+            int score;
+            if (string.Equals(item.ArtistName.Trim(), requestedArtist.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                score = 100 - i;
+            }
+            else if (MusicBrainzService.MetadataTextEquals(item.ArtistName, requestedArtist))
+            {
+                score = 80 - i;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestId = item.ArtistId;
+            }
+        }
+
+        return bestId;
+    }
+
+    internal static ArtistCatalogInfo BuildArtistCatalog(
+        IReadOnlyList<ItunesTrackItem> songItems,
+        IReadOnlyList<ItunesTrackItem> albumItems,
+        string artistName,
+        bool enforceTrustedHosts = true)
+    {
+        var topSongs = new List<ArtistTopSongItem>(10);
+        var seenSongs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in songItems)
+        {
+            if (topSongs.Count >= 10)
+            {
+                break;
+            }
+
+            if (!string.Equals(item.WrapperType, "track", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(item.Kind, "song", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(item.TrackName)
+                || !ArtistMatches(item.ArtistName, artistName))
+            {
+                continue;
+            }
+
+            var cleanTitle = item.TrackName.Trim();
+            var dedupKey = CreateCatalogTitleKey(cleanTitle);
+            if (dedupKey.Length == 0 || !seenSongs.Add(dedupKey))
+            {
+                continue;
+            }
+
+            var duration = item.TrackTimeMillis is > 0
+                ? TimeSpan.FromMilliseconds(item.TrackTimeMillis.Value)
+                : TimeSpan.Zero;
+            var url = MusicInfoLinks.TryNormalizeExternalUri(item.TrackViewUrl, out var trackUri)
+                ? trackUri.AbsoluteUri
+                : string.Empty;
+            topSongs.Add(new ArtistTopSongItem(
+                cleanTitle,
+                item.CollectionName?.Trim() ?? string.Empty,
+                duration,
+                url));
+        }
+
+        var albumMap = new Dictionary<string, MutableAlbumCandidate>(StringComparer.OrdinalIgnoreCase);
+        var rankCounter = 0;
+
+        foreach (var item in albumItems)
+        {
+            if (!string.Equals(item.WrapperType, "collection", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(item.CollectionName)
+                || !ArtistMatches(item.ArtistName, artistName))
+            {
+                continue;
+            }
+
+            var rawTitle = item.CollectionName.Trim();
+            if (IsSingleRelease(rawTitle, item.TrackCount))
+            {
+                continue;
+            }
+
+            var displayTitle = CleanAlbumDisplayTitle(rawTitle);
+            var dedupKey = CreateCatalogTitleKey(displayTitle);
+            if (dedupKey.Length == 0)
+            {
+                continue;
+            }
+
+            var releaseDate = ExtractIsoDatePrefix(item.ReleaseDate);
+            var artworkUrl = TryBuildArtworkUrl(item.ArtworkUrl100, 300, enforceTrustedHosts, out var resolvedArt)
+                ? resolvedArt
+                : string.Empty;
+            var url = MusicInfoLinks.TryNormalizeExternalUri(item.CollectionViewUrl, out var albumUri)
+                ? albumUri.AbsoluteUri
+                : string.Empty;
+            var isEdition = !string.Equals(displayTitle, rawTitle, StringComparison.OrdinalIgnoreCase);
+            var currentRank = rankCounter++;
+
+            if (!albumMap.TryGetValue(dedupKey, out var existing))
+            {
+                albumMap[dedupKey] = new MutableAlbumCandidate
+                {
+                    Title = displayTitle,
+                    ReleaseDate = releaseDate,
+                    ArtworkUrl = artworkUrl,
+                    Url = url,
+                    PopularityRank = currentRank,
+                    IsCleanEdition = !isEdition
+                };
+                continue;
+            }
+
+            existing.PopularityRank = Math.Min(existing.PopularityRank, currentRank);
+            if (!isEdition && !existing.IsCleanEdition)
+            {
+                existing.Title = displayTitle;
+                existing.IsCleanEdition = true;
+                if (!string.IsNullOrWhiteSpace(artworkUrl))
+                {
+                    existing.ArtworkUrl = artworkUrl;
+                }
+
+                if (!string.IsNullOrWhiteSpace(url))
+                {
+                    existing.Url = url;
+                }
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(existing.ArtworkUrl) && !string.IsNullOrWhiteSpace(artworkUrl))
+                {
+                    existing.ArtworkUrl = artworkUrl;
+                }
+
+                if (string.IsNullOrWhiteSpace(existing.Url) && !string.IsNullOrWhiteSpace(url))
+                {
+                    existing.Url = url;
+                }
+            }
+
+            if (IsEarlierDate(releaseDate, existing.ReleaseDate))
+            {
+                existing.ReleaseDate = releaseDate;
+            }
+        }
+
+        var albums = albumMap.Values
+            .OrderBy(candidate => candidate.PopularityRank)
+            .Select((candidate, index) => new ArtistAlbumGalleryItem(
+                candidate.Title,
+                candidate.ReleaseDate,
+                ExtractYear(candidate.ReleaseDate),
+                candidate.ArtworkUrl,
+                candidate.Url,
+                index))
+            .ToArray();
+
+        return new ArtistCatalogInfo(topSongs, albums);
+    }
+
+    internal static IReadOnlyList<ArtistAlbumGalleryItem> MergeAndSortArtistAlbums(
+        IReadOnlyList<ArtistAlbumGalleryItem>? catalogAlbums,
+        IReadOnlyList<MusicBrainzReleaseGroupSummary>? releaseGroups,
+        ArtistAlbumSortOrder sortOrder,
+        int maxCount = 10)
+    {
+        var merged = new Dictionary<string, ArtistAlbumGalleryItem>(StringComparer.OrdinalIgnoreCase);
+
+        if (catalogAlbums is not null)
+        {
+            foreach (var album in catalogAlbums)
+            {
+                var key = CreateCatalogTitleKey(album.Title);
+                if (key.Length > 0 && !merged.ContainsKey(key))
+                {
+                    merged[key] = album;
+                }
+            }
+        }
+
+        if (releaseGroups is not null)
+        {
+            var fallbackRank = 10_000;
+            foreach (var group in releaseGroups)
+            {
+                if (string.IsNullOrWhiteSpace(group.Title))
+                {
+                    continue;
+                }
+
+                var isAlbumOrEp = string.Equals(group.PrimaryType, "Album", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(group.PrimaryType, "EP", StringComparison.OrdinalIgnoreCase);
+                var isStudioAlbum = string.Equals(group.PrimaryType, "Album", StringComparison.OrdinalIgnoreCase)
+                    && (group.SecondaryTypes is null || group.SecondaryTypes.Count == 0);
+                var cleanTitle = CleanAlbumDisplayTitle(group.Title.Trim());
+                var key = CreateCatalogTitleKey(cleanTitle);
+                if (key.Length == 0)
+                {
+                    continue;
+                }
+
+                var mbDate = ExtractIsoDatePrefix(group.FirstReleaseDate);
+                var mbUrl = !string.IsNullOrWhiteSpace(group.ReleaseGroupId)
+                    ? MusicBrainzService.BuildReleaseGroupUrl(group.ReleaseGroupId)
+                    : string.Empty;
+
+                if (merged.TryGetValue(key, out var existing))
+                {
+                    var betterDate = IsEarlierDate(mbDate, existing.ReleaseDate) ? mbDate : existing.ReleaseDate;
+                    merged[key] = existing with
+                    {
+                        ReleaseDate = betterDate,
+                        Year = ExtractYear(betterDate),
+                        ReleaseGroupId = string.IsNullOrWhiteSpace(existing.ReleaseGroupId) ? group.ReleaseGroupId : existing.ReleaseGroupId,
+                        Url = !string.IsNullOrWhiteSpace(mbUrl) ? mbUrl : existing.Url
+                    };
+                    continue;
+                }
+
+                if (isStudioAlbum || (isAlbumOrEp && merged.Count < maxCount))
+                {
+                    merged[key] = new ArtistAlbumGalleryItem(
+                        cleanTitle,
+                        mbDate,
+                        ExtractYear(mbDate),
+                        string.Empty,
+                        mbUrl,
+                        fallbackRank++,
+                        group.ReleaseGroupId);
+                }
+            }
+        }
+
+        IEnumerable<ArtistAlbumGalleryItem> ordered = sortOrder switch
+        {
+            ArtistAlbumSortOrder.Recent => merged.Values
+                .OrderByDescending(album => !string.IsNullOrEmpty(album.ReleaseDate))
+                .ThenByDescending(album => album.ReleaseDate, StringComparer.Ordinal)
+                .ThenBy(album => album.PopularityRank),
+            ArtistAlbumSortOrder.Oldest => merged.Values
+                .OrderByDescending(album => !string.IsNullOrEmpty(album.ReleaseDate))
+                .ThenBy(album => album.ReleaseDate, StringComparer.Ordinal)
+                .ThenBy(album => album.PopularityRank),
+            _ => merged.Values
+                .OrderBy(album => album.PopularityRank)
+                .ThenByDescending(album => album.ReleaseDate, StringComparer.Ordinal)
+        };
+
+        return ordered.Take(Math.Max(1, maxCount)).ToArray();
     }
 
     private async Task<string?> SearchArtworkUrlAsync(
@@ -315,6 +722,15 @@ public sealed partial class ItunesCoverArtService : IDisposable
         bool enforceTrustedHosts,
         out string normalizedUrl)
     {
+        return TryBuildArtworkUrl(rawUrl, 600, enforceTrustedHosts, out normalizedUrl);
+    }
+
+    internal static bool TryBuildArtworkUrl(
+        string? rawUrl,
+        int targetSize,
+        bool enforceTrustedHosts,
+        out string normalizedUrl)
+    {
         normalizedUrl = string.Empty;
         var trimmed = rawUrl?.Trim();
         if (string.IsNullOrWhiteSpace(trimmed)
@@ -346,7 +762,7 @@ public sealed partial class ItunesCoverArtService : IDisposable
         }
 
         var absolute = uri.GetLeftPart(UriPartial.Path);
-        var upgraded = ArtworkSizeSegmentPattern().Replace(absolute, "/600x600bb.jpg");
+        var upgraded = ArtworkSizeSegmentPattern().Replace(absolute, $"/{targetSize}x{targetSize}bb.jpg");
         if (upgraded.Length > 256)
         {
             return false;
@@ -600,6 +1016,107 @@ public sealed partial class ItunesCoverArtService : IDisposable
         }
     }
 
+    private void CacheArtistCatalog(string key, ArtistCatalogInfo? catalog)
+    {
+        lock (_cacheSync)
+        {
+            if (_artistCatalogCache.TryAdd(key, catalog))
+            {
+                _artistCatalogCacheOrder.Enqueue(key);
+                while (_artistCatalogCacheOrder.Count > MaxArtistCatalogCacheEntries)
+                {
+                    _artistCatalogCache.Remove(_artistCatalogCacheOrder.Dequeue());
+                }
+            }
+            else
+            {
+                _artistCatalogCache[key] = catalog;
+            }
+        }
+    }
+
+    private static bool IsSingleRelease(string collectionName, int? trackCount)
+    {
+        if (SingleSuffixPattern().IsMatch(collectionName))
+        {
+            return true;
+        }
+
+        return trackCount is > 0 and <= 2 && !EpSuffixPattern().IsMatch(collectionName);
+    }
+
+    private static string CleanAlbumDisplayTitle(string rawTitle)
+    {
+        var stripped = MusicBrainzService.StripAlbumEditionQualifier(rawTitle).Trim();
+        return stripped.Length > 0 ? stripped : rawTitle;
+    }
+
+    private static string CreateCatalogTitleKey(string title)
+    {
+        var core = MusicBrainzService.StripAlbumEditionQualifier(
+            MusicBrainzService.StripFeaturingQualifier(title));
+        if (string.IsNullOrWhiteSpace(core))
+        {
+            core = title;
+        }
+
+        var builder = new System.Text.StringBuilder(core.Length);
+        foreach (var ch in core.Normalize(System.Text.NormalizationForm.FormKD))
+        {
+            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch)
+                == System.Globalization.UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            if (char.IsLetterOrDigit(ch))
+            {
+                builder.Append(char.ToLowerInvariant(ch));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string ExtractIsoDatePrefix(string? rawDate)
+    {
+        var trimmed = rawDate?.Trim() ?? string.Empty;
+        if (trimmed.Length < 4 || !trimmed[..4].All(char.IsAsciiDigit))
+        {
+            return string.Empty;
+        }
+
+        var datePart = trimmed.Length >= 10 && trimmed[4] == '-' && trimmed[7] == '-'
+            ? trimmed[..10]
+            : trimmed.Length >= 7 && trimmed[4] == '-'
+                ? trimmed[..7]
+                : trimmed[..4];
+        return datePart;
+    }
+
+    private static string ExtractYear(string? isoDate)
+    {
+        var trimmed = isoDate?.Trim() ?? string.Empty;
+        return trimmed.Length >= 4 && trimmed[..4].All(char.IsAsciiDigit)
+            ? trimmed[..4]
+            : string.Empty;
+    }
+
+    private static bool IsEarlierDate(string candidate, string existing)
+    {
+        if (string.IsNullOrEmpty(candidate))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(existing))
+        {
+            return true;
+        }
+
+        return string.CompareOrdinal(candidate, existing) < 0;
+    }
+
     private static bool IsRedirect(HttpStatusCode statusCode)
     {
         return statusCode is HttpStatusCode.MovedPermanently
@@ -674,6 +1191,22 @@ public sealed partial class ItunesCoverArtService : IDisposable
     [GeneratedRegex(@"\b(?:greatest\s+hits|best\s+of|now\s+that'?s\s+what\s+i\s+call|anthology|compilation|top\s+\d+\s+hits|ultimate\s+collection)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CompilationNamePattern();
 
+    [GeneratedRegex(@"\s+[-–—]\s+single\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SingleSuffixPattern();
+
+    [GeneratedRegex(@"(?:\s+[-–—]\s+ep\b|\(\s*ep\s*\)|\[\s*ep\s*\])\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EpSuffixPattern();
+
+    private sealed class MutableAlbumCandidate
+    {
+        public string Title { get; set; } = string.Empty;
+        public string ReleaseDate { get; set; } = string.Empty;
+        public string ArtworkUrl { get; set; } = string.Empty;
+        public string Url { get; set; } = string.Empty;
+        public int PopularityRank { get; set; }
+        public bool IsCleanEdition { get; set; }
+    }
+
     internal sealed class ItunesSearchResponse
     {
         [JsonPropertyName("resultCount")]
@@ -691,6 +1224,15 @@ public sealed partial class ItunesCoverArtService : IDisposable
         [JsonPropertyName("kind")]
         public string? Kind { get; init; }
 
+        [JsonPropertyName("artistId")]
+        public long? ArtistId { get; init; }
+
+        [JsonPropertyName("collectionId")]
+        public long? CollectionId { get; init; }
+
+        [JsonPropertyName("collectionType")]
+        public string? CollectionType { get; init; }
+
         [JsonPropertyName("artistName")]
         public string? ArtistName { get; init; }
 
@@ -700,11 +1242,23 @@ public sealed partial class ItunesCoverArtService : IDisposable
         [JsonPropertyName("trackName")]
         public string? TrackName { get; init; }
 
+        [JsonPropertyName("trackCount")]
+        public int? TrackCount { get; init; }
+
         [JsonPropertyName("trackTimeMillis")]
         public double? TrackTimeMillis { get; init; }
 
+        [JsonPropertyName("releaseDate")]
+        public string? ReleaseDate { get; init; }
+
         [JsonPropertyName("artworkUrl100")]
         public string? ArtworkUrl100 { get; init; }
+
+        [JsonPropertyName("trackViewUrl")]
+        public string? TrackViewUrl { get; init; }
+
+        [JsonPropertyName("collectionViewUrl")]
+        public string? CollectionViewUrl { get; init; }
 
         [JsonPropertyName("primaryGenreName")]
         public string? PrimaryGenreName { get; init; }

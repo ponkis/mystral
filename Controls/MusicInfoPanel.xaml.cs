@@ -149,7 +149,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         MusicBrainzService musicBrainzService,
         ArtistArtworkService artistArtworkService,
         WikimediaSummaryService? wikimediaSummaryService = null,
-        LastFmService? lastFmService = null)
+        LastFmService? lastFmService = null,
+        GlobeConnectionService? globeConnectionService = null,
+        ItunesCoverArtService? itunesCoverArtService = null)
     {
         ArgumentNullException.ThrowIfNull(musicBrainzService);
         ArgumentNullException.ThrowIfNull(artistArtworkService);
@@ -167,6 +169,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistArtworkService = artistArtworkService;
         _wikimediaSummaryService = wikimediaSummaryService;
         _lastFmService = lastFmService;
+        _itunesCoverArtService = itunesCoverArtService;
+        AttachGlobeService(globeConnectionService);
     }
 
     internal void Activate(MediaSnapshot snapshot, MusicInfoPage page, Rect artworkOrigin)
@@ -187,6 +191,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (_isLoaded)
         {
             _ = _trackInfo is null ? LoadTrackAsync() : EnsureSelectedPageLoadedAsync();
+            RefreshGlobeInfoIfActive();
         }
     }
 
@@ -330,6 +335,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (_isActive)
         {
             _ = _trackInfo is null ? LoadTrackAsync() : EnsureSelectedPageLoadedAsync();
+            RefreshGlobeInfoIfActive();
         }
     }
 
@@ -478,16 +484,43 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             if (info is null)
             {
                 _trackLookupCompletedKey = key;
-                SetTrackStatus(
-                    "No music information was found for this track.",
-                    isLoading: false,
-                    canRetry: true);
-                SetArtistStatus("No artist information is available for this track.", isLoading: false, canRetry: false);
-                SetAlbumStatus("No album information is available for this track.", isLoading: false, canRetry: false);
+                if (CanUseGlobeTrackFallback(snapshot))
+                {
+                    ShowGlobeFallbackTrackPage(snapshot, generation);
+                }
+                else
+                {
+                    SetTrackStatus(
+                        "No music information was found for this track.",
+                        isLoading: false,
+                        canRetry: true);
+                }
+
+                if (CanUseGlobeArtistFallback(snapshot))
+                {
+                    ShowGlobeFallbackArtistPage(snapshot, generation);
+                }
+                else
+                {
+                    SetArtistStatus("No artist information is available for this track.", isLoading: false, canRetry: false);
+                }
+
+                if (CanUseGlobeAlbumFallback(snapshot))
+                {
+                    ShowGlobeFallbackAlbumPage(snapshot, generation);
+                }
+                else
+                {
+                    SetAlbumStatus("No album information is available for this track.", isLoading: false, canRetry: false);
+                }
+
                 return;
             }
 
             _trackInfo = info;
+            _showingGlobeFallbackTrackPage = false;
+            _showingGlobeFallbackArtistPage = false;
+            _showingGlobeFallbackAlbumPage = false;
             _trackLookupCompletedKey = key;
             PopulateTrackDetails(info);
             SetTrackReady();
@@ -497,6 +530,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             SetAlbumStatus("Loading album information...", isLoading: false, canRetry: false);
             await EnsureSelectedPageLoadedAsync();
             _ = LoadTrackEnrichmentAsync(info, generation);
+            _ = LoadGlobeMusicInfoAsync(_globeTrackPage, info.Artist, info.Title, generation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -523,9 +557,32 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 _trackLookupCompletedKey = key;
             }
 
-            SetTrackStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
-            SetArtistStatus("Artist information could not be loaded.", isLoading: false, canRetry: failure.CanRetry);
-            SetAlbumStatus("Album information could not be loaded.", isLoading: false, canRetry: failure.CanRetry);
+            if (CanUseGlobeTrackFallback(snapshot))
+            {
+                ShowGlobeFallbackTrackPage(snapshot, generation);
+            }
+            else
+            {
+                SetTrackStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
+            }
+
+            if (CanUseGlobeArtistFallback(snapshot))
+            {
+                ShowGlobeFallbackArtistPage(snapshot, generation);
+            }
+            else
+            {
+                SetArtistStatus("Artist information could not be loaded.", isLoading: false, canRetry: failure.CanRetry);
+            }
+
+            if (CanUseGlobeAlbumFallback(snapshot))
+            {
+                ShowGlobeFallbackAlbumPage(snapshot, generation);
+            }
+            else
+            {
+                SetAlbumStatus("Album information could not be loaded.", isLoading: false, canRetry: failure.CanRetry);
+            }
         }
         finally
         {
@@ -611,6 +668,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             SetArtistReady();
             UpdateHeaderForSelectedPage();
             UpdateHeroForSelectedPage();
+            _ = LoadGlobeMusicInfoAsync(_globeArtistPage, cached.Name, cached.Name, _trackLookupGeneration);
+            _ = LoadArtistCatalogAsync(cached.ArtistId, cached.Name, cached, _trackLookupGeneration);
             if (NeedsArtistEnrichment(cached))
             {
                 _ = LoadArtistEnrichmentAsync(cached, _trackLookupGeneration);
@@ -662,10 +721,13 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
 
             _artistCache[artistId] = info;
+            _showingGlobeFallbackArtistPage = false;
             PopulateArtistDetails(info, _trackInfo.Artist);
             SetArtistReady();
             UpdateHeaderForSelectedPage();
             UpdateHeroForSelectedPage();
+            _ = LoadGlobeMusicInfoAsync(_globeArtistPage, info.Name, info.Name, trackGeneration);
+            _ = LoadArtistCatalogAsync(info.ArtistId, info.Name, info, trackGeneration);
             _ = LoadArtistEnrichmentAsync(info, trackGeneration);
             await TryLoadArtistPhotoAsync(
                 info,
@@ -889,6 +951,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
         if (string.IsNullOrWhiteSpace(_trackInfo.ReleaseId))
         {
+            if (CanUseGlobeAlbumFallback(_snapshot))
+            {
+                ShowGlobeFallbackAlbumPage(_snapshot, _trackLookupGeneration);
+                return;
+            }
+
             SetAlbumStatus(
                 "Album details are not available for this recording.",
                 isLoading: false,
@@ -906,6 +974,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
             SetAlbumReady();
             UpdateHeaderForSelectedPage();
+            _ = LoadGlobeMusicInfoAsync(_globeAlbumPage, _albumInfo.Artist, _albumInfo.Title, _trackLookupGeneration);
             return;
         }
 
@@ -955,10 +1024,12 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
 
             _albumInfo = info;
+            _showingGlobeFallbackAlbumPage = false;
             PopulateAlbumDetails(info);
             SetAlbumReady();
             UpdateHeaderForSelectedPage();
             _ = LoadAlbumEnrichmentAsync(info, trackGeneration);
+            _ = LoadGlobeMusicInfoAsync(_globeAlbumPage, info.Artist, info.Title, trackGeneration);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -1783,6 +1854,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _albumEnrichmentTopSlot = null;
         _albumEnrichmentMidSlot = null;
         _albumEnrichmentBottomSlot = null;
+        ResetGlobeMusicState();
+        ResetArtistCatalogSlots();
         _trackInfo = null;
         _trackDetails = null;
         _trackSummary = null;
@@ -2203,6 +2276,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistEnrichmentGeneration++;
         _artistEnrichmentInFlightId = string.Empty;
         _renderedArtistId = string.Empty;
+        ResetGlobeArtistState();
+        ResetArtistCatalogSlots();
         ArtistDetailsPanel.Children.Clear();
         ArtistScrollViewer.ScrollToTop();
         UpdateHeaderForSelectedPage();
@@ -2281,6 +2356,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _hasAppliedBackdropTint = false;
         _lastBackdropArtwork = null;
         CancelLookups();
+        DisposeGlobeLookups();
+        DisposeArtistCatalogResources();
         _trackLookupCts?.Dispose();
         _artistLookupCts?.Dispose();
         _albumLookupCts?.Dispose();
@@ -2315,6 +2392,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _trackEnrichmentCts?.Cancel();
         _artistEnrichmentCts?.Cancel();
         _albumEnrichmentCts?.Cancel();
+        CancelGlobeLookups();
+        CancelArtistCatalogLookups();
         _trackLookupGeneration++;
         _artistLookupGeneration++;
         _albumLookupGeneration++;

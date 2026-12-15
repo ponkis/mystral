@@ -66,6 +66,32 @@ public sealed record MusicBrainzReleaseGroupSummary(
     string PrimaryType,
     IReadOnlyList<string> SecondaryTypes);
 
+public enum ArtistAlbumSortOrder
+{
+    Popular,
+    Recent,
+    Oldest
+}
+
+public sealed record ArtistTopSongItem(
+    string Title,
+    string Album,
+    TimeSpan Duration,
+    string Url = "");
+
+public sealed record ArtistAlbumGalleryItem(
+    string Title,
+    string ReleaseDate,
+    string Year,
+    string ArtworkUrl,
+    string Url,
+    int PopularityRank,
+    string ReleaseGroupId = "");
+
+public sealed record ArtistCatalogInfo(
+    IReadOnlyList<ArtistTopSongItem> TopSongs,
+    IReadOnlyList<ArtistAlbumGalleryItem> Albums);
+
 public sealed record WikimediaSummaryInfo(
     string Title,
     string Description,

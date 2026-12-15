@@ -81,7 +81,8 @@ public enum GlobeLinkRevocationSource
     StatusCheck,
     BurnRequest,
     ListeningRequest,
-    PostRequest
+    PostRequest,
+    RatingRequest
 }
 
 public sealed class GlobeLinkRevokedEventArgs(
@@ -280,3 +281,92 @@ public sealed record class GlobeNowPlaying(
     string Track,
     string Album,
     int DurationSeconds);
+
+public sealed record GlobeRatingSummary(
+    double Average,
+    int Count,
+    int Mine,
+    IReadOnlyList<int> Distribution)
+{
+    public const int MaxStars = 5;
+
+    public static GlobeRatingSummary Empty { get; } = new(0, 0, 0, [0, 0, 0, 0, 0]);
+
+    public int CountForStars(int stars) =>
+        stars is >= 1 and <= MaxStars && Distribution.Count >= stars
+            ? Math.Max(0, Distribution[stars - 1])
+            : 0;
+}
+
+public sealed record GlobeTrackStats(
+    long Plays,
+    long Listeners,
+    long UserPlays)
+{
+    public static GlobeTrackStats Empty { get; } = new(0, 0, 0);
+}
+
+public sealed record GlobeTrackFan(
+    string Username,
+    string Name,
+    string AvatarUrl,
+    long Plays)
+{
+    public string UsernameWithoutAt => Username.Trim().TrimStart('@');
+
+    public string DisplayName => string.IsNullOrWhiteSpace(Name)
+        ? UsernameWithoutAt
+        : Name.Trim();
+}
+
+public sealed record GlobeTrackPost(
+    string PostId,
+    string Username,
+    string TrackName,
+    string CreatedAt)
+{
+    public string UsernameWithoutAt => Username.Trim().TrimStart('@');
+}
+
+public sealed record GlobeTrackInfo(
+    string Artist,
+    string Track,
+    string RatingKey,
+    GlobeRatingSummary Rating,
+    GlobeTrackStats Stats,
+    IReadOnlyList<GlobeTrackFan> Fans,
+    IReadOnlyList<GlobeTrackPost> Posts,
+    bool CanRate = true,
+    string RestrictionCode = "");
+
+public sealed record GlobeTrackRatingResult(
+    string Artist,
+    string Track,
+    string RatingKey,
+    GlobeRatingSummary Rating);
+
+public enum GlobeMusicEntityType
+{
+    Artist,
+    Album,
+    Track
+}
+
+public sealed record GlobeMusicInfo(
+    GlobeMusicEntityType EntityType,
+    string Artist,
+    string Name,
+    string RatingKey,
+    GlobeRatingSummary Rating,
+    GlobeTrackStats Stats,
+    IReadOnlyList<GlobeTrackFan> Fans,
+    IReadOnlyList<GlobeTrackPost> Posts,
+    bool CanRate = true,
+    string RestrictionCode = "");
+
+public sealed record GlobeMusicRatingResult(
+    GlobeMusicEntityType EntityType,
+    string Artist,
+    string Name,
+    string RatingKey,
+    GlobeRatingSummary Rating);

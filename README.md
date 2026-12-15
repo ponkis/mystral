@@ -236,8 +236,8 @@ Artist, and Album tabs along the content's left edge below the lifted artwork,
 with the selected tab opening into the otherwise outlined content area. Track identity and matched
 details use a larger, aligned presentation organized into clear sections. The Track view shows matched metadata, an About description, recording and songwriting credits, other releases the track appears on, genre/tag chips, identifiers, and external links; multi-artist recordings
 also let you choose which credited artist to view. The Artist page promotes the
-artist name and first available alias into the header and organizes artist profile details, biography, a photo gallery, band members / associated groups, discography, genre/tag chips, and external links. The Album page promotes
-the album name into the header and the current track into its subtitle, presenting release details (labels, formats, packaging, country), an About summary, genre/tag chips, a compact multi-disc track list, and external links. Key metadata fields (such as title, artist credits, album, labels, members, discography items, and album tracks) and recognized entity mentions inside descriptions (such as an album or artist name) open their corresponding MusicBrainz, Wikipedia, or reference page in your browser. In an album track list,
+artist name and first available alias into the header and organizes artist profile details, biography, a photo gallery, band members / associated groups, a Top songs list (the artist's 10 most popular tracks), a sortable Albums cover-art gallery (10 albums with cover, title, and year, switchable between Most popular, Most recent, and Oldest), genre/tag chips, and external links. The Album page promotes
+the album name into the header and the current track into its subtitle, presenting release details (labels, formats, packaging, country), an About summary, genre/tag chips, a compact multi-disc track list, and external links. Key metadata fields (such as title, artist credits, album, labels, members, top songs, albums, and album tracks) and recognized entity mentions inside descriptions (such as an album or artist name) open their corresponding MusicBrainz, Wikipedia, or reference page in your browser. In an album track list,
 only the currently playing recording receives the vertically stretched
 `cd_thing.png` highlight, framed by original-height copies of the same fade at
 its top and bottom; the remaining rows stay plain.
@@ -342,7 +342,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.7</VersionPrefix>
+<VersionPrefix>2.4.8</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

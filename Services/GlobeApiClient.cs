@@ -421,6 +421,195 @@ public sealed class GlobeApiClient : IDisposable
         return new GlobeSongPostResult(postId, "Posted to your globe profile.");
     }
 
+    internal async Task<GlobeTrackInfo> GetTrackInfoAsync(
+        string token,
+        string artist,
+        string track,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(artist);
+        ArgumentException.ThrowIfNullOrWhiteSpace(track);
+
+        var query = $"artist={Uri.EscapeDataString(artist.Trim())}&track={Uri.EscapeDataString(track.Trim())}";
+        using var request = CreateAuthorizedRequest(HttpMethod.Get, $"api/mystral/track-info?{query}", token);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        ThrowIfAuthenticationRejected(response);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateApiException(response, body, "globe couldn't load track details right now.");
+        }
+
+        using var document = ParseJson(body, "globe returned invalid track information.");
+        var root = UnwrapData(document.RootElement);
+        return ReadTrackInfo(root, artist.Trim(), track.Trim());
+    }
+
+    internal async Task<GlobeTrackRatingResult> RateTrackAsync(
+        string token,
+        string artist,
+        string track,
+        int stars,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(artist);
+        ArgumentException.ThrowIfNullOrWhiteSpace(track);
+        if (stars is < 0 or > GlobeRatingSummary.MaxStars)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(stars),
+                $"Stars must be from 0 to {GlobeRatingSummary.MaxStars}.");
+        }
+
+        using var request = CreateJsonRequest(
+            HttpMethod.Put,
+            "api/mystral/track-rating",
+            new TrackRatingPayload
+            {
+                Artist = artist.Trim(),
+                Track = track.Trim(),
+                Stars = stars
+            });
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", NormalizeToken(token));
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var errorCode = response.IsSuccessStatusCode ? string.Empty : ReadErrorCode(body);
+        if (response.StatusCode == HttpStatusCode.Unauthorized
+            || (response.StatusCode == HttpStatusCode.Forbidden && !IsAccountPostingRestrictionCode(errorCode)))
+        {
+            ThrowIfAuthenticationRejected(response);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateApiException(
+                response,
+                body,
+                "globe couldn't save your rating.",
+                standingRestrictedMessage: FriendlyRatingRestrictionMessage("standing_restricted"));
+        }
+
+        using var document = ParseJson(body, "globe returned an invalid track rating response.");
+        var root = UnwrapData(document.RootElement);
+        if (TryReadBoolean(root, "rated", out var rated) && !rated)
+        {
+            throw new GlobeApiException("globe didn't confirm that your rating was saved.");
+        }
+
+        var rating = ReadRatingSummary(root)
+            ?? throw new GlobeApiException("globe returned an incomplete rating response.");
+        return new GlobeTrackRatingResult(
+            FirstNonEmpty(ReadString(root, "artist"), artist.Trim()),
+            FirstNonEmpty(ReadString(root, "track"), track.Trim()),
+            ReadString(root, "rating_key", "ratingKey"),
+            rating);
+    }
+
+    internal async Task<GlobeMusicInfo> GetMusicInfoAsync(
+        string token,
+        GlobeMusicEntityType entityType,
+        string artist,
+        string name,
+        CancellationToken cancellationToken = default)
+    {
+        var (normalizedArtist, normalizedName) = ValidateMusicEntityNames(entityType, artist, name);
+        var typeValue = ToApiEntityType(entityType);
+        var query = entityType == GlobeMusicEntityType.Artist
+            ? $"type={typeValue}&name={Uri.EscapeDataString(normalizedName)}"
+            : $"type={typeValue}&artist={Uri.EscapeDataString(normalizedArtist)}&name={Uri.EscapeDataString(normalizedName)}";
+        using var request = CreateAuthorizedRequest(HttpMethod.Get, $"api/mystral/music-info?{query}", token);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        ThrowIfAuthenticationRejected(response);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateApiException(response, body, $"globe couldn't load {typeValue} details right now.");
+        }
+
+        using var document = ParseJson(body, $"globe returned invalid {typeValue} information.");
+        var root = UnwrapData(document.RootElement);
+        return ReadMusicInfo(root, entityType, normalizedArtist, normalizedName);
+    }
+
+    internal async Task<GlobeMusicRatingResult> RateMusicAsync(
+        string token,
+        GlobeMusicEntityType entityType,
+        string artist,
+        string name,
+        int stars,
+        CancellationToken cancellationToken = default)
+    {
+        var (normalizedArtist, normalizedName) = ValidateMusicEntityNames(entityType, artist, name);
+        if (stars is < 0 or > GlobeRatingSummary.MaxStars)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(stars),
+                $"Stars must be from 0 to {GlobeRatingSummary.MaxStars}.");
+        }
+
+        var typeValue = ToApiEntityType(entityType);
+        using var request = CreateJsonRequest(
+            HttpMethod.Put,
+            "api/mystral/music-rating",
+            new MusicRatingPayload
+            {
+                Type = typeValue,
+                Artist = entityType == GlobeMusicEntityType.Artist ? null : normalizedArtist,
+                Name = normalizedName,
+                Stars = stars
+            });
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", NormalizeToken(token));
+
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+        var errorCode = response.IsSuccessStatusCode ? string.Empty : ReadErrorCode(body);
+        if (response.StatusCode == HttpStatusCode.Unauthorized
+            || (response.StatusCode == HttpStatusCode.Forbidden && !IsAccountPostingRestrictionCode(errorCode)))
+        {
+            ThrowIfAuthenticationRejected(response);
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw CreateApiException(
+                response,
+                body,
+                "globe couldn't save your rating.",
+                standingRestrictedMessage: FriendlyRatingRestrictionMessage("standing_restricted", entityType));
+        }
+
+        using var document = ParseJson(body, "globe returned an invalid rating response.");
+        var root = UnwrapData(document.RootElement);
+        if (TryReadBoolean(root, "rated", out var rated) && !rated)
+        {
+            throw new GlobeApiException("globe didn't confirm that your rating was saved.");
+        }
+
+        var rating = ReadRatingSummary(root)
+            ?? throw new GlobeApiException("globe returned an incomplete rating response.");
+        return new GlobeMusicRatingResult(
+            entityType,
+            FirstNonEmpty(ReadString(root, "artist"), normalizedArtist),
+            FirstNonEmpty(ReadString(root, "name", "track"), normalizedName),
+            ReadString(root, "rating_key", "ratingKey"),
+            rating);
+    }
+
     /// <summary>
     /// Sends finished plays to globe's listening history; returns how many
     /// globe did not have yet. At most <see cref="MaximumListensPerRequest"/>.
@@ -622,6 +811,230 @@ public sealed class GlobeApiClient : IDisposable
             restrictionCode);
     }
 
+    private GlobeTrackInfo ReadTrackInfo(JsonElement root, string fallbackArtist, string fallbackTrack)
+    {
+        var music = ReadMusicInfo(root, GlobeMusicEntityType.Track, fallbackArtist, fallbackTrack);
+        return new GlobeTrackInfo(
+            music.Artist,
+            music.Name,
+            music.RatingKey,
+            music.Rating,
+            music.Stats,
+            music.Fans,
+            music.Posts,
+            music.CanRate,
+            music.RestrictionCode);
+    }
+
+    private GlobeMusicInfo ReadMusicInfo(
+        JsonElement root,
+        GlobeMusicEntityType entityType,
+        string fallbackArtist,
+        string fallbackName)
+    {
+        var name = FirstNonEmpty(ReadString(root, "name", "track"), fallbackName);
+        var artist = entityType == GlobeMusicEntityType.Artist
+            ? FirstNonEmpty(ReadString(root, "artist"), FirstNonEmpty(name, fallbackArtist))
+            : FirstNonEmpty(ReadString(root, "artist"), fallbackArtist);
+        var ratingKey = ReadString(root, "rating_key", "ratingKey");
+        var rating = ReadRatingSummary(root) ?? GlobeRatingSummary.Empty;
+        var canRate = !TryReadBoolean(root, "can_rate", out var parsedCanRate) || parsedCanRate;
+        var restrictionCode = ReadString(root, "restriction_code", "restrictionCode").Trim();
+
+        var stats = GlobeTrackStats.Empty;
+        if (root.TryGetProperty("stats", out var statsElement) && statsElement.ValueKind == JsonValueKind.Object)
+        {
+            stats = new GlobeTrackStats(
+                ReadLong(statsElement, "plays", "playcount", "play_count"),
+                ReadLong(statsElement, "listeners", "listener_count", "fan_count", "fanCount"),
+                ReadLong(statsElement, "user_plays", "userPlays"));
+        }
+
+        var fans = new List<GlobeTrackFan>();
+        if (root.TryGetProperty("fans", out var fansElement) && fansElement.ValueKind == JsonValueKind.Array)
+        {
+            var seenUsers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in fansElement.EnumerateArray())
+            {
+                if (fans.Count >= 12)
+                {
+                    break;
+                }
+
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var username = ReadString(item, "username").Trim().TrimStart('@');
+                if (string.IsNullOrWhiteSpace(username)
+                    || username.Length > MaximumUsernameLength
+                    || !seenUsers.Add(username))
+                {
+                    continue;
+                }
+
+                var displayName = ReadString(item, "name", "display_name", "displayName").Trim();
+                if (displayName.Length > MaximumDisplayNameLength)
+                {
+                    displayName = displayName[..MaximumDisplayNameLength];
+                }
+
+                var avatarUrl = SanitizeAvatarUrl(ReadString(item, "avatar_url", "avatarUrl", "picture"));
+                var plays = ReadLong(item, "plays", "playcount");
+                fans.Add(new GlobeTrackFan(username, displayName, avatarUrl, plays));
+            }
+        }
+
+        var posts = new List<GlobeTrackPost>();
+        if (root.TryGetProperty("posts", out var postsElement) && postsElement.ValueKind == JsonValueKind.Array)
+        {
+            var seenPosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in postsElement.EnumerateArray())
+            {
+                if (posts.Count >= 8)
+                {
+                    break;
+                }
+
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var postId = ReadString(item, "id", "post_id", "postId").Trim();
+                var username = ReadString(item, "username").Trim().TrimStart('@');
+                if (string.IsNullOrWhiteSpace(postId)
+                    || string.IsNullOrWhiteSpace(username)
+                    || username.Length > MaximumUsernameLength
+                    || !seenPosts.Add(postId))
+                {
+                    continue;
+                }
+
+                var trackName = ReadString(item, "name", "track").Trim();
+                var createdAt = ReadString(item, "created_at", "createdAt").Trim();
+                posts.Add(new GlobeTrackPost(postId, username, trackName, createdAt));
+            }
+        }
+
+        return new GlobeMusicInfo(
+            entityType,
+            artist,
+            name,
+            ratingKey,
+            rating,
+            stats,
+            fans,
+            posts,
+            canRate,
+            restrictionCode);
+    }
+
+    internal static (string Artist, string Name) ValidateMusicEntityNames(
+        GlobeMusicEntityType entityType,
+        string artist,
+        string name)
+    {
+        if (entityType == GlobeMusicEntityType.Artist)
+        {
+            var resolved = !string.IsNullOrWhiteSpace(name) ? name.Trim() : artist?.Trim() ?? string.Empty;
+            if (resolved.Length == 0)
+            {
+                throw new ArgumentException("Artist name is required.", nameof(name));
+            }
+
+            return (resolved, resolved);
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(artist);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return (artist.Trim(), name.Trim());
+    }
+
+    private static string ToApiEntityType(GlobeMusicEntityType entityType) =>
+        entityType switch
+        {
+            GlobeMusicEntityType.Artist => "artist",
+            GlobeMusicEntityType.Album => "album",
+            _ => "track"
+        };
+
+    private static GlobeRatingSummary? ReadRatingSummary(JsonElement root)
+    {
+        var source = root;
+        if (root.TryGetProperty("rating", out var nested) && nested.ValueKind == JsonValueKind.Object)
+        {
+            source = nested;
+        }
+        else if (!root.TryGetProperty("average", out _)
+                 && !root.TryGetProperty("count", out _)
+                 && !root.TryGetProperty("distribution", out _))
+        {
+            return null;
+        }
+
+        var average = Math.Clamp(ReadDouble(source, "average"), 0, GlobeRatingSummary.MaxStars);
+        var count = ReadInteger(source, "count");
+        var mine = Math.Clamp(ReadInteger(source, "mine"), 0, GlobeRatingSummary.MaxStars);
+
+        var distribution = new int[GlobeRatingSummary.MaxStars];
+        if (source.TryGetProperty("distribution", out var distElement) && distElement.ValueKind == JsonValueKind.Array)
+        {
+            var index = 0;
+            foreach (var entry in distElement.EnumerateArray())
+            {
+                if (index >= GlobeRatingSummary.MaxStars)
+                {
+                    break;
+                }
+
+                if (entry.ValueKind == JsonValueKind.Number && entry.TryGetInt32(out var bucket))
+                {
+                    distribution[index] = Math.Max(0, bucket);
+                }
+                else if (entry.ValueKind == JsonValueKind.String
+                         && int.TryParse(entry.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out bucket))
+                {
+                    distribution[index] = Math.Max(0, bucket);
+                }
+
+                index++;
+            }
+        }
+
+        if (count == 0)
+        {
+            var distributionSum = distribution.Sum();
+            if (distributionSum > 0)
+            {
+                count = distributionSum;
+            }
+        }
+
+        return new GlobeRatingSummary(average, count, mine, distribution);
+    }
+
+    private string SanitizeAvatarUrl(string avatarUrl)
+    {
+        if (string.IsNullOrWhiteSpace(avatarUrl) || avatarUrl.Length > MaximumAvatarUrlLength)
+        {
+            return string.Empty;
+        }
+
+        if (!Uri.TryCreate(avatarUrl, UriKind.RelativeOrAbsolute, out var avatarUri))
+        {
+            return string.Empty;
+        }
+
+        avatarUri = avatarUri.IsAbsoluteUri
+            ? avatarUri
+            : new Uri(BaseUri, avatarUri);
+        return AppMetadata.IsTrustedGlobeAvatarUri(avatarUri, BaseUri)
+            ? avatarUri.AbsoluteUri
+            : string.Empty;
+    }
+
     private HttpRequestMessage CreateAuthorizedRequest(HttpMethod method, string relativePath, string token)
     {
         var request = new HttpRequestMessage(method, new Uri(BaseUri, relativePath));
@@ -668,7 +1081,8 @@ public sealed class GlobeApiClient : IDisposable
     private static GlobeApiException CreateApiException(
         HttpResponseMessage response,
         string body,
-        string fallback)
+        string fallback,
+        string? standingRestrictedMessage = null)
     {
         var retryAfter = response.Headers.RetryAfter?.Delta;
         if (retryAfter is null && response.Headers.RetryAfter?.Date is { } retryDate)
@@ -682,7 +1096,7 @@ public sealed class GlobeApiClient : IDisposable
 
         var errorCode = ReadErrorCode(body);
         return new GlobeApiException(
-            FriendlyErrorMessage(response.StatusCode, errorCode, fallback),
+            FriendlyErrorMessage(response.StatusCode, errorCode, fallback, standingRestrictedMessage),
             response.StatusCode,
             errorCode,
             retryAfter);
@@ -691,7 +1105,8 @@ public sealed class GlobeApiClient : IDisposable
     private static string FriendlyErrorMessage(
         HttpStatusCode statusCode,
         string errorCode,
-        string fallback)
+        string fallback,
+        string? standingRestrictedMessage = null)
     {
         var code = errorCode.Trim().ToLowerInvariant();
         if (statusCode == HttpStatusCode.TooManyRequests || code == "too_many_requests")
@@ -716,7 +1131,9 @@ public sealed class GlobeApiClient : IDisposable
 
         if (code == "standing_restricted")
         {
-            return "Your globe account can't make song posts right now.";
+            return string.IsNullOrWhiteSpace(standingRestrictedMessage)
+                ? "Your globe account can't make song posts right now."
+                : standingRestrictedMessage;
         }
 
         if (code == "account_suspended")
@@ -742,6 +1159,16 @@ public sealed class GlobeApiClient : IDisposable
         if (code == "invalid_song_post")
         {
             return "globe couldn't post this track. Check the track details and try again.";
+        }
+
+        if (code == "invalid_rating")
+        {
+            return "globe couldn't save that rating. Please try again.";
+        }
+
+        if (code is "invalid_track" or "invalid_music_target")
+        {
+            return "globe couldn't look up this music item.";
         }
 
         if (code is "invalid_link_code"
@@ -802,6 +1229,23 @@ public sealed class GlobeApiClient : IDisposable
             "account_suspended" => "Your globe account is suspended.",
             "region_unavailable" => "globe isn't available for this account's region.",
             _ => "Your globe account can't make song posts right now."
+        };
+    }
+
+    internal static string FriendlyRatingRestrictionMessage(
+        string restrictionCode,
+        GlobeMusicEntityType entityType = GlobeMusicEntityType.Track)
+    {
+        return restrictionCode.Trim().ToLowerInvariant() switch
+        {
+            "account_suspended" => "Your globe account is suspended.",
+            "region_unavailable" => "globe isn't available for this account's region.",
+            _ => entityType switch
+            {
+                GlobeMusicEntityType.Artist => "Your globe account can't rate artists right now.",
+                GlobeMusicEntityType.Album => "Your globe account can't rate albums right now.",
+                _ => "Your globe account can't rate tracks right now."
+            }
         };
     }
 
@@ -903,6 +1347,55 @@ public sealed class GlobeApiClient : IDisposable
                 && int.TryParse(property.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
             {
                 return Math.Max(0, number);
+            }
+        }
+
+        return 0;
+    }
+
+    private static long ReadLong(JsonElement element, params string[] propertyNames)
+    {
+        foreach (var propertyName in propertyNames)
+        {
+            if (!element.TryGetProperty(propertyName, out var property))
+            {
+                continue;
+            }
+
+            if (property.ValueKind == JsonValueKind.Number && property.TryGetInt64(out var number))
+            {
+                return Math.Max(0, number);
+            }
+
+            if (property.ValueKind == JsonValueKind.String
+                && long.TryParse(property.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
+            {
+                return Math.Max(0, number);
+            }
+        }
+
+        return 0;
+    }
+
+    private static double ReadDouble(JsonElement element, params string[] propertyNames)
+    {
+        foreach (var propertyName in propertyNames)
+        {
+            if (!element.TryGetProperty(propertyName, out var property))
+            {
+                continue;
+            }
+
+            if (property.ValueKind == JsonValueKind.Number && property.TryGetDouble(out var number) && double.IsFinite(number))
+            {
+                return number;
+            }
+
+            if (property.ValueKind == JsonValueKind.String
+                && double.TryParse(property.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+                && double.IsFinite(number))
+            {
+                return number;
             }
         }
 
@@ -1059,5 +1552,33 @@ public sealed class GlobeApiClient : IDisposable
         [JsonPropertyName("cover")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? Cover { get; init; }
+    }
+
+    private sealed class TrackRatingPayload
+    {
+        [JsonPropertyName("artist")]
+        public required string Artist { get; init; }
+
+        [JsonPropertyName("track")]
+        public required string Track { get; init; }
+
+        [JsonPropertyName("stars")]
+        public int Stars { get; init; }
+    }
+
+    private sealed class MusicRatingPayload
+    {
+        [JsonPropertyName("type")]
+        public required string Type { get; init; }
+
+        [JsonPropertyName("artist")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Artist { get; init; }
+
+        [JsonPropertyName("name")]
+        public required string Name { get; init; }
+
+        [JsonPropertyName("stars")]
+        public int Stars { get; init; }
     }
 }

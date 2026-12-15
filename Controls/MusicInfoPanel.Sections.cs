@@ -151,6 +151,11 @@ public partial class MusicInfoPanel
             AddDetail(TrackDetailsPanel, "Rating", FormatRating(trackRating));
         }
 
+        // Dynamic globe track-rating & community slot (updated in place without rebuilding the page).
+        _globeTrackPage.Slot = new StackPanel();
+        TrackDetailsPanel.Children.Add(_globeTrackPage.Slot);
+        RefreshGlobeSlot(_globeTrackPage);
+
         // About / description with inline clickable entity links
         var descriptionEntities = BuildTrackDescriptionEntities(info, details);
         AddAboutSection(
@@ -262,6 +267,11 @@ public partial class MusicInfoPanel
         }
         AddDetail(ArtistDetailsPanel, "Aliases", JoinValues(info.Aliases.Take(6)));
 
+        // Dynamic globe artist-rating & community slot (updated in place without rebuilding the page).
+        _globeArtistPage.Slot = new StackPanel();
+        ArtistDetailsPanel.Children.Add(_globeArtistPage.Slot);
+        RefreshGlobeSlot(_globeArtistPage);
+
         // About / biography with inline clickable album, member, and artist links
         var descriptionEntities = BuildArtistDescriptionEntities(info);
         AddAboutSection(
@@ -312,16 +322,13 @@ public partial class MusicInfoPanel
             AddArtistRelationRows(ArtistDetailsPanel, collaborations);
         }
 
-        // Discography
-        var discography = info.ReleaseGroups ?? [];
-        if (discography.Count > 0)
-        {
-            AddSection(ArtistDetailsPanel, "Discography");
-            foreach (var releaseGroup in discography.Take(12))
-            {
-                AddReleaseGroupRow(ArtistDetailsPanel, releaseGroup);
-            }
-        }
+        // Top songs (10 most popular) & Albums cover gallery (Most popular / Most recent / Oldest)
+        _artistTopSongsSlot = new StackPanel();
+        ArtistDetailsPanel.Children.Add(_artistTopSongsSlot);
+
+        _artistAlbumsSlot = new StackPanel();
+        ArtistDetailsPanel.Children.Add(_artistAlbumsSlot);
+        RenderArtistCatalogSlots(info.ArtistId, info);
 
         // Similar artists (optional Last.fm)
         if (lastFm is { SimilarArtists.Count: > 0 })
@@ -394,6 +401,11 @@ public partial class MusicInfoPanel
         AddCountryDetail(AlbumDetailsPanel, "Country", info.Country);
         AddDetail(AlbumDetailsPanel, "Length", FormatAlbumTrackSummary(info));
         AddDetail(AlbumDetailsPanel, "Edition", info.Disambiguation);
+
+        // Dynamic globe album-rating & community slot (updated in place without rebuilding the page).
+        _globeAlbumPage.Slot = new StackPanel();
+        AlbumDetailsPanel.Children.Add(_globeAlbumPage.Slot);
+        RefreshGlobeSlot(_globeAlbumPage);
 
         // Dynamic enrichment slot for About (updated in place without rebuilding track rows).
         _albumEnrichmentTopSlot = new StackPanel();

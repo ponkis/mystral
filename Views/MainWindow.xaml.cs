@@ -344,7 +344,9 @@ public partial class MainWindow : Window
             _musicBrainzService,
             _artistArtworkService,
             _wikimediaSummaryService,
-            _lastFmService);
+            _lastFmService,
+            _globeConnectionService,
+            _itunesCoverArtService);
         _mediaService.OnlineCoverArtProvider = ResolveOnlineCoverArtAsync;
         _mediaService.PreferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         _mediaService.SetSourceFilter(_settingsService.Settings.MediaSource);
