@@ -98,7 +98,9 @@ public sealed class GlobeApiClient : IDisposable
             new LinkCodePayload
             {
                 LinkCode = linkCode,
-                CodeChallenge = codeChallenge
+                CodeChallenge = codeChallenge,
+                DeviceName = ResolveDeviceName(),
+                ClientVersion = AppMetadata.Version
             },
             cancellationToken);
     }
@@ -113,7 +115,9 @@ public sealed class GlobeApiClient : IDisposable
             new LinkCodePayload
             {
                 LinkCode = linkCode,
-                CodeVerifier = codeVerifier
+                CodeVerifier = codeVerifier,
+                DeviceName = ResolveDeviceName(),
+                ClientVersion = AppMetadata.Version
             },
             cancellationToken);
     }
@@ -198,6 +202,7 @@ public sealed class GlobeApiClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         using var request = CreateAuthorizedRequest(HttpMethod.Post, "api/mystral/link/ack", token);
+        AttachClientMetadataHeaders(request);
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         ThrowIfAuthenticationRejected(response);
@@ -224,6 +229,7 @@ public sealed class GlobeApiClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         using var request = CreateAuthorizedRequest(HttpMethod.Get, "api/mystral/link/status", token);
+        AttachClientMetadataHeaders(request);
         request.Headers.CacheControl = new CacheControlHeaderValue
         {
             NoCache = true,
@@ -1544,6 +1550,48 @@ public sealed class GlobeApiClient : IDisposable
             : new Uri(uri.AbsoluteUri + "/", UriKind.Absolute);
     }
 
+    internal static string? ResolveDeviceName()
+    {
+        try
+        {
+            var raw = Environment.MachineName;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return null;
+            }
+
+            var cleaned = new string(raw.Where(static ch => !char.IsControl(ch)).ToArray()).Trim();
+            if (cleaned.Length == 0)
+            {
+                return null;
+            }
+
+            return cleaned.Length > 80 ? cleaned[..80] : cleaned;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void AttachClientMetadataHeaders(HttpRequestMessage request)
+    {
+        var deviceName = ResolveDeviceName();
+        if (!string.IsNullOrWhiteSpace(deviceName))
+        {
+            var asciiHeader = new string(deviceName.Where(static ch => ch is >= (char)0x20 and <= (char)0x7E).ToArray()).Trim();
+            if (asciiHeader.Length > 0)
+            {
+                request.Headers.TryAddWithoutValidation("X-Mystral-Device", asciiHeader);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(AppMetadata.Version))
+        {
+            request.Headers.TryAddWithoutValidation("X-Mystral-Version", AppMetadata.Version);
+        }
+    }
+
     private sealed class LinkCodePayload
     {
         [JsonPropertyName("link_code")]
@@ -1556,6 +1604,14 @@ public sealed class GlobeApiClient : IDisposable
         [JsonPropertyName("code_verifier")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? CodeVerifier { get; init; }
+
+        [JsonPropertyName("device_name")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DeviceName { get; init; }
+
+        [JsonPropertyName("client_version")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? ClientVersion { get; init; }
     }
 
     private sealed class ListensPayload

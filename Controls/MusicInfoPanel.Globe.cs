@@ -8,7 +8,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Mystral.Models;
 using Mystral.Services;
@@ -28,7 +27,8 @@ public partial class MusicInfoPanel
     private static readonly ImageSource? GlobeSectionIconSource = TryLoadGlobeSectionIcon();
     private static readonly ImageSource? GlobeOnlineFrameSource = TryLoadBundledGlobeImage("XLFrameActive.png");
     private static readonly ImageSource? GlobeOfflineFrameSource = TryLoadBundledGlobeImage("XLFrameOffline.png");
-    private static readonly ImageSource? GlobePlaceholderAvatarSource = TryLoadBundledGlobeImage("placeholder_pfp.png");
+    private static readonly BitmapSource? GlobePlaceholderAvatarSource = TryLoadBundledGlobeImage("placeholder_pfp.png");
+    private static readonly ImageSource? GlobePlaceholderAvatarGrayscaleSource = LoadingVeilAssets.CreateGrayscale(GlobePlaceholderAvatarSource);
     private static readonly ImageSource? GlobeWarningIconSource = TryLoadBundledGlobeImage("WarningIcon.png");
 
     private readonly Dictionary<string, GlobeMusicInfo> _globeMusicCache = new(StringComparer.OrdinalIgnoreCase);
@@ -942,7 +942,7 @@ public partial class MusicInfoPanel
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(-3, 2, -3, 4)
             };
-            var pendingAvatars = new List<(string Url, Image TargetImage)>();
+            var pendingAvatars = new List<(string Url, Image TargetImage, ImageLoadingVeil Veil)>();
             foreach (var fan in info.Fans.Take(MaxDisplayedGlobeFans))
             {
                 fansGrid.Children.Add(CreateGlobeFanTile(fan, pendingAvatars));
@@ -1068,7 +1068,7 @@ public partial class MusicInfoPanel
 
     private Border CreateGlobeFanTile(
         GlobeTrackFan fan,
-        List<(string Url, Image TargetImage)> pendingAvatars)
+        List<(string Url, Image TargetImage, ImageLoadingVeil Veil)> pendingAvatars)
     {
         var playLabel = fan.Plays == 1
             ? "1 play"
@@ -1119,6 +1119,7 @@ public partial class MusicInfoPanel
         };
         RenderOptions.SetBitmapScalingMode(avatarImage, BitmapScalingMode.HighQuality);
 
+        ImageLoadingVeil? avatarLoadingVeil = null;
         if (!string.IsNullOrWhiteSpace(fan.AvatarUrl))
         {
             if (_globeFanAvatarCache.TryGetValue(fan.AvatarUrl, out var cachedAvatar))
@@ -1132,10 +1133,15 @@ public partial class MusicInfoPanel
                 avatarImage.Source = ownAvatar;
                 avatarImage.Opacity = 1;
             }
+            else if (_globeConnectionService is not null)
+            {
+                avatarImage.Opacity = 0;
+                avatarLoadingVeil = new ImageLoadingVeil(GlobePlaceholderAvatarGrayscaleSource, spinnerSize: 42);
+                pendingAvatars.Add((fan.AvatarUrl, avatarImage, avatarLoadingVeil));
+            }
             else
             {
                 avatarImage.Opacity = 0;
-                pendingAvatars.Add((fan.AvatarUrl, avatarImage));
             }
         }
         else
@@ -1144,6 +1150,11 @@ public partial class MusicInfoPanel
         }
 
         avatarWindow.Children.Add(avatarImage);
+        if (avatarLoadingVeil is not null)
+        {
+            avatarWindow.Children.Add(avatarLoadingVeil);
+        }
+
         frameCanvas.Children.Add(avatarWindow);
 
         var frameSource = fan.IsOnline ? GlobeOnlineFrameSource : GlobeOfflineFrameSource;
@@ -1242,12 +1253,17 @@ public partial class MusicInfoPanel
 
     private async Task LoadGlobeFanAvatarsAsync(
         GlobePageState page,
-        IReadOnlyList<(string Url, Image TargetImage)> items,
+        IReadOnlyList<(string Url, Image TargetImage, ImageLoadingVeil Veil)> items,
         int trackGeneration)
     {
         var globeService = _globeConnectionService;
         if (!_isActive || globeService is null || items.Count == 0)
         {
+            foreach (var item in items)
+            {
+                item.Veil.Reveal(animate: false);
+            }
+
             return;
         }
 
@@ -1274,14 +1290,29 @@ public partial class MusicInfoPanel
                     return;
                 }
 
-                var bytes = await globeService.DownloadAvatarBytesAsync(item.Url, cts.Token);
-                if (bytes is not { Length: > 0 } || !IsStillCurrent())
+                BitmapSource? decoded = null;
+                try
                 {
-                    return;
+                    var bytes = await globeService.DownloadAvatarBytesAsync(item.Url, cts.Token);
+                    if (bytes is { Length: > 0 } && IsStillCurrent())
+                    {
+                        decoded = await Task.Run(() => DecodeGlobeFanAvatar(bytes), cts.Token);
+                    }
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (ObjectDisposedException) when (cts.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    decoded = null;
                 }
 
-                var decoded = await Task.Run(() => DecodeGlobeFanAvatar(bytes), cts.Token);
-                if (decoded is null || !IsStillCurrent())
+                if (!IsStillCurrent())
                 {
                     return;
                 }
@@ -1293,15 +1324,14 @@ public partial class MusicInfoPanel
                         return;
                     }
 
-                    CacheGlobeFanAvatar(item.Url, decoded);
-                    item.TargetImage.Source = decoded;
-                    item.TargetImage.BeginAnimation(
-                        OpacityProperty,
-                        new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
-                        {
-                            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                        },
-                        HandoffBehavior.SnapshotAndReplace);
+                    if (decoded is not null)
+                    {
+                        CacheGlobeFanAvatar(item.Url, decoded);
+                        item.TargetImage.Source = decoded;
+                        item.TargetImage.Opacity = 1;
+                    }
+
+                    item.Veil.Reveal(animate: true);
                 });
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -1417,7 +1447,7 @@ public partial class MusicInfoPanel
         };
     }
 
-    private static ImageSource? TryLoadBundledGlobeImage(string fileName)
+    private static BitmapSource? TryLoadBundledGlobeImage(string fileName)
     {
         try
         {

@@ -578,12 +578,11 @@ public partial class MusicInfoPanel
         string artistName,
         IReadOnlyList<ArtistPreviewPhotoItem> photos)
     {
-        const int photoGalleryColumns = 6;
         var grid = new UniformGrid
         {
-            Columns = photoGalleryColumns,
+            Columns = ArtistAlbumGalleryColumns,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(-4, 2, -4, 6)
+            Margin = new Thickness(-4, 4, -4, 4)
         };
 
         for (var i = 0; i < photos.Count; i++)
@@ -594,48 +593,56 @@ public partial class MusicInfoPanel
             {
                 Source = photo.Preview,
                 Stretch = Stretch.UniformToFill,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+
+            var imageGrid = new Grid
+            {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
             };
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            image.SizeChanged += (_, _) =>
+            imageGrid.SizeChanged += (_, _) =>
             {
-                if (image.ActualWidth > 2 && image.ActualHeight > 2)
+                if (imageGrid.ActualWidth > 0 && imageGrid.ActualHeight > 0)
                 {
-                    image.Clip = CreateFrozenRoundedClip(image.ActualWidth - 2, image.ActualHeight - 2, 5, 1, 1);
+                    imageGrid.Clip = CreateFrozenRoundedClip(imageGrid.ActualWidth, imageGrid.ActualHeight, 5);
                 }
             };
-
-            var borderOverlay = new Border
+            imageGrid.Children.Add(image);
+            imageGrid.Children.Add(new Border
             {
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                BorderBrush = ChipBorderBrush,
+                Height = 34,
+                VerticalAlignment = VerticalAlignment.Top,
+                Background = AlbumTileSheenBrush,
                 IsHitTestVisible = false
-            };
+            });
 
-            var tile = new Grid
+            var tile = new Border
             {
-                Height = 72,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 112,
                 Margin = new Thickness(4, 0, 4, 8),
-                Background = Brushes.Transparent,
+                CornerRadius = new CornerRadius(6),
+                Background = StatCardBackgroundBrush,
+                BorderBrush = ChipBorderBrush,
+                BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
+                Child = imageGrid,
                 ToolTip = string.IsNullOrWhiteSpace(photo.Attribution)
                     ? "Open larger preview"
                     : $"{photo.Attribution}\nClick to open larger preview"
             };
-            tile.Children.Add(new Border
+            tile.SizeChanged += (_, _) =>
             {
-                CornerRadius = new CornerRadius(6),
-                Background = StatCardBackgroundBrush,
-                IsHitTestVisible = false
-            });
-            tile.Children.Add(image);
-            tile.Children.Add(borderOverlay);
+                if (tile.ActualWidth > 0 && Math.Abs(tile.Height - tile.ActualWidth) > 0.5)
+                {
+                    tile.Height = tile.ActualWidth;
+                }
+            };
 
-            tile.MouseEnter += (_, _) => borderOverlay.BorderBrush = Brushes.White;
-            tile.MouseLeave += (_, _) => borderOverlay.BorderBrush = ChipBorderBrush;
+            tile.MouseEnter += (_, _) => tile.BorderBrush = Brushes.White;
+            tile.MouseLeave += (_, _) => tile.BorderBrush = ChipBorderBrush;
             tile.MouseLeftButtonDown += (_, e) => e.Handled = true;
             tile.MouseLeftButtonUp += (_, e) =>
             {

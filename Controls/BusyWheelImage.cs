@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -8,9 +9,9 @@ namespace Mystral.Controls;
 
 /// <summary>
 /// Shared animated Windows 7 busy-wheel indicator backed by
-/// <see cref="LoadingVeilAssets.BusyWheelFrames"/> so lyrics, rating, and
-/// artwork surfaces reuse the same frames and 65 ms cadence without duplicating
-/// bitmaps or leaking timers after unload.
+/// <see cref="LoadingVeilAssets.BusyWheelFrames"/>. All visible animating
+/// instances on a dispatcher share a single 65 ms clock so loading cards,
+/// album tiles, and avatar veils spin in lockstep with zero timer leaks.
 /// </summary>
 public sealed class BusyWheelImage : Image
 {
@@ -20,10 +21,10 @@ public sealed class BusyWheelImage : Image
     private static readonly SolidColorBrush LoadingCardBorderBrush = CreateFrozenBrush(Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF));
     private static readonly SolidColorBrush LoadingMessageTextBrush = CreateFrozenBrush(Color.FromRgb(0xE6, 0xF3, 0xEB));
     private static readonly DropShadowEffect LoadingTextShadow = CreateFrozenShadow();
+    private static readonly ConditionalWeakTable<Dispatcher, SharedWheelClock> ClocksByDispatcher = new();
 
-    private readonly DispatcherTimer _timer;
-    private int _frameIndex;
     private bool _isAnimating = true;
+    private bool _isRegistered;
 
     public BusyWheelImage()
     {
@@ -37,15 +38,9 @@ public sealed class BusyWheelImage : Image
             Source = frames[0];
         }
 
-        _timer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(DefaultFrameIntervalMilliseconds)
-        };
-        _timer.Tick += (_, _) => AdvanceFrame();
-
-        Loaded += (_, _) => SyncTimerState();
-        Unloaded += (_, _) => _timer.Stop();
-        IsVisibleChanged += (_, _) => SyncTimerState();
+        Loaded += (_, _) => SyncClockRegistration();
+        Unloaded += (_, _) => UnregisterFromClock();
+        IsVisibleChanged += (_, _) => SyncClockRegistration();
     }
 
     public bool IsAnimating
@@ -59,9 +54,12 @@ public sealed class BusyWheelImage : Image
             }
 
             _isAnimating = value;
-            SyncTimerState();
+            SyncClockRegistration();
         }
     }
+
+    internal static int ActiveWheelCountFor(Dispatcher dispatcher) =>
+        ClocksByDispatcher.TryGetValue(dispatcher, out var clock) ? clock.ActiveCount : 0;
 
     /// <summary>
     /// Creates a dark translucent glass loading banner matching the lyrics
@@ -118,39 +116,44 @@ public sealed class BusyWheelImage : Image
         };
     }
 
-    private void SyncTimerState()
+    private void SyncClockRegistration()
     {
         var frames = LoadingVeilAssets.BusyWheelFrames;
         var shouldRun = _isAnimating && IsLoaded && IsVisible && frames.Count > 1;
         if (shouldRun)
         {
-            if (Source is null && frames.Count > 0)
+            if (!_isRegistered)
             {
-                Source = frames[_frameIndex % frames.Count];
-            }
-
-            if (!_timer.IsEnabled)
-            {
-                _timer.Start();
+                _isRegistered = true;
+                GetClock().Register(this);
             }
         }
         else
         {
-            _timer.Stop();
+            UnregisterFromClock();
         }
     }
 
-    private void AdvanceFrame()
+    private void UnregisterFromClock()
     {
-        var frames = LoadingVeilAssets.BusyWheelFrames;
-        if (frames.Count <= 1 || !IsLoaded || !IsVisible || !_isAnimating)
+        if (!_isRegistered)
         {
-            _timer.Stop();
             return;
         }
 
-        _frameIndex = (_frameIndex + 1) % frames.Count;
-        Source = frames[_frameIndex];
+        _isRegistered = false;
+        if (ClocksByDispatcher.TryGetValue(Dispatcher, out var clock))
+        {
+            clock.Unregister(this);
+        }
+    }
+
+    private SharedWheelClock GetClock() =>
+        ClocksByDispatcher.GetValue(Dispatcher, static dispatcher => new SharedWheelClock(dispatcher));
+
+    private void ApplyFrame(ImageSource frame)
+    {
+        Source = frame;
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
@@ -171,5 +174,87 @@ public sealed class BusyWheelImage : Image
         };
         effect.Freeze();
         return effect;
+    }
+
+    private sealed class SharedWheelClock
+    {
+        private readonly DispatcherTimer _timer;
+        private readonly HashSet<BusyWheelImage> _active = [];
+        private int _frameIndex;
+
+        public SharedWheelClock(Dispatcher dispatcher)
+        {
+            _timer = new DispatcherTimer(
+                TimeSpan.FromMilliseconds(DefaultFrameIntervalMilliseconds),
+                DispatcherPriority.Normal,
+                (_, _) => Advance(),
+                dispatcher);
+            _timer.Stop();
+        }
+
+        public int ActiveCount => _active.Count;
+
+        public void Register(BusyWheelImage wheel)
+        {
+            var frames = LoadingVeilAssets.BusyWheelFrames;
+            if (frames.Count > 0)
+            {
+                wheel.ApplyFrame(frames[_frameIndex % frames.Count]);
+            }
+
+            _active.Add(wheel);
+            if (frames.Count > 1 && !_timer.IsEnabled)
+            {
+                _timer.Start();
+            }
+        }
+
+        public void Unregister(BusyWheelImage wheel)
+        {
+            _active.Remove(wheel);
+            if (_active.Count == 0 && _timer.IsEnabled)
+            {
+                _timer.Stop();
+            }
+        }
+
+        private void Advance()
+        {
+            var frames = LoadingVeilAssets.BusyWheelFrames;
+            if (frames.Count <= 1 || _active.Count == 0)
+            {
+                _timer.Stop();
+                return;
+            }
+
+            _frameIndex = (_frameIndex + 1) % frames.Count;
+            var frame = frames[_frameIndex];
+            List<BusyWheelImage>? stale = null;
+            foreach (var wheel in _active)
+            {
+                if (!wheel.IsLoaded || !wheel.IsVisible || !wheel.IsAnimating)
+                {
+                    stale ??= [];
+                    stale.Add(wheel);
+                    continue;
+                }
+
+                wheel.ApplyFrame(frame);
+            }
+
+            if (stale is not null)
+            {
+                foreach (var wheel in stale)
+                {
+                    wheel._isRegistered = false;
+                    _active.Remove(wheel);
+                }
+
+                if (_active.Count == 0)
+                {
+                    _timer.Stop();
+                }
+            }
+        }
     }
 }

@@ -180,12 +180,14 @@ For packaged development builds:
 - Open Settings → Scrobbling, type a wrong address (`http://example.com`) and confirm Connect explains that it needs https.
 - Paste a wrong token and confirm Connect says the server refused it and nothing is kept.
 - Connect with a real token (listenbrainz.org's from its settings, or one a ListenBrainz-compatible server made): confirm the connecting animation, then the account name, the server's host and `0 plays sent`; a server that sends a picture shows it in the frame.
-- Uncheck `Send what I play` while connected and confirm the avatar frame animates to red; check it again and confirm it animates back to green.
+- Click `Add another server` and connect a second server: confirm both servers appear independently in the list with their own `Send what I play` toggle and `disconnect` link, and both receive playing-now and scrobbles.
+- Uncheck `Send what I play` on one server while connected and confirm only its avatar frame animates to red (and the other server keeps scrobbling); check it again and confirm it animates back to green.
+- Right-click the tray icon while connected to ListenBrainz (and/or globe / Last.fm): confirm the shared `Now Playing` line, per-service checkable toggles (mirroring live in an open Settings window), offline warning items when unreachable, and profile links (`View your ListenBrainz Profile` / `View your globe Profile` / `View your Last.fm Profile`).
 - Play a song past half its length (or 4 minutes) with Last.fm off: confirm the server shows it playing, then has the play, and the count goes up.
-- Stop the server (or go offline), confirm Mystral warns once and the Scrobbling profile frame transitions to offline while keeping the connection and queuing plays; bring the server back and confirm it returns to online and flushes queued plays automatically.
+- Stop one server (or go offline), confirm Mystral warns once and only that server's profile frame transitions to offline while keeping its connection and queuing plays (leaving other servers online); bring the server back and confirm it returns to online and flushes queued plays automatically.
 - Change the account's picture on a server that serves one (even at the same URL), open Settings → Scrobbling (or wait for the next check), and confirm the frame updates to the new picture.
-- Turn off or delete the token on the server, wait for the next check or play a song, and confirm Mystral warns once and Settings → Scrobbling says `Disconnected: the server refused the token.`
-- `disconnect` asks first and returns to the address and token boxes.
+- Turn off or delete one server's token, wait for the next check or play a song, and confirm Mystral warns once and disconnects only that server (showing `Disconnected: the server refused the token.` if it was the last server).
+- `disconnect` asks first and removes only that server (returning to the empty state when the last server is removed).
 
 ## Burn Editor
 
@@ -228,7 +230,8 @@ For packaged development builds:
 - Burn once with automatic sharing on: the same share progress modal must appear, and the completion popup must say `Successfully burned and shared to your globe profile!` only after the server accepted it.
 - On globe, watch the profile's `my CD collection` sidebar while sharing and deleting a burned-CD post; confirm it updates without a page refresh.
 - Stop globe or force the burn endpoint to fail, burn with automatic sharing on, and confirm the popup reports the failure and offers Retry.
-- Stop globe while linked and confirm the Social profile frame transitions to its offline presence; restart globe and confirm it animates back to online on the next status change.
+- Stop globe while linked and confirm the Social profile frame transitions to its offline presence and the tray menu shows `globe is offline` (clicking it opens Settings → Social); restart globe and confirm it animates back to online on the next status change.
+- Toggle `Send plays to globe` from the tray menu while Settings → Social is open and confirm the checkbox and Social profile frame (green ↔ red) update immediately.
 - Restore globe, click Retry, and confirm Mystral validates immediately and resends the same burn instead of waiting for the periodic check.
 - Unlink in Mystral and confirm globe rejects the old bearer token, local link state clears, auto-share turns off, and a confirmation appears.
 - Link again, unlink from globe's web settings, and confirm Mystral warns once on the next status check and disables globe controls.

@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using Mystral.Models;
 using Mystral.Services;
@@ -25,7 +24,8 @@ public partial class MusicInfoPanel
         new Point(0, 1),
         (Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF), 0.0),
         (Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0));
-    private static readonly ImageSource? AlbumPlaceholderSource = TryLoadAlbumPlaceholderImage();
+    private static readonly BitmapSource? AlbumPlaceholderSource = TryLoadAlbumPlaceholderImage();
+    private static readonly ImageSource? AlbumPlaceholderGrayscaleSource = LoadingVeilAssets.CreateGrayscale(AlbumPlaceholderSource);
 
     private readonly Dictionary<string, ArtistCatalogInfo?> _artistCatalogCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _artistCatalogCacheOrder = new();
@@ -176,13 +176,7 @@ public partial class MusicInfoPanel
             if (isLoading)
             {
                 AddSection(_artistTopSongsSlot, "Top songs");
-                _artistTopSongsSlot.Children.Add(new TextBlock
-                {
-                    Margin = new Thickness(0, 1, 0, 6),
-                    Foreground = SecondaryTextBrush,
-                    FontSize = 12,
-                    Text = "Loading popular songs..."
-                });
+                _artistTopSongsSlot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading popular songs..."));
             }
 
             return;
@@ -307,13 +301,7 @@ public partial class MusicInfoPanel
             if (isLoading)
             {
                 AddSection(_artistAlbumsSlot, "Albums");
-                _artistAlbumsSlot.Children.Add(new TextBlock
-                {
-                    Margin = new Thickness(0, 1, 0, 6),
-                    Foreground = SecondaryTextBrush,
-                    FontSize = 12,
-                    Text = "Loading albums..."
-                });
+                _artistAlbumsSlot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading albums..."));
             }
 
             return;
@@ -327,7 +315,7 @@ public partial class MusicInfoPanel
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(-4, 4, -4, 4)
         };
-        var pendingDownloads = new List<(string Url, Image TargetImage)>();
+        var pendingDownloads = new List<(string Url, Image TargetImage, ImageLoadingVeil Veil)>();
 
         foreach (var album in albums)
         {
@@ -451,7 +439,7 @@ public partial class MusicInfoPanel
 
     private FrameworkElement CreateArtistAlbumTile(
         ArtistAlbumGalleryItem album,
-        List<(string Url, Image TargetImage)> pendingDownloads)
+        List<(string Url, Image TargetImage, ImageLoadingVeil Veil)> pendingDownloads)
     {
         var tile = new StackPanel
         {
@@ -510,6 +498,7 @@ public partial class MusicInfoPanel
         };
         RenderOptions.SetBitmapScalingMode(coverImage, BitmapScalingMode.HighQuality);
 
+        ImageLoadingVeil? loadingVeil = null;
         if (!string.IsNullOrWhiteSpace(album.ArtworkUrl))
         {
             if (_albumThumbCache.TryGetValue(album.ArtworkUrl, out var cachedBitmap))
@@ -517,10 +506,15 @@ public partial class MusicInfoPanel
                 coverImage.Source = cachedBitmap;
                 coverImage.Opacity = 1;
             }
+            else if (_itunesCoverArtService is not null)
+            {
+                coverImage.Opacity = 0;
+                loadingVeil = new ImageLoadingVeil(AlbumPlaceholderGrayscaleSource, spinnerSize: 26);
+                pendingDownloads.Add((album.ArtworkUrl, coverImage, loadingVeil));
+            }
             else
             {
                 coverImage.Opacity = 0;
-                pendingDownloads.Add((album.ArtworkUrl, coverImage));
             }
         }
         else
@@ -529,6 +523,11 @@ public partial class MusicInfoPanel
         }
 
         coverGrid.Children.Add(coverImage);
+        if (loadingVeil is not null)
+        {
+            coverGrid.Children.Add(loadingVeil);
+        }
+
         coverGrid.Children.Add(new Border
         {
             Height = 34,
@@ -588,12 +587,17 @@ public partial class MusicInfoPanel
     }
 
     private async Task LoadAlbumGalleryThumbnailsAsync(
-        IReadOnlyList<(string Url, Image TargetImage)> items,
+        IReadOnlyList<(string Url, Image TargetImage, ImageLoadingVeil Veil)> items,
         int trackGeneration)
     {
         var itunesService = _itunesCoverArtService;
         if (!_isActive || itunesService is null || items.Count == 0)
         {
+            foreach (var item in items)
+            {
+                item.Veil.Reveal(animate: false);
+            }
+
             return;
         }
 
@@ -621,14 +625,29 @@ public partial class MusicInfoPanel
                     return;
                 }
 
-                var bytes = await itunesService.DownloadThumbnailBytesAsync(item.Url, cts.Token);
-                if (bytes is not { Length: > 0 } || !IsStillCurrent())
+                BitmapSource? decoded = null;
+                try
                 {
-                    return;
+                    var bytes = await itunesService.DownloadThumbnailBytesAsync(item.Url, cts.Token);
+                    if (bytes is { Length: > 0 } && IsStillCurrent())
+                    {
+                        decoded = await Task.Run(() => DecodeAlbumThumbnail(bytes), cts.Token);
+                    }
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (ObjectDisposedException) when (cts.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    decoded = null;
                 }
 
-                var decoded = await Task.Run(() => DecodeAlbumThumbnail(bytes), cts.Token);
-                if (decoded is null || !IsStillCurrent())
+                if (!IsStillCurrent())
                 {
                     return;
                 }
@@ -640,15 +659,14 @@ public partial class MusicInfoPanel
                         return;
                     }
 
-                    CacheAlbumThumbnail(item.Url, decoded);
-                    item.TargetImage.Source = decoded;
-                    item.TargetImage.BeginAnimation(
-                        OpacityProperty,
-                        new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
-                        {
-                            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                        },
-                        HandoffBehavior.SnapshotAndReplace);
+                    if (decoded is not null)
+                    {
+                        CacheAlbumThumbnail(item.Url, decoded);
+                        item.TargetImage.Source = decoded;
+                        item.TargetImage.Opacity = 1;
+                    }
+
+                    item.Veil.Reveal(animate: true);
                 });
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -725,7 +743,7 @@ public partial class MusicInfoPanel
         }
     }
 
-    private static ImageSource? TryLoadAlbumPlaceholderImage()
+    private static BitmapSource? TryLoadAlbumPlaceholderImage()
     {
         try
         {

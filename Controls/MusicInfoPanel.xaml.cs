@@ -423,9 +423,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var snapshot = _snapshot;
         if (!snapshot.HasSession || string.IsNullOrWhiteSpace(snapshot.Title))
         {
-            SetTrackStatus("Play a track to see its information.", isLoading: false, canRetry: false);
-            SetArtistStatus("Play a track to see artist information.", isLoading: false, canRetry: false);
-            SetAlbumStatus("Play a track to see album information.", isLoading: false, canRetry: false);
+            SetTrackStatus("Play a track to see its information.", isLoading: false, canRetry: false, showWarning: false);
+            SetArtistStatus("Play a track to see artist information.", isLoading: false, canRetry: false, showWarning: false);
+            SetAlbumStatus("Play a track to see album information.", isLoading: false, canRetry: false, showWarning: false);
             return;
         }
 
@@ -526,8 +526,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             SetTrackReady();
             ConfigureArtistSelector(info.ArtistCredits);
             UpdateHeaderForSelectedPage();
-            SetArtistStatus("Loading artist information...", isLoading: false, canRetry: false);
-            SetAlbumStatus("Loading album information...", isLoading: false, canRetry: false);
+            SetArtistStatus("Loading artist information...", isLoading: true, canRetry: false);
+            SetAlbumStatus("Loading album information...", isLoading: true, canRetry: false);
             await EnsureSelectedPageLoadedAsync();
             _ = LoadTrackEnrichmentAsync(info, generation);
             _ = LoadGlobeMusicInfoAsync(_globeTrackPage, info.Artist, info.Title, generation);
@@ -1883,54 +1883,98 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         ArtistSelectorPanel.Visibility = Visibility.Collapsed;
         _isUpdatingArtistSelector = false;
         SetTrackStatus("Finding track information...", isLoading: true, canRetry: false);
-        SetArtistStatus("Finding the matching artist...", isLoading: false, canRetry: false);
-        SetAlbumStatus("Finding the matching album...", isLoading: false, canRetry: false);
+        SetArtistStatus("Finding the matching artist...", isLoading: true, canRetry: false);
+        SetAlbumStatus("Finding the matching album...", isLoading: true, canRetry: false);
         UpdateHeroForSelectedPage();
     }
 
     private void SetTrackReady()
     {
+        TrackLoadingWheel.IsAnimating = false;
         TrackStatusPanel.Visibility = Visibility.Collapsed;
         TrackScrollViewer.Visibility = Visibility.Visible;
     }
 
     private void SetArtistReady()
     {
+        ArtistLoadingWheel.IsAnimating = false;
         ArtistStatusPanel.Visibility = Visibility.Collapsed;
         ArtistScrollViewer.Visibility = Visibility.Visible;
     }
 
     private void SetAlbumReady()
     {
+        AlbumLoadingWheel.IsAnimating = false;
         AlbumStatusPanel.Visibility = Visibility.Collapsed;
         AlbumScrollViewer.Visibility = Visibility.Visible;
     }
 
-    private void SetTrackStatus(string message, bool isLoading, bool canRetry)
+    private void SetTrackStatus(string message, bool isLoading, bool canRetry, bool showWarning = true)
     {
-        TrackScrollViewer.Visibility = Visibility.Collapsed;
-        TrackStatusPanel.Visibility = Visibility.Visible;
-        TrackStatusText.Text = message;
-        TrackProgressBar.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        TrackRetryButton.Visibility = canRetry ? Visibility.Visible : Visibility.Collapsed;
+        ApplyPageStatus(
+            TrackScrollViewer,
+            TrackStatusPanel,
+            TrackLoadingWheel,
+            TrackWarningIcon,
+            TrackStatusText,
+            TrackRetryButton,
+            message,
+            isLoading,
+            canRetry,
+            showWarning);
     }
 
-    private void SetArtistStatus(string message, bool isLoading, bool canRetry)
+    private void SetArtistStatus(string message, bool isLoading, bool canRetry, bool showWarning = true)
     {
-        ArtistScrollViewer.Visibility = Visibility.Collapsed;
-        ArtistStatusPanel.Visibility = Visibility.Visible;
-        ArtistStatusText.Text = message;
-        ArtistProgressBar.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        ArtistRetryButton.Visibility = canRetry ? Visibility.Visible : Visibility.Collapsed;
+        ApplyPageStatus(
+            ArtistScrollViewer,
+            ArtistStatusPanel,
+            ArtistLoadingWheel,
+            ArtistWarningIcon,
+            ArtistStatusText,
+            ArtistRetryButton,
+            message,
+            isLoading,
+            canRetry,
+            showWarning);
     }
 
-    private void SetAlbumStatus(string message, bool isLoading, bool canRetry)
+    private void SetAlbumStatus(string message, bool isLoading, bool canRetry, bool showWarning = true)
     {
-        AlbumScrollViewer.Visibility = Visibility.Collapsed;
-        AlbumStatusPanel.Visibility = Visibility.Visible;
-        AlbumStatusText.Text = message;
-        AlbumProgressBar.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        AlbumRetryButton.Visibility = canRetry ? Visibility.Visible : Visibility.Collapsed;
+        ApplyPageStatus(
+            AlbumScrollViewer,
+            AlbumStatusPanel,
+            AlbumLoadingWheel,
+            AlbumWarningIcon,
+            AlbumStatusText,
+            AlbumRetryButton,
+            message,
+            isLoading,
+            canRetry,
+            showWarning);
+    }
+
+    private static void ApplyPageStatus(
+        ScrollViewer scrollViewer,
+        FrameworkElement statusPanel,
+        BusyWheelImage loadingWheel,
+        Image warningIcon,
+        TextBlock statusText,
+        FrameworkElement retryHost,
+        string message,
+        bool isLoading,
+        bool canRetry,
+        bool showWarning)
+    {
+        scrollViewer.Visibility = Visibility.Collapsed;
+        statusPanel.Visibility = Visibility.Visible;
+        statusText.Text = message;
+
+        var showWheel = isLoading && LoadingVeilAssets.BusyWheelFrames.Count > 0;
+        loadingWheel.IsAnimating = showWheel;
+        loadingWheel.Visibility = showWheel ? Visibility.Visible : Visibility.Collapsed;
+        warningIcon.Visibility = !isLoading && showWarning ? Visibility.Visible : Visibility.Collapsed;
+        retryHost.Visibility = canRetry ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateHeaderFromSnapshot(MediaSnapshot snapshot)
@@ -2283,6 +2327,11 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         UpdateHeaderForSelectedPage();
         UpdateHeroForSelectedPage();
         _ = LoadSelectedArtistAsync();
+    }
+
+    private void RetryLinkHost_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
     }
 
     private void TrackRetryButton_Click(object sender, RoutedEventArgs e)

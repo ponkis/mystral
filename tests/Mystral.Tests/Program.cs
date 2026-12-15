@@ -57,6 +57,8 @@ internal static class Program
             ("ListenBrainz queue keeps plays until the server takes them", ListenBrainzTests.QueueKeepsPlaysUntilTheServerTakesThem),
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
             ("ListenBrainz connection validates periodically, survives outages, refreshes profile/avatar, and detects revocation", ListenBrainzTests.ValidatesSurvivesOutagesRefreshesProfileAndCachesAvatar),
+            ("ListenBrainz connection supports multiple independent servers, per-server toggles, outages, and legacy migration", ListenBrainzTests.SupportsMultipleIndependentServersAndLegacyMigration),
+            ("globe API client includes device metadata on link claim, ack, and status requests", GlobeListeningTests.IncludesClientDeviceMetadataOnLinkRequests),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
             ("glass transparency scales backing, scrims, overlays, and MusicInfoPanel brushes safely", GlassTransparencyTests.ScalesLayersAndUpdatesPanelBrushes),
@@ -2397,12 +2399,22 @@ static class WmpStarRatingTests
         card.StarRatingControl.SimulateClick(2);
         Check.Sequence([5], cardSubmissions);
 
-        // Shared animated busy wheel and lyrics-style loading card reuse LoadingVeilAssets frames.
+        // Shared animated busy wheel, lyrics-style loading card, and image loading veil reuse LoadingVeilAssets frames.
         Check.True(LoadingVeilAssets.BusyWheelFrames.Count > 0);
         var busyWheel = new BusyWheelImage();
         Check.NotNull(busyWheel.Source);
+        Check.Equal(0, BusyWheelImage.ActiveWheelCountFor(busyWheel.Dispatcher));
         var loadingCard = BusyWheelImage.CreateLoadingCard("Loading globe ratings...");
         Check.NotNull(loadingCard.Child);
+
+        var grayscale = LoadingVeilAssets.CreateGrayscale(LoadingVeilAssets.BusyWheelFrames[0]);
+        Check.NotNull(grayscale);
+        var imageVeil = new ImageLoadingVeil(grayscale, spinnerSize: 26);
+        Check.True(imageVeil.IsLoading);
+        Check.Equal(3, imageVeil.Children.Count);
+        imageVeil.Reveal(animate: false);
+        Check.False(imageVeil.IsLoading);
+        Check.Equal(System.Windows.Visibility.Collapsed, imageVeil.Visibility);
 
         // Safe globe URL builder enforces exact origin match and rejects userinfo / cross-host paths.
         var prodBase = new Uri("https://chat.ponkis.xyz/");
@@ -3449,6 +3461,94 @@ static class GlobeListeningTests
 
         Check.Equal(GlobeListenQueueService.MaximumQueued, queue.Count);
     }
+
+    public static void IncludesClientDeviceMetadataOnLinkRequests()
+    {
+        string? claimBody = null;
+        string? ackVersionHeader = null;
+        string? statusVersionHeader = null;
+        string? statusDeviceHeader = null;
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/api/mystral/link/claim", StringComparison.Ordinal))
+            {
+                claimBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return new HttpResponseMessage(HttpStatusCode.Accepted)
+                {
+                    Content = new StringContent("{\"pending\":true}", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (path.EndsWith("/api/mystral/link/ack", StringComparison.Ordinal))
+            {
+                if (request.Headers.TryGetValues("X-Mystral-Version", out var values))
+                {
+                    ackVersionHeader = values.FirstOrDefault();
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"linked\":true,\"acknowledged\":true}", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (path.EndsWith("/api/mystral/link/status", StringComparison.Ordinal))
+            {
+                if (request.Headers.TryGetValues("X-Mystral-Version", out var vValues))
+                {
+                    statusVersionHeader = vValues.FirstOrDefault();
+                }
+
+                if (request.Headers.TryGetValues("X-Mystral-Device", out var dValues))
+                {
+                    statusDeviceHeader = dValues.FirstOrDefault();
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"linked\":true,\"username\":\"ponkis\",\"name\":\"Ponkis\",\"avatar_url\":\"\"}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler);
+        using var client = new GlobeApiClient(http, new Uri("https://globe.test/"));
+        var validCode = new string('a', 43);
+        var validChallenge = new string('b', 43);
+        var token = "glb_mystral_" + new string('c', 43);
+
+        client.RegisterLinkAsync(validCode, validChallenge).GetAwaiter().GetResult();
+        Check.NotNull(claimBody);
+        using (var doc = JsonDocument.Parse(claimBody!))
+        {
+            Check.Equal(Mystral.Configuration.AppMetadata.Version, doc.RootElement.GetProperty("client_version").GetString());
+            if (GlobeApiClient.ResolveDeviceName() is { } expectedDevice)
+            {
+                Check.Equal(expectedDevice, doc.RootElement.GetProperty("device_name").GetString());
+            }
+        }
+
+        client.AcknowledgeLinkAsync(token).GetAwaiter().GetResult();
+        Check.Equal(Mystral.Configuration.AppMetadata.Version, ackVersionHeader);
+
+        var profile = client.GetStatusAsync(token).GetAwaiter().GetResult();
+        Check.Equal("ponkis", profile.Username);
+        Check.Equal(Mystral.Configuration.AppMetadata.Version, statusVersionHeader);
+        if (GlobeApiClient.ResolveDeviceName() is { } expectedHeaderDevice)
+        {
+            var asciiExpected = new string(expectedHeaderDevice.Where(static ch => ch is >= (char)0x20 and <= (char)0x7E).ToArray()).Trim();
+            if (asciiExpected.Length > 0)
+            {
+                Check.Equal(asciiExpected, statusDeviceHeader);
+            }
+        }
+    }
 }
 
 static class ListenBrainzTests
@@ -3881,6 +3981,191 @@ static class ListenBrainzTests
         Check.Equal(1, revokedEvents);
         Check.Equal(null, store.Read(ListenBrainzConnectionService.TokenCredentialKey));
         Check.Equal(null, store.Read(ListenBrainzConnectionService.AvatarCacheCredentialKey));
+    }
+
+    public static void SupportsMultipleIndependentServersAndLegacyMigration()
+    {
+        using var temp = TempDir.Create();
+        var store = new MemorySecureCredentialStore();
+        var connectionPath = Path.Combine(temp.Path, "listenbrainz-connection.json");
+        var queuePath = Path.Combine(temp.Path, "listenbrainz-listens.json");
+
+        // Legacy v1 single-connection file migrates cleanly and preserves legacyInitialSendPlays.
+        File.WriteAllText(connectionPath, JsonSerializer.Serialize(new
+        {
+            ServerUrl = "https://api.listenbrainz.org/",
+            UserName = "legacy_user",
+            SiteName = "",
+            AvatarUrl = "",
+            PlaysSent = 7
+        }));
+        store.Write(ListenBrainzConnectionService.TokenCredentialKey, Token);
+
+        var server2Token = "lb_second_server_token_0123456789abcdef";
+        var server2Mode = "ok";
+        var server1Submitted = 0;
+        var server2Submitted = 0;
+        var server1NowPlaying = 0;
+        var server2NowPlaying = 0;
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var host = request.RequestUri!.Host;
+            var path = request.RequestUri.AbsolutePath;
+            var isServer1 = host.Equals("api.listenbrainz.org", StringComparison.OrdinalIgnoreCase);
+
+            if (!isServer1 && server2Mode == "offline")
+            {
+                return Status(HttpStatusCode.ServiceUnavailable, "{\"error\":\"down\"}");
+            }
+
+            if (!isServer1 && server2Mode == "revoked")
+            {
+                return Status(HttpStatusCode.Unauthorized, "{\"code\":401,\"error\":\"revoked\"}");
+            }
+
+            if (path.EndsWith("/1/validate-token", StringComparison.Ordinal))
+            {
+                if (isServer1 && request.Headers.Authorization?.Parameter == Token)
+                {
+                    return JsonText("{\"code\":200,\"valid\":true,\"user_name\":\"legacy_user\"}");
+                }
+
+                if (!isServer1 && request.Headers.Authorization?.Parameter == server2Token)
+                {
+                    return JsonText("{\"code\":200,\"valid\":true,\"user_name\":\"ponkis\",\"site_name\":\"custom.fm\"}");
+                }
+
+                return JsonText("{\"code\":200,\"valid\":false}");
+            }
+
+            var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            var type = doc.RootElement.GetProperty("listen_type").GetString();
+            var count = doc.RootElement.GetProperty("payload").GetArrayLength();
+            if (isServer1)
+            {
+                if (type == "playing_now") server1NowPlaying++;
+                else server1Submitted += count;
+            }
+            else
+            {
+                if (type == "playing_now") server2NowPlaying++;
+                else server2Submitted += count;
+            }
+
+            return JsonText("{\"status\":\"ok\"}");
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new ListenBrainzConnectionService(
+            store,
+            new ListenBrainzClient(httpClient),
+            new ListenBrainzQueueService(queuePath),
+            connectionPath,
+            legacyInitialSendPlays: false);
+
+        Check.True(service.IsConnected);
+        Check.Equal(1, service.Connections.Count);
+        Check.Equal("legacy_user", service.Connections[0].UserName);
+        Check.Equal(7, service.Connections[0].PlaysSent);
+        Check.False(service.Connections[0].SendPlays);
+        Check.False(service.HasSendingConnection);
+        Check.Equal("https://listenbrainz.org/user/legacy_user/", service.Connections[0].ProfileUri?.AbsoluteUri);
+
+        // Enable migrated server and add a second independent server.
+        var firstId = service.Connections[0].ConnectionId;
+        service.SetSendPlays(firstId, true);
+        Check.True(service.HasSendingConnection);
+        Check.True(service.ValidateAsync().GetAwaiter().GetResult());
+
+        var secondAccount = service.ConnectAsync("https://example.com/listenbrainz/", server2Token).GetAwaiter().GetResult();
+        Check.Equal("ponkis", secondAccount.UserName);
+        Check.Equal(2, service.Connections.Count);
+        var secondId = service.Connections.Single(c => c.ConnectionId != firstId).ConnectionId;
+        Check.Equal("custom.fm", service.GetConnection(secondId)?.Host);
+        Check.Equal(null, service.GetConnection(secondId)?.ProfileUri);
+
+        // Tokens stay strictly in DPAPI and never touch listenbrainz-connection.json.
+        var persistedJson = File.ReadAllText(connectionPath);
+        Check.False(persistedJson.Contains(Token, StringComparison.Ordinal));
+        Check.False(persistedJson.Contains(server2Token, StringComparison.Ordinal));
+        Check.Equal(Token, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(firstId)));
+        Check.Equal(server2Token, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(secondId)));
+
+        // Reconnecting the same (server, user) updates in place without duplicating.
+        service.ConnectAsync("https://example.com/listenbrainz/", server2Token).GetAwaiter().GetResult();
+        Check.Equal(2, service.Connections.Count);
+
+        // Both servers receive plays and now-playing independently.
+        service.SetPlayingNowAsync(new ListenBrainzNowPlaying("Burial", "Archangel", "Untrue", 240)).GetAwaiter().GetResult();
+        Check.Equal(1, server1NowPlaying);
+        Check.Equal(1, server2NowPlaying);
+
+        service.Enqueue(new ListenBrainzListen("Burial", "Archangel", "Untrue", 1706704440, 240));
+        Check.Equal(2, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(1, server1Submitted);
+        Check.Equal(1, server2Submitted);
+        Check.Equal(8, service.GetConnection(firstId)?.PlaysSent);
+        Check.Equal(1, service.GetConnection(secondId)?.PlaysSent);
+
+        // Pausing Server 1 stops sending to Server 1 while Server 2 continues normally.
+        service.SetSendPlays(firstId, false);
+        service.Enqueue(new ListenBrainzListen("Burial", "Near Dark", "Untrue", 1706704740, 240));
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(1, server1Submitted);
+        Check.Equal(2, server2Submitted);
+
+        // Server 2 outage leaves Server 1 healthy and queues Server 2's play until recovery.
+        service.SetSendPlays(firstId, true);
+        server2Mode = "offline";
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(ListenBrainzConnectionStatus.Connected, service.GetConnection(firstId)?.Status);
+        Check.Equal(ListenBrainzConnectionStatus.Offline, service.GetConnection(secondId)?.Status);
+
+        service.Enqueue(new ListenBrainzListen("Burial", "Ghost Hardware", "Untrue", 1706705040, 240));
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(2, server1Submitted);
+        Check.Equal(2, server2Submitted);
+        Check.Equal(1, service.GetConnection(secondId)?.WaitingCount);
+
+        // Restart reloads both connections and preserves queued play for Server 2.
+        using (var restarted = new ListenBrainzConnectionService(
+            store,
+            new ListenBrainzClient(httpClient),
+            new ListenBrainzQueueService(queuePath),
+            connectionPath))
+        {
+            Check.Equal(2, restarted.Connections.Count);
+            Check.Equal(8 + 1, restarted.GetConnection(firstId)?.PlaysSent);
+            Check.Equal(2, restarted.GetConnection(secondId)?.PlaysSent);
+            Check.Equal(1, restarted.GetConnection(secondId)?.WaitingCount);
+        }
+
+        // Server 2 recovers and flushes only its queued play.
+        server2Mode = "ok";
+        Check.True(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(2, server1Submitted);
+        Check.Equal(3, server2Submitted);
+        Check.Equal(0, service.GetConnection(secondId)?.WaitingCount);
+
+        // Revoking Server 2 disconnects only Server 2; Server 1 stays connected.
+        string? revokedHost = null;
+        string? revokedId = null;
+        service.TokenRevoked += (_, args) =>
+        {
+            revokedHost = args.Host;
+            revokedId = args.ConnectionId;
+        };
+        server2Mode = "revoked";
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal("custom.fm", revokedHost);
+        Check.Equal(secondId, revokedId);
+        Check.Equal(1, service.Connections.Count);
+        Check.Equal(firstId, service.Connections[0].ConnectionId);
+        Check.Equal(null, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(secondId)));
+        Check.Equal(Token, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(firstId)));
     }
 }
 

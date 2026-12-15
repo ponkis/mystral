@@ -314,7 +314,7 @@ public partial class MainWindow : Window
     private bool _listenBrainzRevocationWarningPending;
     private bool _listenBrainzServerWarningPending;
     private bool _discordUnavailableWarningPending;
-    private ListenBrainzConnectionStatus _lastListenBrainzStatus = ListenBrainzConnectionStatus.Disconnected;
+    private readonly Dictionary<string, ListenBrainzConnectionStatus> _lastListenBrainzStatuses = new(StringComparer.Ordinal);
 
     private MediaSnapshot Snapshot { get; set; } = MediaSnapshot.Empty;
     private MediaSnapshot _latestRawSnapshot = MediaSnapshot.Empty;
@@ -365,7 +365,10 @@ public partial class MainWindow : Window
         _listenBrainzService.TokenRevoked += ListenBrainzService_TokenRevoked;
         _listenBrainzService.ServerUnavailable += ListenBrainzService_ServerUnavailable;
         _discordRichPresenceService.PresenceUnavailable += DiscordRichPresenceService_PresenceUnavailable;
-        _lastListenBrainzStatus = _listenBrainzService.State.Status;
+        foreach (var lbConnection in _listenBrainzService.Connections)
+        {
+            _lastListenBrainzStatuses[lbConnection.ConnectionId] = lbConnection.Status;
+        }
         InitializeLyricOffsetOverlays();
 
         _mediaPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -7526,8 +7529,7 @@ public partial class MainWindow : Window
         && _globeConnectionService.State.IsLinked;
 
     private bool IsListenBrainzOn =>
-        _settingsService.Settings.ListenBrainz.SendPlays
-        && _listenBrainzService.IsConnected;
+        _listenBrainzService.HasSendingConnection;
 
     private void UpdateScrobblingForSnapshot(MediaSnapshot snapshot, bool force = false)
     {
@@ -7611,10 +7613,9 @@ public partial class MainWindow : Window
             SendGlobeNowPlaying(_scrobbleState);
         }
 
-        if (listenBrainzOn && !_scrobbleState.ListenBrainzNowPlayingSent)
+        if (listenBrainzOn)
         {
-            _scrobbleState.ListenBrainzNowPlayingSent = true;
-            SendListenBrainzNowPlaying(_scrobbleState);
+            SendListenBrainzNowPlayingToPending(_scrobbleState);
         }
 
         var threshold = GetScrobbleThreshold(_scrobbleState.Duration);
@@ -7632,10 +7633,8 @@ public partial class MainWindow : Window
             RecordLocalHistory(_scrobbleState);
         }
 
-        if (listenBrainzOn && !_scrobbleState.ListenBrainzQueued)
+        if (listenBrainzOn && QueueListenBrainzListenToPending(_scrobbleState))
         {
-            _scrobbleState.ListenBrainzQueued = true;
-            QueueListenBrainzListen(_scrobbleState);
             RecordLocalHistory(_scrobbleState);
         }
 
@@ -7812,30 +7811,51 @@ public partial class MainWindow : Window
         });
     }
 
-    // ───── ListenBrainz-compatible server (Settings → Scrobbling) ─────
+    // ───── ListenBrainz-compatible servers (Settings → Scrobbling) ─────
 
     private static readonly TimeSpan ListenBrainzFlushInterval = TimeSpan.FromMinutes(5);
     private DateTimeOffset _lastListenBrainzFlushAt = DateTimeOffset.MinValue;
 
-    private void QueueListenBrainzListen(ScrobblePlaybackState state)
+    private bool QueueListenBrainzListenToPending(ScrobblePlaybackState state)
     {
-        _listenBrainzService.Enqueue(new ListenBrainzListen(
+        var listen = new ListenBrainzListen(
             state.Track.ArtistName,
             state.Track.TrackName,
             state.Track.AlbumName ?? string.Empty,
             state.StartedAt.ToUnixTimeSeconds(),
-            (int)Math.Round(state.Duration.TotalSeconds)));
-        if (_listenBrainzService.State.CanSend)
+            (int)Math.Round(state.Duration.TotalSeconds));
+        var enqueuedAny = false;
+        foreach (var connection in _listenBrainzService.Connections)
+        {
+            if (!connection.IsConnected || !connection.SendPlays)
+            {
+                continue;
+            }
+
+            if (!state.ListenBrainzQueuedIds.Add(connection.ConnectionId))
+            {
+                continue;
+            }
+
+            if (_listenBrainzService.EnqueueFor(connection.ConnectionId, listen))
+            {
+                enqueuedAny = true;
+            }
+        }
+
+        if (enqueuedAny && _listenBrainzService.HasAnySendableConnection)
         {
             FlushListenBrainzListens();
         }
+
+        return enqueuedAny;
     }
 
-    /// <summary>Plays still waiting (the server was unreachable) go again every few minutes.</summary>
+    /// <summary>Plays still waiting (any server was unreachable) go again every few minutes.</summary>
     private void MaybeFlushListenBrainzListens()
     {
         var now = DateTimeOffset.UtcNow;
-        if (now - _lastListenBrainzFlushAt < ListenBrainzFlushInterval || !_listenBrainzService.State.CanSend)
+        if (now - _lastListenBrainzFlushAt < ListenBrainzFlushInterval || !_listenBrainzService.HasAnySendableConnection)
         {
             return;
         }
@@ -7854,20 +7874,42 @@ public partial class MainWindow : Window
             }
             catch (Exception)
             {
-                // The queue keeps whatever was not sent for the next try.
+                // Each queue keeps whatever was not sent for the next try.
             }
         });
     }
 
-    /// <summary>Shows the song on the server while it plays (ListenBrainz has no way to clear it; it lapses there).</summary>
-    private void SendListenBrainzNowPlaying(ScrobblePlaybackState state)
+    /// <summary>Shows the song on every enabled server that has not received it yet.</summary>
+    private void SendListenBrainzNowPlayingToPending(ScrobblePlaybackState state)
     {
+        var pendingIds = new List<string>();
+        foreach (var connection in _listenBrainzService.Connections)
+        {
+            if (connection.CanSend
+                && connection.SendPlays
+                && state.ListenBrainzNowPlayingSentIds.Add(connection.ConnectionId))
+            {
+                pendingIds.Add(connection.ConnectionId);
+            }
+        }
+
+        if (pendingIds.Count == 0)
+        {
+            return;
+        }
+
         var track = new ListenBrainzNowPlaying(
             state.Track.ArtistName,
             state.Track.TrackName,
             state.Track.AlbumName ?? string.Empty,
             (int)Math.Round(state.Duration.TotalSeconds));
-        _ = Task.Run(() => _listenBrainzService.SetPlayingNowAsync(track));
+        _ = Task.Run(async () =>
+        {
+            foreach (var connectionId in pendingIds)
+            {
+                await _listenBrainzService.SetPlayingNowForAsync(connectionId, track);
+            }
+        });
     }
 
     private CancellationTokenSource ResetLastFmScrobbleCancellation()
@@ -7974,8 +8016,8 @@ public partial class MainWindow : Window
         public bool LastFmNowPlayingSent { get; set; }
         public bool GlobeNowPlayingSent { get; set; }
         public bool GlobeQueued { get; set; }
-        public bool ListenBrainzNowPlayingSent { get; set; }
-        public bool ListenBrainzQueued { get; set; }
+        public HashSet<string> ListenBrainzNowPlayingSentIds { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> ListenBrainzQueuedIds { get; } = new(StringComparer.Ordinal);
         public bool HistoryRecorded { get; set; }
         public bool ScrobbleSubmitStarted { get; set; }
         public bool ScrobbleSubmitted { get; set; }
@@ -8740,6 +8782,20 @@ public partial class MainWindow : Window
         _settingsWindow?.ShowSocialSection(startSocialLinking);
     }
 
+    private void ShowSocialSettingsWindow()
+    {
+        RestoreFromTray();
+        ShowSettingsWindow();
+        _settingsWindow?.ShowSocialSection();
+    }
+
+    private void ShowScrobblingSettingsWindow()
+    {
+        RestoreFromTray();
+        ShowSettingsWindow();
+        _settingsWindow?.ShowScrobblingSection();
+    }
+
     private void SettingsWindow_Closed(object? sender, EventArgs e)
     {
         if (sender is SettingsWindow settingsWindow)
@@ -8904,13 +8960,36 @@ public partial class MainWindow : Window
             return;
         }
 
-        var nextStatus = _listenBrainzService.State.Status;
-        var recovered = nextStatus == ListenBrainzConnectionStatus.Connected
-            && _lastListenBrainzStatus != ListenBrainzConnectionStatus.Connected;
-        _lastListenBrainzStatus = nextStatus;
-        if (recovered && _listenBrainzService.WaitingCount > 0 && !_isClosing)
+        var connections = _listenBrainzService.Connections;
+        var activeIds = new HashSet<string>(StringComparer.Ordinal);
+        var anyRecovered = false;
+        foreach (var connection in connections)
+        {
+            activeIds.Add(connection.ConnectionId);
+            if (_lastListenBrainzStatuses.TryGetValue(connection.ConnectionId, out var previous)
+                && previous != ListenBrainzConnectionStatus.Connected
+                && connection.Status == ListenBrainzConnectionStatus.Connected
+                && connection.WaitingCount > 0)
+            {
+                anyRecovered = true;
+            }
+
+            _lastListenBrainzStatuses[connection.ConnectionId] = connection.Status;
+        }
+
+        foreach (var staleId in _lastListenBrainzStatuses.Keys.Where(id => !activeIds.Contains(id)).ToList())
+        {
+            _lastListenBrainzStatuses.Remove(staleId);
+        }
+
+        if (anyRecovered && !_isClosing)
         {
             FlushListenBrainzListens();
+        }
+
+        if (!_isClosing)
+        {
+            UpdateScrobblingForSnapshot(Snapshot, force: true);
         }
     }
 
@@ -9077,20 +9156,83 @@ public partial class MainWindow : Window
         menu.Items.Add(burnItem);
         menu.Items.Add(new Separator());
 
-        if (_settingsService.Settings.LastFm.Enabled)
+        var lastFmEnabled = _settingsService.Settings.LastFm.Enabled;
+        var globeState = _globeConnectionService.State;
+        var globeLinked = globeState.IsLinked;
+        var listenBrainzConnections = _listenBrainzService.Connections;
+        var hasScrobblers = lastFmEnabled || globeLinked || listenBrainzConnections.Count > 0;
+
+        if (hasScrobblers)
         {
-            var enableScrobblingItem = CreateTrayScrobblingItem();
-            var profileItem = CreateLastFmProfileItem();
-            menu.Items.Add(enableScrobblingItem);
-            if (_lastFmService.IsKeyRefused)
-            {
-                menu.Items.Add(CreateLastFmKeyRefusedItem());
-            }
-            else if (!string.IsNullOrWhiteSpace(_trayNowPlayingTrackName))
+            if (!string.IsNullOrWhiteSpace(_trayNowPlayingTrackName))
             {
                 menu.Items.Add(CreateNowPlayingTrackItem(_trayNowPlayingTrackName));
             }
-            menu.Items.Add(profileItem);
+
+            if (lastFmEnabled)
+            {
+                menu.Items.Add(CreateTrayScrobblingItem(useServiceName: globeLinked || listenBrainzConnections.Count > 0));
+            }
+
+            if (globeLinked)
+            {
+                menu.Items.Add(CreateTrayGlobeScrobblingItem());
+            }
+
+            var duplicateLbHosts = listenBrainzConnections
+                .GroupBy(static c => c.Host, StringComparer.OrdinalIgnoreCase)
+                .Where(static g => g.Count() > 1)
+                .Select(static g => g.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var connection in listenBrainzConnections)
+            {
+                menu.Items.Add(CreateTrayListenBrainzScrobblingItem(
+                    connection,
+                    includeUserName: duplicateLbHosts.Contains(connection.Host)));
+            }
+
+            if (lastFmEnabled && _lastFmService.IsKeyRefused)
+            {
+                menu.Items.Add(CreateLastFmKeyRefusedItem());
+            }
+
+            if (globeLinked && globeState.IsOffline)
+            {
+                menu.Items.Add(CreateTrayGlobeOfflineItem());
+            }
+
+            foreach (var connection in listenBrainzConnections)
+            {
+                if (connection.IsOffline)
+                {
+                    menu.Items.Add(CreateTrayListenBrainzOfflineItem(
+                        connection,
+                        includeUserName: duplicateLbHosts.Contains(connection.Host)));
+                }
+            }
+
+            if (lastFmEnabled)
+            {
+                menu.Items.Add(CreateLastFmProfileItem());
+            }
+
+            if (globeLinked
+                && globeState.Profile is { } globeProfile
+                && !string.IsNullOrWhiteSpace(globeProfile.UsernameWithoutAt))
+            {
+                menu.Items.Add(CreateGlobeProfileItem(globeProfile));
+            }
+
+            var lbProfileConnections = listenBrainzConnections
+                .Where(static c => c.ProfileUri is not null)
+                .ToList();
+            var multipleLbProfiles = lbProfileConnections.Count > 1;
+            foreach (var connection in lbProfileConnections)
+            {
+                menu.Items.Add(CreateListenBrainzProfileItem(connection, includeUserName: multipleLbProfiles));
+            }
+
             menu.Items.Add(new Separator());
         }
 
@@ -9132,11 +9274,13 @@ public partial class MainWindow : Window
         return item;
     }
 
-    private MenuItem CreateTrayScrobblingItem()
+    private static string EscapeMenuHeader(string text) => text.Replace("_", "__", StringComparison.Ordinal);
+
+    private MenuItem CreateTrayScrobblingItem(bool useServiceName)
     {
         var item = new MenuItem
         {
-            Header = "Enable Scrobbling",
+            Header = useServiceName ? "Scrobble to Last.fm" : "Enable Scrobbling",
             IsCheckable = true,
             IsChecked = _settingsService.Settings.LastFm.ScrobblingEnabled
         };
@@ -9144,11 +9288,50 @@ public partial class MainWindow : Window
         return item;
     }
 
+    private MenuItem CreateTrayGlobeScrobblingItem()
+    {
+        var item = new MenuItem
+        {
+            Header = "Send plays to globe",
+            IsCheckable = true,
+            IsChecked = _settingsService.Settings.Social.SendPlaysToGlobe
+        };
+        item.Click += (_, _) => ToggleGlobeScrobblingFromTray();
+        return item;
+    }
+
+    private MenuItem CreateTrayListenBrainzScrobblingItem(
+        ListenBrainzConnectionState connection,
+        bool includeUserName)
+    {
+        var label = FormatListenBrainzTrayLabel(connection, includeUserName);
+        var connectionId = connection.ConnectionId;
+        var nextEnabled = !connection.SendPlays;
+        var item = new MenuItem
+        {
+            Header = EscapeMenuHeader($"Send plays to {label}"),
+            IsCheckable = true,
+            IsChecked = connection.SendPlays
+        };
+        item.Click += (_, _) => _listenBrainzService.SetSendPlays(connectionId, nextEnabled);
+        return item;
+    }
+
+    private static string FormatListenBrainzTrayLabel(
+        ListenBrainzConnectionState connection,
+        bool includeUserName)
+    {
+        var host = string.IsNullOrWhiteSpace(connection.Host) ? "ListenBrainz" : connection.Host;
+        return includeUserName && !string.IsNullOrWhiteSpace(connection.UserName)
+            ? $"{host} ({connection.UserName})"
+            : host;
+    }
+
     private static MenuItem CreateNowPlayingTrackItem(string trackName)
     {
         return new MenuItem
         {
-            Header = $"Now Playing: {trackName}",
+            Header = EscapeMenuHeader($"Now Playing: {trackName}"),
             Focusable = false,
             IsTabStop = false,
             StaysOpenOnClick = true,
@@ -9176,6 +9359,49 @@ public partial class MainWindow : Window
         return item;
     }
 
+    private MenuItem CreateTrayGlobeOfflineItem()
+    {
+        var waiting = _globeListenQueue.Count;
+        var suffix = waiting > 0
+            ? $" ({waiting:N0} play{(waiting == 1 ? "" : "s")} waiting)"
+            : string.Empty;
+        var item = new MenuItem
+        {
+            Header = $"globe is offline{suffix}",
+            Icon = new Image
+            {
+                Source = GetSiteImageSource("Resources/Images/WarningIcon.png"),
+                Width = 16,
+                Height = 16
+            }
+        };
+        item.Click += (_, _) => ShowSocialSettingsWindow();
+        return item;
+    }
+
+    private MenuItem CreateTrayListenBrainzOfflineItem(
+        ListenBrainzConnectionState connection,
+        bool includeUserName)
+    {
+        var label = FormatListenBrainzTrayLabel(connection, includeUserName);
+        var waiting = connection.WaitingCount;
+        var suffix = waiting > 0
+            ? $" ({waiting:N0} play{(waiting == 1 ? "" : "s")} waiting)"
+            : string.Empty;
+        var item = new MenuItem
+        {
+            Header = EscapeMenuHeader($"{label} is offline{suffix}"),
+            Icon = new Image
+            {
+                Source = GetSiteImageSource("Resources/Images/WarningIcon.png"),
+                Width = 16,
+                Height = 16
+            }
+        };
+        item.Click += (_, _) => ShowScrobblingSettingsWindow();
+        return item;
+    }
+
     private MenuItem CreateLastFmProfileItem()
     {
         var username = _settingsService.Settings.LastFm.Username.Trim();
@@ -9193,6 +9419,61 @@ public partial class MainWindow : Window
             });
         };
         return item;
+    }
+
+    private MenuItem CreateGlobeProfileItem(GlobeProfile profile)
+    {
+        var profileUri = new Uri(
+            _globeConnectionService.BaseUri,
+            $"users/{Uri.EscapeDataString(profile.UsernameWithoutAt)}");
+        var item = new MenuItem
+        {
+            Header = "View your globe Profile"
+        };
+        item.Click += (_, _) =>
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = profileUri.AbsoluteUri,
+                UseShellExecute = true
+            });
+        };
+        return item;
+    }
+
+    private static MenuItem CreateListenBrainzProfileItem(
+        ListenBrainzConnectionState connection,
+        bool includeUserName)
+    {
+        var profileUri = connection.ProfileUri!;
+        var header = includeUserName && !string.IsNullOrWhiteSpace(connection.UserName)
+            ? $"View your ListenBrainz Profile ({connection.UserName})"
+            : "View your ListenBrainz Profile";
+        var item = new MenuItem
+        {
+            Header = EscapeMenuHeader(header)
+        };
+        item.Click += (_, _) =>
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = profileUri.AbsoluteUri,
+                UseShellExecute = true
+            });
+        };
+        return item;
+    }
+
+    private void ToggleGlobeScrobblingFromTray()
+    {
+        var current = _settingsService.Settings;
+        _settingsService.Save(current with
+        {
+            Social = current.Social with
+            {
+                SendPlaysToGlobe = !current.Social.SendPlaysToGlobe
+            }
+        });
     }
 
     private bool _isTrayScrobbleValidationRunning;

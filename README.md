@@ -42,19 +42,20 @@ If Last.fm rejects the API key, Mystral stops using Last.fm and says so in the
 tray menu and in the `Last.fm` settings; everything else keeps working. It tries
 the key again after settings are saved or the app restarts.
 
-5. Optionally, scrobble to a ListenBrainz-compatible server under `Scrobbling`:
-   [ListenBrainz](https://listenbrainz.org) itself, or any server that speaks
-   its API (a personal website, Maloja, Koito and others). Type the server's
-   address (`listenbrainz.org`, or the address the server's settings show) and
-   paste the token it gave you, then `Connect`. Mystral checks the token with
-   the server (`1/validate-token`) on connect, on startup, and periodically in
-   the background (refreshing profile details and any updated avatar picture).
-   While `Send what I play` is on, Mystral sends the song playing now and every
-   finished play (`1/submit-listens`), whether or not Last.fm is set up. If the
-   server goes offline, Mystral warns once, switches the section to offline,
-   keeps queuing plays locally, and flushes them automatically once the server
-   returns; `disconnect` forgets the token. A token the server stops accepting
-   disconnects Mystral, warns once, and says so in the same section.
+5. Optionally, scrobble to one or more ListenBrainz-compatible servers under
+   `Scrobbling`: [ListenBrainz](https://listenbrainz.org) itself, or any server
+   that speaks its API (a personal website, Maloja, Koito and others). Type the
+   server's address (`listenbrainz.org`, or the address the server's settings
+   show) and paste the token it gave you, then `Connect` — and use `Add another
+   server` to connect additional servers simultaneously. Mystral checks each
+   server's token (`1/validate-token`) on connect, on startup, and periodically
+   in the background (refreshing profile details and any updated avatar
+   picture). Each connected server has its own `Send what I play` toggle,
+   offline queue, and `disconnect` action; if one server goes offline or refuses
+   its token, other servers keep scrobbling normally. The system tray menu shows
+   a shared `Now Playing` line alongside per-service toggles, offline/error
+   warnings, and profile links for Last.fm, globe, and connected ListenBrainz
+   servers.
 
 6. Optionally, broadcast what you're listening to on Discord under `Discord`:
    enable `Enable Discord Rich Presence` and paste the Application ID of an app
@@ -313,7 +314,7 @@ The test suite covers the vital headless app logic:
 - LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
-- ListenBrainz-compatible scrobbling: server addresses, the API's requests and answers, keeping plays for later, connecting, periodic health checks, offline recovery, avatar caching/refresh, and disconnecting on a refused token
+- ListenBrainz-compatible scrobbling: server addresses, API requests and answers, multi-server connections, legacy migration, per-server queues/toggles, periodic health checks, isolated offline recovery, avatar caching/refresh, and per-server revocation handling
 - LRCLIB exact lookup, Apple Music metadata normalization, fallback search ranking, parsing, and caching
 - settings persistence, player-theme and burn-lyrics defaults, and corrupt JSON fallback
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
@@ -352,7 +353,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.9</VersionPrefix>
+<VersionPrefix>2.4.10</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

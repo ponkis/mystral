@@ -721,87 +721,79 @@
                 <StackPanel x:Name="ScrobblingPanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold"
-                               Text="Scrobble to a server" />
+                               Text="Scrobble to servers" />
                     <TextBlock Margin="0,5,0,10"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Send what you play to ListenBrainz, or to any server that speaks its language (your own website, for example). Paste the server's address and a token it gave you." />
+                               Text="Send what you play to ListenBrainz or any compatible server. You can connect more than one server at the same time." />
 
-                    <Grid Height="112">
-                        <Grid x:Name="ScrobblingProfileContent">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="112" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
+                    <Grid x:Name="ScrobblingEmptyState"
+                          Height="112">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="112" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
 
-                            <Viewbox Width="112"
-                                     Height="112"
-                                     HorizontalAlignment="Left"
-                                     VerticalAlignment="Top"
-                                     Stretch="Uniform">
-                                <controls:SocialProfileFrame x:Name="ScrobblingProfileFrame" />
-                            </Viewbox>
+                        <Viewbox Width="112"
+                                 Height="112"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Top"
+                                 Stretch="Uniform">
+                            <controls:SocialProfileFrame x:Name="ScrobblingEmptyProfileFrame" />
+                        </Viewbox>
 
-                            <Grid Grid.Column="1"
-                                  Margin="12,0,0,0"
-                                  VerticalAlignment="Center">
-                                <StackPanel x:Name="DisconnectedScrobblingPanel">
-                                    <TextBlock FontSize="18"
-                                               FontWeight="SemiBold"
-                                               Foreground="#111111"
-                                               Text="Not connected" />
-                                    <TextBlock x:Name="ScrobblingMessageText"
-                                               Margin="0,1,0,0"
-                                               Foreground="#666666"
-                                               TextWrapping="Wrap"
-                                               Text="No server connected" />
-                                </StackPanel>
-
-                                <StackPanel x:Name="ConnectedScrobblingPanel"
-                                            Visibility="Collapsed">
-                                    <TextBlock x:Name="ScrobblingHostText"
-                                               Foreground="#666666"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="ScrobblingUserText"
-                                               Margin="0,0,0,1"
-                                               FontSize="20"
-                                               Foreground="#111111"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="ScrobblingCountText"
-                                               Foreground="#666666"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Margin="0,10,0,0">
-                                        <Hyperlink Click="DisconnectScrobbling_Click">disconnect</Hyperlink>
-                                    </TextBlock>
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
-
-                        <StackPanel x:Name="ScrobblingConnectingPanel"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Visibility="Collapsed">
-                            <TextBlock HorizontalAlignment="Center"
-                                       FontSize="18"
-                                       Foreground="#777777"
-                                       Text="Connecting..." />
-                            <Canvas Width="48"
-                                    Height="36"
-                                    Margin="0,12,0,0"
-                                    HorizontalAlignment="Center"
-                                    ClipToBounds="True">
-                                <Image Width="1536"
-                                       Height="36"
-                                       Source="pack://siteoforigin:,,,/Resources/Images/Speen.png"
-                                       Stretch="None"
-                                       SnapsToDevicePixels="True">
-                                    <Image.RenderTransform>
-                                        <TranslateTransform x:Name="ScrobblingConnectingSpriteTranslate" />
-                                    </Image.RenderTransform>
-                                </Image>
-                            </Canvas>
+                        <StackPanel Grid.Column="1"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock FontSize="18"
+                                       FontWeight="SemiBold"
+                                       Foreground="#111111"
+                                       Text="Not connected" />
+                            <TextBlock x:Name="ScrobblingMessageText"
+                                       Margin="0,1,0,0"
+                                       Foreground="#666666"
+                                       TextWrapping="Wrap"
+                                       Text="No server connected" />
                         </StackPanel>
                     </Grid>
+
+                    <StackPanel x:Name="ScrobblingConnectionsList"
+                                Visibility="Collapsed" />
+
+                    <Button x:Name="AddScrobblingServerButton"
+                            Margin="0,2,0,0"
+                            HorizontalAlignment="Left"
+                            MinWidth="126"
+                            Height="23"
+                            Content="Add another server"
+                            Visibility="Collapsed"
+                            Click="AddScrobblingServer_Click" />
+
+                    <StackPanel x:Name="ScrobblingConnectingPanel"
+                                Margin="0,10,0,0"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Visibility="Collapsed">
+                        <TextBlock HorizontalAlignment="Center"
+                                   FontSize="16"
+                                   Foreground="#777777"
+                                   Text="Connecting..." />
+                        <Canvas Width="48"
+                                Height="36"
+                                Margin="0,10,0,0"
+                                HorizontalAlignment="Center"
+                                ClipToBounds="True">
+                            <Image Width="1536"
+                                   Height="36"
+                                   Source="pack://siteoforigin:,,,/Resources/Images/Speen.png"
+                                   Stretch="None"
+                                   SnapsToDevicePixels="True">
+                                <Image.RenderTransform>
+                                    <TranslateTransform x:Name="ScrobblingConnectingSpriteTranslate" />
+                                </Image.RenderTransform>
+                            </Image>
+                        </Canvas>
+                    </StackPanel>
 
                     <StackPanel x:Name="ScrobblingConnectForm"
                                 Margin="0,10,0,0">
@@ -816,21 +808,21 @@
                                      Height="23"
                                      Margin="0,4,0,0"
                                      VerticalContentAlignment="Center" />
-                        <Button x:Name="ConnectScrobblingButton"
-                                Margin="0,8,0,0"
-                                HorizontalAlignment="Left"
-                                MinWidth="90"
-                                Height="23"
-                                Content="Connect"
-                                Click="ConnectScrobbling_Click" />
-                    </StackPanel>
-
-                    <StackPanel x:Name="ScrobblingConnectedOptions"
-                                Margin="0,8,0,0"
-                                Visibility="Collapsed">
-                        <CheckBox x:Name="SendPlaysToServerCheckBox"
-                                  Content="Send what I play"
-                                  Click="SendPlaysToServerCheckBox_Click" />
+                        <StackPanel Margin="0,8,0,0"
+                                    Orientation="Horizontal">
+                            <Button x:Name="ConnectScrobblingButton"
+                                    MinWidth="90"
+                                    Height="23"
+                                    Content="Connect"
+                                    Click="ConnectScrobbling_Click" />
+                            <Button x:Name="CancelAddScrobblingServerButton"
+                                    Margin="8,0,0,0"
+                                    MinWidth="74"
+                                    Height="23"
+                                    Content="Cancel"
+                                    Visibility="Collapsed"
+                                    Click="CancelAddScrobblingServer_Click" />
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
 
