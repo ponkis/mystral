@@ -298,7 +298,7 @@ public partial class MainWindow : Window
         IconImageSource.LoadSiteImage("Resources/Images/cd_thing.png");
     private static readonly TimeSpan LyricActivationLead = TimeSpan.FromMilliseconds(1000);
     private static readonly TimeSpan WordTimedLyricActivationLead = TimeSpan.FromMilliseconds(180);
-    private static readonly TimeSpan LyricRegressionTolerance = TimeSpan.FromMilliseconds(1750);
+    private static readonly TimeSpan LyricRegressionTolerance = TimeSpan.FromMilliseconds(250);
     private const double RegularLyricsDuetInset = 28;
     private const double MusicInfoLyricsDuetInset = 18;
     private const double FullscreenLyricsDuetInset = 84;
@@ -327,7 +327,10 @@ public partial class MainWindow : Window
 
         _settingsService = new AppSettingsService();
         _mediaService = new MediaSessionService();
-        _lyricsService = new LyricsService();
+        _lyricsService = new LyricsService
+        {
+            Provider = _settingsService.Settings.Behavior.PlayerLyricsProvider
+        };
         _animatedArtworkService = new AnimatedArtworkService();
         _volumeService = new VolumeService();
         _lastFmService = new LastFmService(_settingsService);
@@ -2095,7 +2098,8 @@ public partial class MainWindow : Window
                 snapshot.IsPlaying,
                 snapshot.TimelineUpdatedAt,
                 snapshot.HasReliableTimelineUpdatedAt,
-                observedAt);
+                observedAt,
+                snapshot.PlaybackRate);
             if (snapshot.HasSession
                 && snapshot.Duration <= TimeSpan.Zero
                 && _timelineStabilizer.Duration > TimeSpan.Zero)
@@ -2108,6 +2112,7 @@ public partial class MainWindow : Window
             }
 
             var didRestartPlayback = _timelineStabilizer.LastObservationWasPlaybackRestart;
+            var didCorrectBackward = _timelineStabilizer.LastObservationCorrectedBackward;
             _latestRawSnapshot = snapshot;
             _discordRichPresenceService.UpdatePlayback(snapshot, stabilizedPosition, observedAt);
 
@@ -2116,6 +2121,10 @@ public partial class MainWindow : Window
             if (didRestartPlayback)
             {
                 ResetLyricsForPlaybackRestart();
+            }
+            else if (didCorrectBackward)
+            {
+                _lastLyricsPosition = GetEffectiveLyricPosition(stabilizedPosition);
             }
 
             ApplySnapshot(snapshot);
@@ -2690,10 +2699,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RefreshLyricsForSnapshot(MediaSnapshot snapshot)
+    private void RefreshLyricsForSnapshot(MediaSnapshot snapshot, bool force = false)
     {
         var key = LyricsService.CreateTrackKey(snapshot);
-        if (key == _lyricsTrackKey)
+        if (!force && key == _lyricsTrackKey)
         {
             return;
         }
@@ -7079,7 +7088,8 @@ public partial class MainWindow : Window
             target,
             Snapshot.Duration,
             Snapshot.IsPlaying,
-            seekStartedAt);
+            seekStartedAt,
+            Snapshot.PlaybackRate);
         _discordRichPresenceService.UpdatePlayback(_latestRawSnapshot, target, seekStartedAt);
         PrepareLyricsForExplicitSeek(target);
         UpdateTimelineUi();
@@ -8851,6 +8861,12 @@ public partial class MainWindow : Window
         }
         ApplyPlayerAppearance();
         HandleLyricOffsetSettingsChanged();
+        var nextLyricsProvider = _settingsService.Settings.Behavior.PlayerLyricsProvider;
+        if (_lyricsService.Provider != nextLyricsProvider)
+        {
+            _lyricsService.Provider = nextLyricsProvider;
+            RefreshLyricsForSnapshot(Snapshot, force: true);
+        }
         var refreshMedia = false;
         var preferOnlineCoverArt = _settingsService.Settings.Behavior.PreferOnlineCoverArt;
         if (_mediaService.PreferOnlineCoverArt != preferOnlineCoverArt)

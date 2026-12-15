@@ -82,17 +82,38 @@ public sealed record class BehaviorSettings
     /// <summary>
     /// When enabled, hovering any synced-lyrics view reveals a floating offset
     /// control and applies saved per-track lyric offsets. When disabled, saved
-    /// offsets are ignored and lyrics play with zero offset.
+    /// per-track offsets are ignored (while <see cref="DefaultLyricOffsetSeconds"/>
+    /// still applies).
     /// </summary>
     public bool ShowLyricOffsetOverlay { get; set; }
+
+    /// <summary>
+    /// Persistent default timing offset in seconds (-60..+60) applied to all
+    /// synced lyrics to compensate for consistent player or audio-device latency.
+    /// Stacks with per-track hover offsets. Positive delays lyrics; negative
+    /// advances them.
+    /// </summary>
+    public double DefaultLyricOffsetSeconds { get; set; }
+
+    public PlayerLyricsProvider PlayerLyricsProvider { get; set; } = PlayerLyricsProvider.Auto;
 
     public BurnLyricsProvider BurnLyricsProvider { get; set; } = BurnLyricsProvider.MusicBrainzAssisted;
 }
 
+public enum PlayerLyricsProvider
+{
+    Auto = 0,
+    LyricsPlus = 1,
+    Lrclib = 2
+}
+
 public enum BurnLyricsProvider
 {
-    MusicBrainzAssisted,
-    Lrclib
+    MusicBrainzAssisted = 0,
+    Lrclib = 1,
+    LyricsPlus = 2,
+    MusicBrainzLrclib = 3,
+    MusicBrainzLyricsPlus = 4
 }
 
 public sealed record class AppearanceSettings

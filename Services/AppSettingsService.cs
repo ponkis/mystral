@@ -306,10 +306,18 @@ public sealed class AppSettingsService
             settings.Appearance.PlayerThemeColor);
         settings.Appearance.GlassTransparency = AppearanceSettings.NormalizeGlassTransparency(
             settings.Appearance.GlassTransparency);
+        if (!Enum.IsDefined(settings.Behavior.PlayerLyricsProvider))
+        {
+            settings.Behavior.PlayerLyricsProvider = PlayerLyricsProvider.Auto;
+        }
         if (!Enum.IsDefined(settings.Behavior.BurnLyricsProvider))
         {
             settings.Behavior.BurnLyricsProvider = BurnLyricsProvider.MusicBrainzAssisted;
         }
+        settings.Behavior.DefaultLyricOffsetSeconds = double.IsFinite(settings.Behavior.DefaultLyricOffsetSeconds)
+            ? LyricOffsetStore.NormalizeOffset(
+                TimeSpan.FromSeconds(settings.Behavior.DefaultLyricOffsetSeconds)).TotalSeconds
+            : 0;
         return settings;
     }
 

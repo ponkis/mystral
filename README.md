@@ -103,15 +103,16 @@ under the new title is not shown, and the next track of the same album keeps
 its cover without the wheel. A track with no cover shows the regular
 no-artwork image.
 
-Under `Behavior`, choose how the burn editor looks up lyrics:
+Under `Behavior`, configure player lyrics and burn-editor lyrics:
 
-- `MusicBrainz (default)` first matches the song on MusicBrainz and uses that
-  metadata to refine the LRCLIB lyric search.
-- `LRCLIB` searches LRCLIB directly with the title, artist, album, and duration
-  currently shown in the burn editor.
+- **Player lyrics provider**: `Auto (default)` selects the best match (LyricsPlus / Apple Music first for word-timed and multi-singer lyrics, falling back to LRCLIB), or force `LyricsPlus (Apple Music)` or `LRCLIB`.
+- **Default lyric timing offset**: a persistent global offset applied to every song to compensate for consistent player or audio latency, stacking with per-track hover offsets.
+- **Burn lyrics provider**:
+  - `Auto (MusicBrainz + best lyrics)` *(default)* matches official details on MusicBrainz first, then fetches from LyricsPlus with LRCLIB fallback.
+  - `MusicBrainz + LyricsPlus (Apple Music)` and `MusicBrainz + LRCLIB` refine metadata on MusicBrainz first and fetch lyrics from that specific provider.
+  - `LyricsPlus (Apple Music)` and `LRCLIB` search directly with the title, artist, album, and duration currently shown in the burn editor.
 
-Lyrics always come from LRCLIB (MusicBrainz does not host lyric text), and
-neither burn-lyrics mode requires an API key.
+Neither player nor burn lyrics lookup requires an API key.
 
 Under `Appearance`, the player theme can follow each track's artwork automatically
 or use a color chosen from the theme color picker (a color wheel plus a hex
@@ -211,11 +212,14 @@ When a looping track restarts after
 reaching its end, lyric browsing resets in all three views. Lyrics mode sits on the player's translucent glass surface and
 uses one cover-derived backdrop plus its header artwork, while a fixed custom
 theme continues to hide the backdrop.
-Enable `Show lyric timing offset on hover` under `Behavior` to reveal a compact
-floating offset control (`<` / value / `>`) when hovering synced lyrics in any
-of the three lyric views. Use the side arrows, arrow keys while hovering, or
-direct text input to shift lyric timing in seconds (whether playing or paused);
-per-track offsets are saved locally and automatically ignored whenever the
+Set a persistent **Default lyric timing offset** under `Behavior` to shift
+synced lyrics globally across every song (compensating for consistent player or
+audio-device latency). Enable `Show lyric timing offset on hover` under
+`Behavior` to also reveal a compact floating offset control (`<` / value / `>`)
+when hovering synced lyrics in any of the three lyric views. Use the side
+arrows, arrow keys while hovering, or direct text input to adjust a per-track
+offset in seconds (whether playing or paused); per-track offsets stack on top of
+the default offset, are saved locally, and are ignored whenever the hover
 setting is turned off.
 
 ## Music Information
@@ -353,7 +357,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.10</VersionPrefix>
+<VersionPrefix>2.4.11</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

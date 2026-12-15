@@ -422,13 +422,6 @@ public sealed class MediaSessionService : IDisposable
     private async Task<MediaSnapshot> CreateSnapshotAsync(GlobalSystemMediaTransportControlsSession session)
     {
         var properties = await session.TryGetMediaPropertiesAsync();
-        var playback = session.GetPlaybackInfo();
-        var timeline = session.GetTimelineProperties();
-        var timelineObservedAt = DateTimeOffset.Now;
-        var controls = playback.Controls;
-        var status = playback.PlaybackStatus;
-        var isPlaying = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-
         var app = Clean(session.SourceAppUserModelId, "Media app");
         var title = Clean(properties.Title, "Unknown track");
         var artist = AppleMusicMediaMetadata.ResolveArtist(
@@ -438,11 +431,24 @@ public sealed class MediaSessionService : IDisposable
         var album = Clean(properties.AlbumTitle, string.Empty);
         var genres = ReadGenres(properties.Genres);
         var description = BuildDescription(artist, album, app);
+        var coverArtKey = $"{app}|{title}|{artist}|{album}";
+        var coverArt = await GetCoverArtAsync(properties.Thumbnail, coverArtKey);
+
+        // Read playback and timeline state after thumbnail decoding so the
+        // observation timestamp matches the live playhead without decode lag.
+        var playback = session.GetPlaybackInfo();
+        var timeline = session.GetTimelineProperties();
+        var timelineObservedAt = DateTimeOffset.Now;
+        var controls = playback.Controls;
+        var status = playback.PlaybackStatus;
+        var isPlaying = status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        var playbackRate = playback.PlaybackRate is > 0.05 and <= 4.0
+            ? playback.PlaybackRate.Value
+            : 1.0;
+
         var duration = timeline.EndTime > timeline.StartTime
             ? timeline.EndTime - timeline.StartTime
             : TimeSpan.Zero;
-        var coverArtKey = $"{app}|{title}|{artist}|{album}";
-        var coverArt = await GetCoverArtAsync(properties.Thumbnail, coverArtKey);
         var timelineUpdatedAt = PlaybackTimelineStabilizer.ResolveSourceAnchorTimestamp(
             timeline.LastUpdatedTime,
             timelineObservedAt,
@@ -453,7 +459,8 @@ public sealed class MediaSessionService : IDisposable
             duration,
             isPlaying: false,
             sourceUpdatedAt: timelineUpdatedAt,
-            observedAt: timelineObservedAt);
+            observedAt: timelineObservedAt,
+            playbackRate: playbackRate);
 
         var snapshot = new MediaSnapshot(
             HasSession: true,
@@ -475,6 +482,7 @@ public sealed class MediaSessionService : IDisposable
         {
             TimelineUpdatedAt = timelineUpdatedAt,
             HasReliableTimelineUpdatedAt = hasReliableTimelineUpdatedAt,
+            PlaybackRate = playbackRate,
             CoverArtFingerprint = coverArt.Fingerprint,
             SessionCoverArtFingerprint = coverArt.Fingerprint,
             Genres = genres

@@ -24,6 +24,8 @@ public sealed record MediaSnapshot(
 
     public bool HasReliableTimelineUpdatedAt { get; init; }
 
+    public double PlaybackRate { get; init; } = 1.0;
+
     public string CoverArtFingerprint { get; init; } = string.Empty;
 
     /// <summary>

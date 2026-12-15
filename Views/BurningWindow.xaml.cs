@@ -24,7 +24,7 @@ public partial class BurningWindow : GlassToolWindow
     private readonly ImageArtworkLoader _artworkLoader;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly MusicBrainzService _musicBrainzService = new();
-    private readonly LyricsService _lyricsService = LyricsService.CreateLrclibOnly();
+    private readonly LyricsService _lyricsService = new();
     private readonly BitmapSource _placeholderArtwork;
     private readonly BitmapSource _defaultDiscArtwork;
     private CancellationTokenSource? _operationCts;
@@ -483,6 +483,7 @@ public partial class BurningWindow : GlassToolWindow
         var lookupArtist = _draft.Artist;
         var lookupAlbum = _draft.Album;
         var lyricsProvider = SettingsService.Settings.Behavior.BurnLyricsProvider;
+        var (useMusicBrainzRefinement, targetLyricsProvider, providerLabel) = ResolveBurnLyricsStrategy(lyricsProvider);
 
         BeginOperation();
         var cancellationToken = _operationCts!.Token;
@@ -510,12 +511,13 @@ public partial class BurningWindow : GlassToolWindow
             progressBrush: Brushes.LightSeaGreen);
         progressWindow.ContentRendered += async (_, _) =>
         {
-            Task<LyricsResult>? directLyricsTask = lyricsProvider == BurnLyricsProvider.Lrclib
+            Task<LyricsResult>? directLyricsTask = !useMusicBrainzRefinement
                 ? _lyricsService.GetLyricsAsync(
                     lookupTitle,
                     lookupArtist,
                     lookupAlbum,
                     _draft.Duration,
+                    targetLyricsProvider,
                     fetchToken)
                 : null;
             try
@@ -563,6 +565,7 @@ public partial class BurningWindow : GlassToolWindow
                         PreferFetched(result?.Artist, lookupArtist),
                         PreferFetched(result?.Album, lookupAlbum),
                         _draft.Duration,
+                        targetLyricsProvider,
                         fetchToken);
                 }
             }
@@ -576,7 +579,7 @@ public partial class BurningWindow : GlassToolWindow
             }
             catch (Exception ex)
             {
-                lyricsError = CreateFetchConnectionError("LRCLIB", ex);
+                lyricsError = CreateFetchConnectionError(providerLabel, ex);
             }
             finally
             {
@@ -613,19 +616,22 @@ public partial class BurningWindow : GlassToolWindow
             var lyricsApplied = ApplyFetchedLyrics(lyricsResult);
             if (!metadataApplied && !lyricsApplied)
             {
-                ShowFetchNotFound(metadataError, lyricsError, lyricsResult);
+                ShowFetchNotFound(metadataError, lyricsError, lyricsResult, providerLabel);
                 return;
             }
 
             UpdateDirtyState();
             await RefreshArtworkUiAsync();
+            var matchedLyricsSource = string.IsNullOrWhiteSpace(lyricsResult?.TrackInfo?.SourceName)
+                ? providerLabel
+                : lyricsResult.TrackInfo.SourceName;
             var confirmationMessage = (metadataApplied, lyricsApplied) switch
             {
-                (true, true) => "Song data was fetched from MusicBrainz and lyrics were fetched from LRCLIB.",
+                (true, true) => $"Song data was fetched from MusicBrainz and lyrics were fetched from {matchedLyricsSource}.",
                 (true, false) when lyricsResult?.Status == LyricsStatus.Instrumental =>
-                    "Song data was fetched from MusicBrainz. LRCLIB marks this track as instrumental.",
-                (true, false) => "Song data was fetched from MusicBrainz. LRCLIB did not return lyrics.",
-                _ => "Lyrics were fetched from LRCLIB. MusicBrainz did not return a confident metadata match."
+                    $"Song data was fetched from MusicBrainz. {matchedLyricsSource} marks this track as instrumental.",
+                (true, false) => $"Song data was fetched from MusicBrainz. {providerLabel} did not return lyrics.",
+                _ => $"Lyrics were fetched from {matchedLyricsSource}. MusicBrainz did not return a confident metadata match."
             };
             if (lyricsResult?.Status == LyricsStatus.Instrumental)
             {
@@ -1082,10 +1088,24 @@ public partial class BurningWindow : GlassToolWindow
         }));
     }
 
+    internal static (bool UseMusicBrainzRefinement, PlayerLyricsProvider LyricsProvider, string ProviderLabel)
+        ResolveBurnLyricsStrategy(BurnLyricsProvider burnLyricsProvider)
+    {
+        return burnLyricsProvider switch
+        {
+            BurnLyricsProvider.Lrclib => (false, PlayerLyricsProvider.Lrclib, "LRCLIB"),
+            BurnLyricsProvider.LyricsPlus => (false, PlayerLyricsProvider.LyricsPlus, "LyricsPlus"),
+            BurnLyricsProvider.MusicBrainzLrclib => (true, PlayerLyricsProvider.Lrclib, "LRCLIB"),
+            BurnLyricsProvider.MusicBrainzLyricsPlus => (true, PlayerLyricsProvider.LyricsPlus, "LyricsPlus"),
+            _ => (true, PlayerLyricsProvider.Auto, "LyricsPlus / LRCLIB")
+        };
+    }
+
     private void ShowFetchNotFound(
         Exception? metadataError,
         Exception? lyricsError,
-        LyricsResult? lyricsResult)
+        LyricsResult? lyricsResult,
+        string providerLabel)
     {
         var messages = new List<string>
         {
@@ -1096,15 +1116,18 @@ public partial class BurningWindow : GlassToolWindow
 
         if (lyricsError is not null)
         {
-            messages.Add($"LRCLIB: {lyricsError.Message}");
+            messages.Add($"{providerLabel}: {lyricsError.Message}");
         }
         else if (lyricsResult?.Status == LyricsStatus.Instrumental)
         {
-            messages.Add("LRCLIB marks this track as instrumental.");
+            var sourceLabel = string.IsNullOrWhiteSpace(lyricsResult.TrackInfo?.SourceName)
+                ? providerLabel
+                : lyricsResult.TrackInfo.SourceName;
+            messages.Add($"{sourceLabel} marks this track as instrumental.");
         }
         else
         {
-            messages.Add("LRCLIB did not find lyrics for this track.");
+            messages.Add($"{providerLabel} did not find lyrics for this track.");
         }
 
         var message = string.Join(Environment.NewLine, messages);

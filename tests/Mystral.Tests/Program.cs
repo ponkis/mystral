@@ -45,9 +45,11 @@ internal static class Program
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
             ("local scrobble cache adds, removes, caps, and tolerates corrupt files", LocalScrobbleCacheServiceTests.ManagesHistory),
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
+            ("media timeline prevents pause-resume leaps, stale-timestamp drift, and track carryover", PlaybackTimelineStabilizerTests.PreventsDriftOnPauseResumeStaleTimestampsAndTrackChanges),
             ("lyrics service exact-matches, searches, ranks, parses, and caches results", LyricsServiceTests.FetchesExactOrBestLyricsAndCaches),
             ("lyrics service normalizes Apple Music media-session metadata", LyricsServiceTests.NormalizesAppleMusicMetadata),
             ("lyrics service prefers confident multi-singer LyricsPlus results and falls back to LRCLIB", LyricsServiceTests.PrefersMultiSingerLyricsPlusAndFallsBackToLrclib),
+            ("lyrics service honors explicit player/burn provider selections and Auto duration bounds", LyricsServiceTests.HonorsPlayerAndBurnProviderSelections),
             ("animated artwork parses playlists, prefers H.264, and keys by album", AnimatedArtworkServiceTests.ParsesPlaylistsAndKeys),
             ("Last.fm service validates, fetches, scrobbles, signs, and caches", LastFmServiceTests.UsesLastFmApiSafely),
             ("Last.fm service stops asking once Last.fm rejects the API key", LastFmServiceTests.StopsWhenKeyIsRefused),
@@ -111,7 +113,8 @@ internal static class Program
             ("Discord Application ID HTTP validation classifies valid, invalid, and unavailable responses", DiscordRichPresenceTests.HttpApplicationValidatorClassifiesValidInvalidAndUnavailable),
             ("Discord Rich Presence pauses when Discord is down or App ID is invalid and recovers on recheck", DiscordRichPresenceTests.ServicePausesOnInvalidOrUnavailableAppIdAndRecoversOnRecheck),
             ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs),
-            ("glass tool windows enforce non-topmost taskbar defaults, transparency sync, and gallery identity", GlassToolWindowTests.EnforcesSharedToolWindowDefaultsAndSync)
+            ("glass tool windows enforce non-topmost taskbar defaults, transparency sync, and gallery identity", GlassToolWindowTests.EnforcesSharedToolWindowDefaultsAndSync),
+            ("scrobbling server rows render separators only between multiple servers", ScrobblingRowSeparatorTests.SeparatorsAppearOnlyBetweenMultipleServers)
         };
 
         var failures = new List<string>();
@@ -796,13 +799,35 @@ static class AppSettingsServiceTests
         var invalidProviderPath = Path.Combine(temp.Path, "invalid-provider-settings.json");
         File.WriteAllText(
             invalidProviderPath,
-            """{"Behavior":{"BurnLyricsProvider":999},"Appearance":{"PlayerThemeColor":"#12345678","GlassTransparency":250}}""");
+            """{"Behavior":{"PlayerLyricsProvider":999,"BurnLyricsProvider":999,"DefaultLyricOffsetSeconds":120.5},"Appearance":{"PlayerThemeColor":"#12345678","GlassTransparency":250}}""");
         var invalidProvider = new AppSettingsService(
             invalidProviderPath,
             new MemorySecureCredentialStore());
         Check.Equal(
+            PlayerLyricsProvider.Auto,
+            invalidProvider.Settings.Behavior.PlayerLyricsProvider);
+        Check.Equal(
             BurnLyricsProvider.MusicBrainzAssisted,
             invalidProvider.Settings.Behavior.BurnLyricsProvider);
+        Check.Equal(
+            LyricOffsetStore.MaxOffsetSeconds,
+            invalidProvider.Settings.Behavior.DefaultLyricOffsetSeconds);
+
+        var customLyricsSettingsPath = Path.Combine(temp.Path, "custom-lyrics-settings.json");
+        var customLyricsService = new AppSettingsService(customLyricsSettingsPath, new MemorySecureCredentialStore());
+        customLyricsService.Save(new AppSettings
+        {
+            Behavior = new BehaviorSettings
+            {
+                PlayerLyricsProvider = PlayerLyricsProvider.LyricsPlus,
+                BurnLyricsProvider = BurnLyricsProvider.MusicBrainzLyricsPlus,
+                DefaultLyricOffsetSeconds = -0.75
+            }
+        });
+        var reloadedLyrics = new AppSettingsService(customLyricsSettingsPath, new MemorySecureCredentialStore());
+        Check.Equal(PlayerLyricsProvider.LyricsPlus, reloadedLyrics.Settings.Behavior.PlayerLyricsProvider);
+        Check.Equal(BurnLyricsProvider.MusicBrainzLyricsPlus, reloadedLyrics.Settings.Behavior.BurnLyricsProvider);
+        Check.Equal(-0.75, reloadedLyrics.Settings.Behavior.DefaultLyricOffsetSeconds);
         // Settings saved before the option existed keep the online-cover default.
         Check.True(invalidProvider.Settings.Behavior.PreferOnlineCoverArt);
         Check.Equal(string.Empty, invalidProvider.Settings.Appearance.PlayerThemeColor);
@@ -2788,6 +2813,92 @@ static class PlaybackTimelineStabilizerTests
                 observedAt: start + TimeSpan.FromSeconds(2)));
         Check.False(staleEndReading.LastObservationWasPlaybackRestart);
     }
+
+    public static void PreventsDriftOnPauseResumeStaleTimestampsAndTrackChanges()
+    {
+        var start = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+        var duration = TimeSpan.FromMinutes(4);
+
+        // 1. Pause + resume while GSMTC keeps the original track-start packet must
+        // stay frozen during pause (never snapping back to 0:00) and never inject
+        // the paused gap when playback resumes.
+        var pauseResume = new PlaybackTimelineStabilizer();
+        Check.Equal(
+            TimeSpan.Zero,
+            pauseResume.Observe("apple|song", true, TimeSpan.Zero, duration, true, start, true, start));
+        Check.Equal(
+            TimeSpan.FromSeconds(20),
+            pauseResume.Observe("apple|song", true, TimeSpan.Zero, duration, false, start, true, start + TimeSpan.FromSeconds(20)));
+        Check.Equal(
+            TimeSpan.FromSeconds(20),
+            pauseResume.Observe("apple|song", true, TimeSpan.Zero, duration, false, start, true, start + TimeSpan.FromSeconds(24)));
+        Check.Equal(
+            TimeSpan.FromSeconds(20),
+            pauseResume.Observe("apple|song", true, TimeSpan.Zero, duration, true, start, true, start + TimeSpan.FromSeconds(35)));
+        Check.Equal(
+            TimeSpan.FromSeconds(22),
+            pauseResume.Observe("apple|song", true, TimeSpan.Zero, duration, true, start, true, start + TimeSpan.FromSeconds(37)));
+
+        // 2. Provider advancing Position while leaving LastUpdatedTime frozen must
+        // never double-count elapsed time (2x runaway drift), and mid-song startup
+        // reconciles backward immediately once stale LastUpdatedTime is detected.
+        var staleTimestamp = new PlaybackTimelineStabilizer();
+        Check.Equal(
+            TimeSpan.Zero,
+            staleTimestamp.Observe("apple|drift-song", true, TimeSpan.Zero, duration, true, start, true, start));
+        Check.Equal(
+            TimeSpan.FromSeconds(2),
+            staleTimestamp.Observe("apple|drift-song", true, TimeSpan.FromSeconds(2), duration, true, start, true, start + TimeSpan.FromSeconds(2)));
+        Check.Equal(
+            TimeSpan.FromSeconds(10),
+            staleTimestamp.Observe("apple|drift-song", true, TimeSpan.FromSeconds(10), duration, true, start, true, start + TimeSpan.FromSeconds(10)));
+
+        var midSongStale = new PlaybackTimelineStabilizer();
+        // First observation projects 10s + 10s = 20s; second proves LastUpdatedTime is frozen and snaps back to 12s.
+        Check.Equal(
+            TimeSpan.FromSeconds(20),
+            midSongStale.Observe("apple|mid-song", true, TimeSpan.FromSeconds(10), duration, true, start, true, start + TimeSpan.FromSeconds(10)));
+        Check.Equal(
+            TimeSpan.FromSeconds(12),
+            midSongStale.Observe("apple|mid-song", true, TimeSpan.FromSeconds(12), duration, true, start, true, start + TimeSpan.FromSeconds(12)));
+        Check.True(midSongStale.LastObservationCorrectedBackward);
+
+        // 3. Stale outgoing-track timeline carryover on track change must not anchor
+        // the incoming track at the previous song's timestamp.
+        var carryover = new PlaybackTimelineStabilizer();
+        var t165 = start + TimeSpan.FromSeconds(165);
+        Check.Equal(
+            TimeSpan.FromSeconds(165),
+            carryover.Observe("apple|song-a", true, TimeSpan.FromSeconds(165), duration, true, t165, true, t165));
+        Check.Equal(
+            TimeSpan.Zero,
+            carryover.Observe("apple|song-b", true, TimeSpan.FromSeconds(165), duration, true, t165, true, t165 + TimeSpan.FromSeconds(1)));
+        Check.Equal(
+            TimeSpan.FromSeconds(1),
+            carryover.Observe("apple|song-b", true, TimeSpan.FromSeconds(165), duration, true, t165, true, t165 + TimeSpan.FromSeconds(2)));
+        Check.Equal(
+            TimeSpan.FromSeconds(2),
+            carryover.Observe("apple|song-b", true, TimeSpan.FromSeconds(2), duration, true, t165 + TimeSpan.FromSeconds(3), true, t165 + TimeSpan.FromSeconds(3)));
+
+        // 4. PlaybackRate scales projected elapsed time cleanly.
+        var rated = new PlaybackTimelineStabilizer();
+        Check.Equal(
+            TimeSpan.FromSeconds(10),
+            rated.Observe("chrome|speed", true, TimeSpan.FromSeconds(10), duration, true, start, true, start, playbackRate: 1.5));
+        Check.Equal(
+            TimeSpan.FromSeconds(25),
+            rated.GetPosition(start + TimeSpan.FromSeconds(10)));
+
+        // 5. Sub-second future clock skew stays reliable and clamps to observedAt.
+        var slightlyAhead = start + TimeSpan.FromMilliseconds(250);
+        var resolved = PlaybackTimelineStabilizer.ResolveSourceAnchorTimestamp(
+            slightlyAhead,
+            start,
+            duration,
+            out var aheadReliable);
+        Check.True(aheadReliable);
+        Check.Equal(start, resolved);
+    }
 }
 
 static class LyricsServiceTests
@@ -3173,6 +3284,90 @@ static class LyricsServiceTests
                 .GetAwaiter()
                 .GetResult());
         Check.Equal(0, cancelLrclibCalls);
+    }
+
+    public static void HonorsPlayerAndBurnProviderSelections()
+    {
+        var lrclibCalls = 0;
+        var lyricsPlusCalls = 0;
+        var lrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            lrclibCalls++;
+            return Json(new
+            {
+                id = 20,
+                trackName = "Song",
+                artistName = "Artist",
+                albumName = "Album",
+                duration = 200d,
+                instrumental = false,
+                plainLyrics = "LRCLIB plain",
+                syncedLyrics = "[00:05.00]From LRCLIB"
+            });
+        });
+        var lyricsPlusHandler = new FakeHttpMessageHandler(_ =>
+        {
+            lyricsPlusCalls++;
+            // Duration is 208s (8s off from 200s): rejected in Auto (<=5s) so Auto falls back to LRCLIB,
+            // but accepted when LyricsPlus is explicitly selected (<=12s).
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {
+                      "type": "Word",
+                      "metadata": {
+                        "source": "Apple",
+                        "title": "Song",
+                        "artist": "Artist",
+                        "album": "Album",
+                        "totalDuration": "3:28.000",
+                        "agents": { "v1": { "type": "person", "alias": "v1" } }
+                      },
+                      "lyrics": [
+                        { "time": 5000, "duration": 1200, "text": "From LyricsPlus", "element": { "singer": "v1" } }
+                      ]
+                    }
+                    """, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var service = new LyricsService(new HttpClient(lrclibHandler), new HttpClient(lyricsPlusHandler));
+        var track = Snapshot("Song", "Artist", "Album", TimeSpan.FromSeconds(200));
+
+        // Explicit LRCLIB skips LyricsPlus completely.
+        var lrclibOnly = service.GetLyricsAsync(track, PlayerLyricsProvider.Lrclib, CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(0, lyricsPlusCalls);
+        Check.Equal(1, lrclibCalls);
+        Check.Equal("LRCLIB", lrclibOnly.TrackInfo!.SourceName);
+
+        // Auto rejects the 8s-mismatched LyricsPlus master and falls back cleanly to LRCLIB.
+        var autoResult = service.GetLyricsAsync(track, PlayerLyricsProvider.Auto, CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(1, lyricsPlusCalls);
+        Check.Equal(2, lrclibCalls);
+        Check.Equal("LRCLIB", autoResult.TrackInfo!.SourceName);
+
+        // Explicit LyricsPlus uses LyricsPlus without falling back to LRCLIB and caches separately.
+        var explicitPlus = service.GetLyricsAsync(track, PlayerLyricsProvider.LyricsPlus, CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(2, lyricsPlusCalls);
+        Check.Equal(2, lrclibCalls);
+        Check.Equal("LyricsPlus (Apple Music)", explicitPlus.TrackInfo!.SourceName);
+        Check.Equal("From LyricsPlus", explicitPlus.SyncedLines.Single().Text);
+
+        // Explicit LyricsPlus returns NotFound on 404 without querying LRCLIB.
+        var noFallbackLrclibCalls = 0;
+        using var plusOnlyMissing = new LyricsService(
+            new HttpClient(new FakeHttpMessageHandler(_ => { noFallbackLrclibCalls++; return new HttpResponseMessage(HttpStatusCode.NotFound); })),
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound))));
+        var notFound = plusOnlyMissing.GetLyricsAsync(track, PlayerLyricsProvider.LyricsPlus, CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(LyricsStatus.NotFound, notFound.Status);
+        Check.Equal(0, noFallbackLrclibCalls);
+
+        // Burn lyrics strategy maps all five BurnLyricsProvider options cleanly.
+        Check.Equal((true, PlayerLyricsProvider.Auto, "LyricsPlus / LRCLIB"), BurningWindow.ResolveBurnLyricsStrategy(BurnLyricsProvider.MusicBrainzAssisted));
+        Check.Equal((true, PlayerLyricsProvider.LyricsPlus, "LyricsPlus"), BurningWindow.ResolveBurnLyricsStrategy(BurnLyricsProvider.MusicBrainzLyricsPlus));
+        Check.Equal((true, PlayerLyricsProvider.Lrclib, "LRCLIB"), BurningWindow.ResolveBurnLyricsStrategy(BurnLyricsProvider.MusicBrainzLrclib));
+        Check.Equal((false, PlayerLyricsProvider.LyricsPlus, "LyricsPlus"), BurningWindow.ResolveBurnLyricsStrategy(BurnLyricsProvider.LyricsPlus));
+        Check.Equal((false, PlayerLyricsProvider.Lrclib, "LRCLIB"), BurningWindow.ResolveBurnLyricsStrategy(BurnLyricsProvider.Lrclib));
     }
 
     private static Dictionary<string, string> ParseQuery(Uri uri)
@@ -9921,6 +10116,21 @@ sealed class TempDir : IDisposable
         catch
         {
         }
+    }
+}
+
+static class ScrobblingRowSeparatorTests
+{
+    public static void SeparatorsAppearOnlyBetweenMultipleServers()
+    {
+        Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(0, 0));
+        Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(0, 1));
+        Check.True(SettingsWindow.ShouldShowScrobblingRowSeparator(0, 2));
+        Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(1, 2));
+        Check.True(SettingsWindow.ShouldShowScrobblingRowSeparator(0, 3));
+        Check.True(SettingsWindow.ShouldShowScrobblingRowSeparator(1, 3));
+        Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(2, 3));
+        Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(-1, 2));
     }
 }
 

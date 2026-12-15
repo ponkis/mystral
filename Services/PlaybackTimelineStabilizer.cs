@@ -8,20 +8,31 @@ internal sealed class PlaybackTimelineStabilizer
     private static readonly TimeSpan SeekConfirmationGuard = TimeSpan.FromMilliseconds(650);
     private static readonly TimeSpan SeekProtectionWindow = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan SeekMovementBias = TimeSpan.FromMilliseconds(125);
+    private static readonly TimeSpan StaleTimestampMovementThreshold = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan SmallForwardJitterDeadband = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan TrackCarryoverMinimumPosition = TimeSpan.FromSeconds(1);
 
     private string _mediaKey = string.Empty;
     private TimeSpan _anchorPosition;
     private TimeSpan _duration;
     private DateTimeOffset _anchorAt;
     private bool _isPlaying;
+    private double _playbackRate = 1.0;
     private bool _hasAnchor;
     private TimelineObservation? _latestObservation;
     private PendingSeek? _pendingSeek;
     private TimelineObservation? _backwardCandidate;
     private TimelineObservation? _restartCandidate;
+    private SourcePacket? _lastAcceptedSource;
+    private SourcePacket? _lastObservedSource;
+    private SourcePacket? _previousTrackSource;
+    private SourcePacket? _carriedOverStaleSource;
+    private bool _sourceTimestampIsStale;
+    private DateTimeOffset? _resumedAt;
 
     public TimeSpan Duration => _hasAnchor ? _duration : TimeSpan.Zero;
     public bool LastObservationWasPlaybackRestart { get; private set; }
+    public bool LastObservationCorrectedBackward { get; private set; }
 
     public static bool IsPlaybackRestart(
         TimeSpan previousPosition,
@@ -50,14 +61,18 @@ internal sealed class PlaybackTimelineStabilizer
         bool isPlaying,
         DateTimeOffset timelineUpdatedAt,
         bool hasReliableTimelineUpdatedAt,
-        DateTimeOffset observedAt)
+        DateTimeOffset observedAt,
+        double playbackRate = 1.0)
     {
         LastObservationWasPlaybackRestart = false;
+        LastObservationCorrectedBackward = false;
         if (!hasSession || string.IsNullOrWhiteSpace(mediaKey))
         {
             Reset();
             return TimeSpan.Zero;
         }
+
+        playbackRate = NormalizePlaybackRate(playbackRate);
 
         if (duration <= TimeSpan.Zero)
         {
@@ -68,54 +83,240 @@ internal sealed class PlaybackTimelineStabilizer
             }
 
             var preservedPosition = GetPosition(observedAt);
-            SetAnchor(mediaKey, preservedPosition, _duration, isPlaying, observedAt);
+            SetAnchor(mediaKey, preservedPosition, _duration, isPlaying, observedAt, playbackRate);
             return preservedPosition;
         }
 
         var rawPosition = Clamp(position, duration);
-        position = ProjectSourcePosition(
+        var currentPacket = new SourcePacket(
             rawPosition,
-            duration,
-            isPlaying,
-            timelineUpdatedAt,
-            observedAt);
-        var observation = new TimelineObservation(
-            mediaKey,
-            rawPosition,
-            position,
-            duration,
-            isPlaying,
             timelineUpdatedAt,
             hasReliableTimelineUpdatedAt,
-            observedAt);
-        _latestObservation = observation;
+            duration,
+            playbackRate);
 
         if (!_hasAnchor || !string.Equals(_mediaKey, mediaKey, StringComparison.Ordinal))
         {
+            if (_hasAnchor && _lastObservedSource is { } previousSource)
+            {
+                _previousTrackSource = previousSource;
+            }
+
             _pendingSeek = null;
             _backwardCandidate = null;
             _restartCandidate = null;
-            SetAnchor(mediaKey, position, duration, isPlaying, observedAt);
-            return position;
+            _sourceTimestampIsStale = false;
+            _resumedAt = null;
+            _carriedOverStaleSource = null;
+            _lastAcceptedSource = null;
+            _lastObservedSource = currentPacket;
+
+            // GSMTC often publishes a new track's metadata before resetting its
+            // timeline properties; ignore an exact carryover of the previous
+            // track's position/timestamp and start cleanly at 0:00.
+            if (_previousTrackSource is { HasReliableTimelineUpdatedAt: true } prevTrack
+                && hasReliableTimelineUpdatedAt
+                && timelineUpdatedAt == prevTrack.TimelineUpdatedAt
+                && rawPosition == prevTrack.RawPosition
+                && rawPosition > TrackCarryoverMinimumPosition)
+            {
+                _carriedOverStaleSource = currentPacket;
+                SetAnchor(mediaKey, TimeSpan.Zero, duration, isPlaying, observedAt, playbackRate);
+                _latestObservation = new TimelineObservation(
+                    mediaKey,
+                    TimeSpan.Zero,
+                    TimeSpan.Zero,
+                    duration,
+                    isPlaying,
+                    observedAt,
+                    HasReliableTimelineUpdatedAt: false,
+                    observedAt,
+                    playbackRate,
+                    SourceTimestampIsStale: false);
+                return TimeSpan.Zero;
+            }
+
+            var initialProjected = ProjectSourcePosition(
+                rawPosition,
+                duration,
+                isPlaying,
+                timelineUpdatedAt,
+                observedAt,
+                playbackRate);
+            _lastAcceptedSource = currentPacket;
+            _latestObservation = new TimelineObservation(
+                mediaKey,
+                rawPosition,
+                initialProjected,
+                duration,
+                isPlaying,
+                timelineUpdatedAt,
+                hasReliableTimelineUpdatedAt,
+                observedAt,
+                playbackRate,
+                SourceTimestampIsStale: false);
+            SetAnchor(mediaKey, initialProjected, duration, isPlaying, observedAt, playbackRate);
+            return initialProjected;
         }
 
         var displayedPosition = GetPosition(observedAt);
+
+        if (_carriedOverStaleSource is { } carried)
+        {
+            if (carried.RawPosition == rawPosition && carried.TimelineUpdatedAt == timelineUpdatedAt)
+            {
+                _lastObservedSource = currentPacket;
+                SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt, playbackRate);
+                return displayedPosition;
+            }
+
+            _carriedOverStaleSource = null;
+        }
+
+        // Detect providers (including Apple Music for Windows) that advance
+        // timeline.Position while leaving LastUpdatedTime frozen. Projecting
+        // elapsed time on top of an already-advancing Position causes 2x drift.
+        var justDetectedStale = false;
+        if (hasReliableTimelineUpdatedAt && _lastObservedSource is { HasReliableTimelineUpdatedAt: true } prevObs)
+        {
+            if (timelineUpdatedAt != prevObs.TimelineUpdatedAt)
+            {
+                _sourceTimestampIsStale = false;
+            }
+            else if (Distance(rawPosition, prevObs.RawPosition) >= StaleTimestampMovementThreshold)
+            {
+                justDetectedStale = !_sourceTimestampIsStale;
+                _sourceTimestampIsStale = true;
+            }
+        }
+        else if (!hasReliableTimelineUpdatedAt)
+        {
+            _sourceTimestampIsStale = false;
+        }
+
+        _lastObservedSource = currentPacket;
+
+        var justPaused = _isPlaying && !isPlaying;
+        var justResumed = !_isPlaying && isPlaying;
+        if (justPaused)
+        {
+            _resumedAt = null;
+        }
+        else if (justResumed)
+        {
+            _resumedAt = observedAt;
+        }
+
+        TimeSpan projectedPosition;
+        if (!isPlaying)
+        {
+            projectedPosition = rawPosition;
+        }
+        else if (_sourceTimestampIsStale || !hasReliableTimelineUpdatedAt)
+        {
+            projectedPosition = rawPosition;
+        }
+        else if (_resumedAt is { } resumedAt && timelineUpdatedAt < resumedAt)
+        {
+            // Never project dead paused time across a pause/resume boundary.
+            projectedPosition = ProjectSourcePosition(
+                rawPosition,
+                duration,
+                isPlaying: true,
+                sourceUpdatedAt: resumedAt,
+                observedAt: observedAt,
+                playbackRate: playbackRate);
+        }
+        else
+        {
+            projectedPosition = ProjectSourcePosition(
+                rawPosition,
+                duration,
+                isPlaying: true,
+                sourceUpdatedAt: timelineUpdatedAt,
+                observedAt: observedAt,
+                playbackRate: playbackRate);
+        }
+
+        var effectiveReliableTimestamp = hasReliableTimelineUpdatedAt && !_sourceTimestampIsStale;
+        var observation = new TimelineObservation(
+            mediaKey,
+            rawPosition,
+            projectedPosition,
+            duration,
+            isPlaying,
+            timelineUpdatedAt,
+            effectiveReliableTimestamp,
+            observedAt,
+            playbackRate,
+            _sourceTimestampIsStale);
+        _latestObservation = observation;
+
+        var sameSourceAsAccepted = _lastAcceptedSource is { } accepted
+            && accepted.HasSamePositionAndTimestamp(rawPosition, timelineUpdatedAt, hasReliableTimelineUpdatedAt);
+
+        // When GSMTC repeats the exact same unchanged timeline packet across a
+        // poll, pause, or resume, keep our monotonic local clock instead of
+        // snapping back to a stale paused position or injecting paused time.
+        if (sameSourceAsAccepted
+            && _pendingSeek is null
+            && _backwardCandidate is null
+            && _restartCandidate is null
+            && !justDetectedStale)
+        {
+            SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt, playbackRate);
+            return displayedPosition;
+        }
+
+        // If playback just resumed and the source still reports an older
+        // pre-resume timestamp near the previous position, continue smoothly
+        // from the paused display position until a post-resume update arrives.
+        if (justResumed
+            && _pendingSeek is null
+            && _restartCandidate is null
+            && hasReliableTimelineUpdatedAt
+            && _lastAcceptedSource is { HasReliableTimelineUpdatedAt: true } priorAccepted
+            && timelineUpdatedAt <= priorAccepted.TimelineUpdatedAt
+            && Distance(rawPosition, priorAccepted.RawPosition) <= TimeSpan.FromMilliseconds(500))
+        {
+            SetAnchor(mediaKey, displayedPosition, duration, isPlaying: true, observedAt, playbackRate);
+            return displayedPosition;
+        }
+
+        // Immediately reconcile when we just discovered LastUpdatedTime was
+        // stale so earlier double-counted projection does not linger.
+        if (justDetectedStale && _pendingSeek is null)
+        {
+            _backwardCandidate = null;
+            _restartCandidate = null;
+            if (projectedPosition < displayedPosition)
+            {
+                LastObservationCorrectedBackward = true;
+            }
+
+            _lastAcceptedSource = currentPacket;
+            SetAnchor(mediaKey, projectedPosition, duration, isPlaying, observedAt, playbackRate);
+            return projectedPosition;
+        }
+
         if (_pendingSeek is null
-            && IsPlaybackRestart(displayedPosition, position, duration))
+            && IsPlaybackRestart(displayedPosition, projectedPosition, duration))
         {
             if (_restartCandidate is { } restartCandidate
                 && IsCoherentRestartObservation(restartCandidate, observation))
             {
                 LastObservationWasPlaybackRestart = true;
+                LastObservationCorrectedBackward = true;
                 _restartCandidate = null;
                 _backwardCandidate = null;
-                SetAnchor(mediaKey, position, duration, isPlaying, observedAt);
-                return position;
+                _lastAcceptedSource = currentPacket;
+                SetAnchor(mediaKey, projectedPosition, duration, isPlaying, observedAt, playbackRate);
+                return projectedPosition;
             }
 
             _restartCandidate = observation;
             _backwardCandidate = null;
-            SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt);
+            SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt, playbackRate);
             return displayedPosition;
         }
 
@@ -127,9 +328,10 @@ internal sealed class PlaybackTimelineStabilizer
                 pendingSeek.OriginalPosition,
                 pendingSeek.OriginalWasPlaying,
                 seekAge,
-                duration);
-            var targetDistance = Distance(position, displayedPosition);
-            var originalDistance = Distance(position, originalPosition);
+                duration,
+                pendingSeek.OriginalPlaybackRate);
+            var targetDistance = Distance(projectedPosition, displayedPosition);
+            var originalDistance = Distance(projectedPosition, originalPosition);
             var seekDistance = Distance(pendingSeek.TargetPosition, pendingSeek.OriginalPosition);
             var movedTowardTarget = seekDistance <= SeekMovementBias
                 || targetDistance + SeekMovementBias < originalDistance;
@@ -143,7 +345,7 @@ internal sealed class PlaybackTimelineStabilizer
             }
             else if (seekAge <= SeekProtectionWindow)
             {
-                SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt);
+                SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt, playbackRate);
                 return displayedPosition;
             }
             else
@@ -152,25 +354,44 @@ internal sealed class PlaybackTimelineStabilizer
             }
         }
 
-        if (position < displayedPosition && (_isPlaying || isPlaying))
+        if (projectedPosition < displayedPosition && (_isPlaying || isPlaying))
         {
             if (_backwardCandidate is not { } candidate
                 || !IsCoherentBackwardObservation(candidate, observation))
             {
                 _backwardCandidate = observation;
-                SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt);
+                SetAnchor(mediaKey, displayedPosition, duration, isPlaying, observedAt, playbackRate);
                 return displayedPosition;
             }
 
             _backwardCandidate = null;
+            LastObservationCorrectedBackward = true;
         }
         else
         {
             _backwardCandidate = null;
+            if (projectedPosition < displayedPosition)
+            {
+                LastObservationCorrectedBackward = true;
+            }
         }
 
-        SetAnchor(mediaKey, position, duration, isPlaying, observedAt);
-        return position;
+        // Ignore tiny sub-100ms forward IPC wobble while continuously playing
+        // so karaoke sweep stays smooth while true drift still converges fast.
+        if (_isPlaying
+            && isPlaying
+            && _pendingSeek is null
+            && projectedPosition > displayedPosition
+            && projectedPosition - displayedPosition <= SmallForwardJitterDeadband)
+        {
+            _lastAcceptedSource = currentPacket;
+            SetAnchor(mediaKey, displayedPosition, duration, isPlaying: true, observedAt, playbackRate);
+            return displayedPosition;
+        }
+
+        _lastAcceptedSource = currentPacket;
+        SetAnchor(mediaKey, projectedPosition, duration, isPlaying, observedAt, playbackRate);
+        return projectedPosition;
     }
 
     public TimeSpan BeginSeek(
@@ -178,27 +399,34 @@ internal sealed class PlaybackTimelineStabilizer
         TimeSpan targetPosition,
         TimeSpan duration,
         bool isPlaying,
-        DateTimeOffset startedAt)
+        DateTimeOffset startedAt,
+        double playbackRate = 1.0)
     {
         if (string.IsNullOrWhiteSpace(mediaKey) || duration <= TimeSpan.Zero)
         {
             return TimeSpan.Zero;
         }
 
+        playbackRate = NormalizePlaybackRate(playbackRate);
         var originalPosition = _hasAnchor && string.Equals(_mediaKey, mediaKey, StringComparison.Ordinal)
             ? GetPosition(startedAt)
             : TimeSpan.Zero;
         var originalWasPlaying = _hasAnchor && _isPlaying;
+        var originalRate = _hasAnchor ? _playbackRate : 1.0;
         targetPosition = Clamp(targetPosition, duration);
 
-        SetAnchor(mediaKey, targetPosition, duration, isPlaying, startedAt);
+        SetAnchor(mediaKey, targetPosition, duration, isPlaying, startedAt, playbackRate);
         _backwardCandidate = null;
         _restartCandidate = null;
+        _carriedOverStaleSource = null;
+        _resumedAt = isPlaying ? startedAt : null;
         LastObservationWasPlaybackRestart = false;
+        LastObservationCorrectedBackward = false;
         _pendingSeek = new PendingSeek(
             TargetPosition: targetPosition,
             OriginalPosition: originalPosition,
             OriginalWasPlaying: originalWasPlaying,
+            OriginalPlaybackRate: originalRate,
             StartedAt: startedAt);
         return targetPosition;
     }
@@ -219,8 +447,13 @@ internal sealed class PlaybackTimelineStabilizer
         }
 
         var elapsed = rejectedAt - latest.ObservedAt;
-        var restoredPosition = Advance(latest.Position, latest.IsPlaying, elapsed, latest.Duration);
-        SetAnchor(latest.MediaKey, restoredPosition, latest.Duration, latest.IsPlaying, rejectedAt);
+        var restoredPosition = Advance(
+            latest.Position,
+            latest.IsPlaying,
+            elapsed,
+            latest.Duration,
+            latest.PlaybackRate);
+        SetAnchor(latest.MediaKey, restoredPosition, latest.Duration, latest.IsPlaying, rejectedAt, latest.PlaybackRate);
     }
 
     public TimeSpan GetPosition(DateTimeOffset now)
@@ -230,7 +463,7 @@ internal sealed class PlaybackTimelineStabilizer
             return TimeSpan.Zero;
         }
 
-        return Advance(_anchorPosition, _isPlaying, now - _anchorAt, _duration);
+        return Advance(_anchorPosition, _isPlaying, now - _anchorAt, _duration, _playbackRate);
     }
 
     public static TimeSpan ProjectSourcePosition(
@@ -238,7 +471,8 @@ internal sealed class PlaybackTimelineStabilizer
         TimeSpan duration,
         bool isPlaying,
         DateTimeOffset sourceUpdatedAt,
-        DateTimeOffset observedAt)
+        DateTimeOffset observedAt,
+        double playbackRate = 1.0)
     {
         position = Clamp(position, duration);
         if (!isPlaying)
@@ -257,7 +491,7 @@ internal sealed class PlaybackTimelineStabilizer
             return position;
         }
 
-        return Clamp(position + elapsed, duration);
+        return Advance(position, true, elapsed, duration, NormalizePlaybackRate(playbackRate));
     }
 
     public static DateTimeOffset ResolveSourceAnchorTimestamp(
@@ -276,13 +510,13 @@ internal sealed class PlaybackTimelineStabilizer
         var maximumCredibleAge = duration > TimeSpan.Zero
             ? duration + TimeSpan.FromMinutes(1)
             : TimeSpan.FromHours(12);
-        if (age < TimeSpan.Zero || age > maximumCredibleAge)
+        if (age < TimeSpan.FromSeconds(-2) || age > maximumCredibleAge)
         {
             return observedAt;
         }
 
         isReliable = true;
-        return sourceUpdatedAt;
+        return age < TimeSpan.Zero ? observedAt : sourceUpdatedAt;
     }
 
     private void SetAnchor(
@@ -290,12 +524,14 @@ internal sealed class PlaybackTimelineStabilizer
         TimeSpan position,
         TimeSpan duration,
         bool isPlaying,
-        DateTimeOffset anchorAt)
+        DateTimeOffset anchorAt,
+        double playbackRate)
     {
         _mediaKey = mediaKey;
         _anchorPosition = Clamp(position, duration);
         _duration = duration;
         _isPlaying = isPlaying;
+        _playbackRate = playbackRate;
         _anchorAt = anchorAt;
         _hasAnchor = true;
     }
@@ -307,23 +543,42 @@ internal sealed class PlaybackTimelineStabilizer
         _duration = TimeSpan.Zero;
         _anchorAt = default;
         _isPlaying = false;
+        _playbackRate = 1.0;
         _hasAnchor = false;
         _latestObservation = null;
         _pendingSeek = null;
         _backwardCandidate = null;
         _restartCandidate = null;
+        _lastAcceptedSource = null;
+        _lastObservedSource = null;
+        _previousTrackSource = null;
+        _carriedOverStaleSource = null;
+        _sourceTimestampIsStale = false;
+        _resumedAt = null;
         LastObservationWasPlaybackRestart = false;
+        LastObservationCorrectedBackward = false;
+    }
+
+    private static double NormalizePlaybackRate(double playbackRate)
+    {
+        return double.IsFinite(playbackRate) && playbackRate is > 0.05 and <= 4.0
+            ? playbackRate
+            : 1.0;
     }
 
     private static TimeSpan Advance(
         TimeSpan position,
         bool isPlaying,
         TimeSpan elapsed,
-        TimeSpan duration)
+        TimeSpan duration,
+        double playbackRate = 1.0)
     {
         if (isPlaying && elapsed > TimeSpan.Zero)
         {
-            position += elapsed;
+            var scaledTicks = Math.Abs(playbackRate - 1.0) < 0.0001
+                ? elapsed.Ticks
+                : (long)Math.Round(elapsed.Ticks * playbackRate);
+            position += TimeSpan.FromTicks(scaledTicks);
         }
 
         return Clamp(position, duration);
@@ -360,9 +615,13 @@ internal sealed class PlaybackTimelineStabilizer
         TimelineObservation candidate,
         TimelineObservation observation)
     {
-        if (!candidate.HasReliableTimelineUpdatedAt
-            || !observation.HasReliableTimelineUpdatedAt
-            || observation.TimelineUpdatedAt < candidate.TimelineUpdatedAt)
+        var hasReliableTimestampPair = candidate.HasReliableTimelineUpdatedAt
+            && observation.HasReliableTimelineUpdatedAt
+            && observation.TimelineUpdatedAt >= candidate.TimelineUpdatedAt;
+        var hasStaleTimestampLivePositionPair = candidate.SourceTimestampIsStale
+            && observation.SourceTimestampIsStale;
+
+        if (!hasReliableTimestampPair && !hasStaleTimestampLivePositionPair)
         {
             return false;
         }
@@ -377,7 +636,8 @@ internal sealed class PlaybackTimelineStabilizer
             candidate.Position,
             candidate.IsPlaying,
             elapsed,
-            observation.Duration);
+            observation.Duration,
+            candidate.PlaybackRate);
         if (Distance(observation.Position, expected) > BackwardReconciliationTolerance)
         {
             return false;
@@ -412,12 +672,34 @@ internal sealed class PlaybackTimelineStabilizer
             candidate.Position,
             candidate.IsPlaying,
             elapsed,
-            observation.Duration);
+            observation.Duration,
+            candidate.PlaybackRate);
         var followsPlayback = Distance(observation.Position, expected)
             <= BackwardReconciliationTolerance;
         var remainsAtStart = Distance(observation.RawPosition, candidate.RawPosition)
             <= BackwardReconciliationTolerance;
         return followsPlayback || remainsAtStart;
+    }
+
+    private sealed record SourcePacket(
+        TimeSpan RawPosition,
+        DateTimeOffset TimelineUpdatedAt,
+        bool HasReliableTimelineUpdatedAt,
+        TimeSpan Duration,
+        double PlaybackRate)
+    {
+        public bool HasSamePositionAndTimestamp(
+            TimeSpan rawPosition,
+            DateTimeOffset timelineUpdatedAt,
+            bool hasReliableTimelineUpdatedAt)
+        {
+            if (RawPosition != rawPosition || HasReliableTimelineUpdatedAt != hasReliableTimelineUpdatedAt)
+            {
+                return false;
+            }
+
+            return !hasReliableTimelineUpdatedAt || TimelineUpdatedAt == timelineUpdatedAt;
+        }
     }
 
     private sealed record TimelineObservation(
@@ -428,11 +710,14 @@ internal sealed class PlaybackTimelineStabilizer
         bool IsPlaying,
         DateTimeOffset TimelineUpdatedAt,
         bool HasReliableTimelineUpdatedAt,
-        DateTimeOffset ObservedAt);
+        DateTimeOffset ObservedAt,
+        double PlaybackRate,
+        bool SourceTimestampIsStale);
 
     private sealed record PendingSeek(
         TimeSpan TargetPosition,
         TimeSpan OriginalPosition,
         bool OriginalWasPlaying,
+        double OriginalPlaybackRate,
         DateTimeOffset StartedAt);
 }

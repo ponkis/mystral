@@ -13,17 +13,24 @@ public partial class MainWindow
 {
     private readonly LyricOffsetStore _lyricOffsetStore = new();
     private TimeSpan _currentLyricOffset = TimeSpan.Zero;
+    private TimeSpan _lastAppliedDefaultLyricOffset = TimeSpan.Zero;
     private bool _wasLyricOffsetEnabled;
 
     private bool IsLyricOffsetFeatureEnabled =>
         _settingsService.Settings.Behavior.ShowLyricOffsetOverlay;
 
+    private TimeSpan DefaultLyricOffset =>
+        LyricOffsetStore.NormalizeOffset(
+            TimeSpan.FromSeconds(_settingsService.Settings.Behavior.DefaultLyricOffsetSeconds));
+
     private TimeSpan ActiveLyricOffset =>
-        IsLyricOffsetFeatureEnabled ? _currentLyricOffset : TimeSpan.Zero;
+        LyricOffsetStore.NormalizeOffset(
+            DefaultLyricOffset + (IsLyricOffsetFeatureEnabled ? _currentLyricOffset : TimeSpan.Zero));
 
     private void InitializeLyricOffsetOverlays()
     {
         _wasLyricOffsetEnabled = IsLyricOffsetFeatureEnabled;
+        _lastAppliedDefaultLyricOffset = DefaultLyricOffset;
         foreach (var overlay in GetLyricOffsetOverlays())
         {
             overlay.StepRequested += LyricOffsetOverlay_StepRequested;
@@ -52,10 +59,10 @@ public partial class MainWindow
 
     private void SyncLyricOffsetOverlays()
     {
-        var activeOffset = ActiveLyricOffset;
+        var trackOffset = IsLyricOffsetFeatureEnabled ? _currentLyricOffset : TimeSpan.Zero;
         foreach (var overlay in GetLyricOffsetOverlays())
         {
-            overlay.SetOffset(activeOffset);
+            overlay.SetOffset(trackOffset);
         }
     }
 
@@ -105,17 +112,25 @@ public partial class MainWindow
     private void HandleLyricOffsetSettingsChanged()
     {
         var enabled = IsLyricOffsetFeatureEnabled;
-        if (enabled == _wasLyricOffsetEnabled)
+        var defaultOffset = DefaultLyricOffset;
+        var enabledChanged = enabled != _wasLyricOffsetEnabled;
+        var defaultOffsetChanged = defaultOffset != _lastAppliedDefaultLyricOffset;
+        if (!enabledChanged && !defaultOffsetChanged)
         {
             UpdateAllLyricOffsetOverlayVisibility();
             return;
         }
 
         _wasLyricOffsetEnabled = enabled;
-        _currentLyricOffset = enabled && !string.IsNullOrWhiteSpace(_lyricsTrackKey)
-            ? _lyricOffsetStore.GetOffset(_lyricsTrackKey)
-            : TimeSpan.Zero;
-        SyncLyricOffsetOverlays();
+        _lastAppliedDefaultLyricOffset = defaultOffset;
+        if (enabledChanged)
+        {
+            _currentLyricOffset = enabled && !string.IsNullOrWhiteSpace(_lyricsTrackKey)
+                ? _lyricOffsetStore.GetOffset(_lyricsTrackKey)
+                : TimeSpan.Zero;
+            SyncLyricOffsetOverlays();
+        }
+
         RefreshLyricsForActiveOffset();
         UpdateAllLyricOffsetOverlayVisibility();
     }
