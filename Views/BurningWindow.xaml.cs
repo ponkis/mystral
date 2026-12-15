@@ -24,7 +24,7 @@ public partial class BurningWindow : GlassToolWindow
     private readonly ImageArtworkLoader _artworkLoader;
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly MusicBrainzService _musicBrainzService = new();
-    private readonly LyricsService _lyricsService = new();
+    private readonly LyricsService _lyricsService = LyricsService.CreateLrclibOnly();
     private readonly BitmapSource _placeholderArtwork;
     private readonly BitmapSource _defaultDiscArtwork;
     private CancellationTokenSource? _operationCts;

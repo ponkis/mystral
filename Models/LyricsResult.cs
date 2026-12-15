@@ -1,10 +1,22 @@
 namespace Mystral.Models;
 
 /// <summary>
+/// Horizontal vocal alignment for a synchronized lyric line, mirroring Apple Music's
+/// multi-singer layout: primary/group/untagged vocals align left; secondary/opposing
+/// soloists align right.
+/// </summary>
+public enum LyricVocalAlignment
+{
+    Primary,
+    Secondary
+}
+
+/// <summary>
 /// A synchronized lyric line. <see cref="Text"/> is the full line as written (with
-/// any enhanced-LRC word tags removed); <see cref="MainText"/> and
+/// any enhanced-LRC word tags or singer markers removed); <see cref="MainText"/> and
 /// <see cref="BackgroundText"/> split lead vocals from background vocals, which are
-/// either parenthesized phrases or an enhanced-LRC <c>[bg:...]</c> line.
+/// either parenthesized phrases, an enhanced-LRC <c>[bg:...]</c> line, or explicit
+/// background-vocal syllables.
 /// </summary>
 public sealed record LyricLine(TimeSpan Time, string Text)
 {
@@ -18,16 +30,23 @@ public sealed record LyricLine(TimeSpan Time, string Text)
 
     public string BackgroundText { get; init; } = string.Empty;
 
-    /// <summary>Word timings for <see cref="MainText"/> from enhanced LRC; empty when only line-timed.</summary>
+    /// <summary>Word timings for <see cref="MainText"/> from enhanced LRC or TTML/LyricsPlus; empty when only line-timed.</summary>
     public IReadOnlyList<LyricWord> Words { get; init; } = [];
 
-    /// <summary>Word timings for <see cref="BackgroundText"/> from enhanced LRC; empty when only line-timed.</summary>
+    /// <summary>Word timings for <see cref="BackgroundText"/> from enhanced LRC or TTML/LyricsPlus; empty when only line-timed.</summary>
     public IReadOnlyList<LyricWord> BackgroundWords { get; init; } = [];
 
-    /// <summary>The end of the sung phrase when the source states it (a trailing enhanced-LRC tag).</summary>
+    /// <summary>The end of the sung phrase when the source states it.</summary>
     public TimeSpan? End { get; init; }
 
+    /// <summary>Vocalist side alignment for multi-singer tracks.</summary>
+    public LyricVocalAlignment Alignment { get; init; } = LyricVocalAlignment.Primary;
+
     public bool HasBackground => !string.IsNullOrWhiteSpace(BackgroundText);
+
+    public bool IsSecondaryVocal => Alignment == LyricVocalAlignment.Secondary;
+
+    public bool HasWordTiming => Words.Count > 0 || BackgroundWords.Count > 0;
 }
 
 /// <summary>
@@ -56,6 +75,10 @@ public sealed record LyricsResult(
     public static LyricsResult Loading { get; } = new(LyricsStatus.Loading, [], [], "Looking for lyrics");
     public static LyricsResult Instrumental { get; } = new(LyricsStatus.Instrumental, [], [], "Instrumental track");
     public static LyricsResult NotFound { get; } = new(LyricsStatus.NotFound, [], [], "No lyrics found");
+
+    public bool HasSecondaryVocals => SyncedLines.Any(line => line.IsSecondaryVocal);
+
+    public bool HasWordTiming => SyncedLines.Any(line => line.HasWordTiming);
 
     public static LyricsResult Synced(
         IReadOnlyList<LyricLine> lines,

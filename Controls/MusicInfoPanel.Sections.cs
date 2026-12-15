@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -55,7 +56,6 @@ public partial class MusicInfoPanel
         new Point(0, 1),
         (Color.FromArgb(150, 255, 255, 255), 0.0),
         (Color.FromArgb(120, 0, 0, 0), 1.0));
-    private static readonly RectangleGeometry GalleryThumbnailClip = CreateFrozenRoundedClip(88, 68, 5, 1, 1);
     private static readonly Dictionary<string, BitmapSource> FlagBitmapCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static DropShadowEffect CreateFrozenDropShadow(
@@ -150,6 +150,11 @@ public partial class MusicInfoPanel
         {
             AddDetail(TrackDetailsPanel, "Rating", FormatRating(trackRating));
         }
+
+        // Dynamic globe track-rating & community slot (updated in place without rebuilding the page).
+        _globeTrackPage.Slot = new StackPanel();
+        TrackDetailsPanel.Children.Add(_globeTrackPage.Slot);
+        RefreshGlobeSlot(_globeTrackPage);
 
         // About / description with inline clickable entity links
         var descriptionEntities = BuildTrackDescriptionEntities(info, details);
@@ -262,6 +267,11 @@ public partial class MusicInfoPanel
         }
         AddDetail(ArtistDetailsPanel, "Aliases", JoinValues(info.Aliases.Take(6)));
 
+        // Dynamic globe artist-rating & community slot (updated in place without rebuilding the page).
+        _globeArtistPage.Slot = new StackPanel();
+        ArtistDetailsPanel.Children.Add(_globeArtistPage.Slot);
+        RefreshGlobeSlot(_globeArtistPage);
+
         // About / biography with inline clickable album, member, and artist links
         var descriptionEntities = BuildArtistDescriptionEntities(info);
         AddAboutSection(
@@ -312,16 +322,13 @@ public partial class MusicInfoPanel
             AddArtistRelationRows(ArtistDetailsPanel, collaborations);
         }
 
-        // Discography
-        var discography = info.ReleaseGroups ?? [];
-        if (discography.Count > 0)
-        {
-            AddSection(ArtistDetailsPanel, "Discography");
-            foreach (var releaseGroup in discography.Take(12))
-            {
-                AddReleaseGroupRow(ArtistDetailsPanel, releaseGroup);
-            }
-        }
+        // Top songs (10 most popular) & Albums cover gallery (Most popular / Most recent / Oldest)
+        _artistTopSongsSlot = new StackPanel();
+        ArtistDetailsPanel.Children.Add(_artistTopSongsSlot);
+
+        _artistAlbumsSlot = new StackPanel();
+        ArtistDetailsPanel.Children.Add(_artistAlbumsSlot);
+        RenderArtistCatalogSlots(info.ArtistId, info);
 
         // Similar artists (optional Last.fm)
         if (lastFm is { SimilarArtists.Count: > 0 })
@@ -394,6 +401,11 @@ public partial class MusicInfoPanel
         AddCountryDetail(AlbumDetailsPanel, "Country", info.Country);
         AddDetail(AlbumDetailsPanel, "Length", FormatAlbumTrackSummary(info));
         AddDetail(AlbumDetailsPanel, "Edition", info.Disambiguation);
+
+        // Dynamic globe album-rating & community slot (updated in place without rebuilding the page).
+        _globeAlbumPage.Slot = new StackPanel();
+        AlbumDetailsPanel.Children.Add(_globeAlbumPage.Slot);
+        RefreshGlobeSlot(_globeAlbumPage);
 
         // Dynamic enrichment slot for About (updated in place without rebuilding track rows).
         _albumEnrichmentTopSlot = new StackPanel();
@@ -566,9 +578,11 @@ public partial class MusicInfoPanel
         string artistName,
         IReadOnlyList<ArtistPreviewPhotoItem> photos)
     {
-        var wrap = new WrapPanel
+        var grid = new UniformGrid
         {
-            Margin = new Thickness(0, 2, 0, 6)
+            Columns = ArtistAlbumGalleryColumns,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(-4, 4, -4, 4)
         };
 
         for (var i = 0; i < photos.Count; i++)
@@ -579,52 +593,66 @@ public partial class MusicInfoPanel
             {
                 Source = photo.Preview,
                 Stretch = Stretch.UniformToFill,
-                Width = 90,
-                Height = 70,
-                Clip = GalleryThumbnailClip
+                IsHitTestVisible = false
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
 
-            var borderOverlay = new Border
+            var imageGrid = new Grid
             {
-                CornerRadius = new CornerRadius(6),
-                BorderThickness = new Thickness(1),
-                BorderBrush = ChipBorderBrush,
-                IsHitTestVisible = false
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
             };
-
-            var tile = new Grid
+            imageGrid.SizeChanged += (_, _) =>
             {
-                Width = 90,
-                Height = 70,
-                Margin = new Thickness(0, 0, 8, 8),
-                Background = Brushes.Transparent,
+                if (imageGrid.ActualWidth > 0 && imageGrid.ActualHeight > 0)
+                {
+                    imageGrid.Clip = CreateFrozenRoundedClip(imageGrid.ActualWidth, imageGrid.ActualHeight, 5);
+                }
+            };
+            imageGrid.Children.Add(image);
+            imageGrid.Children.Add(new Border
+            {
+                Height = 34,
+                VerticalAlignment = VerticalAlignment.Top,
+                Background = AlbumTileSheenBrush,
+                IsHitTestVisible = false
+            });
+
+            var tile = new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 112,
+                Margin = new Thickness(4, 0, 4, 8),
+                CornerRadius = new CornerRadius(6),
+                Background = StatCardBackgroundBrush,
+                BorderBrush = ChipBorderBrush,
+                BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
+                Child = imageGrid,
                 ToolTip = string.IsNullOrWhiteSpace(photo.Attribution)
                     ? "Open larger preview"
                     : $"{photo.Attribution}\nClick to open larger preview"
             };
-            tile.Children.Add(new Border
+            tile.SizeChanged += (_, _) =>
             {
-                CornerRadius = new CornerRadius(6),
-                Background = StatCardBackgroundBrush,
-                IsHitTestVisible = false
-            });
-            tile.Children.Add(image);
-            tile.Children.Add(borderOverlay);
+                if (tile.ActualWidth > 0 && Math.Abs(tile.Height - tile.ActualWidth) > 0.5)
+                {
+                    tile.Height = tile.ActualWidth;
+                }
+            };
 
-            tile.MouseEnter += (_, _) => borderOverlay.BorderBrush = Brushes.White;
-            tile.MouseLeave += (_, _) => borderOverlay.BorderBrush = ChipBorderBrush;
+            tile.MouseEnter += (_, _) => tile.BorderBrush = Brushes.White;
+            tile.MouseLeave += (_, _) => tile.BorderBrush = ChipBorderBrush;
             tile.MouseLeftButtonDown += (_, e) => e.Handled = true;
             tile.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
                 OpenArtistPhotoPreview(artistName, photos, index);
             };
-            wrap.Children.Add(tile);
+            grid.Children.Add(tile);
         }
 
-        panel.Children.Add(wrap);
+        panel.Children.Add(grid);
     }
 
     private void OpenArtistPhotoPreview(

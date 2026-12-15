@@ -21,7 +21,7 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
     private static readonly SolidColorBrush LinkBrush = CreateFrozenBrush(Color.FromRgb(164, 224, 248));
     private static readonly SolidColorBrush UnselectedThumbBorderBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0xCF, 0xE2, 0xE8));
     private static readonly SolidColorBrush ThumbBackgroundBrush = CreateFrozenBrush(Color.FromArgb(0x66, 0x10, 0x16, 0x1A));
-    private static readonly RectangleGeometry StripThumbnailClip = CreateFrozenRoundedClip(58, 44, 5, 1, 1);
+    private static readonly RectangleGeometry StripThumbnailClip = CreateFrozenRoundedClip(48, 48, 5, 1, 1);
     private IReadOnlyList<ArtistPreviewPhotoItem> _photos = Array.Empty<ArtistPreviewPhotoItem>();
     private readonly ArtistArtworkService? _artworkService;
     private readonly ImageArtworkLoader _artworkLoader = new();
@@ -209,6 +209,7 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
             return;
         }
 
+        const double thumbSize = 50;
         for (var i = 0; i < _photos.Count; i++)
         {
             var index = i;
@@ -216,8 +217,8 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
             {
                 Source = _photos[i].Preview,
                 Stretch = Stretch.UniformToFill,
-                Width = 60,
-                Height = 46,
+                Width = thumbSize,
+                Height = thumbSize,
                 Clip = StripThumbnailClip
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
@@ -232,8 +233,8 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
 
             var tile = new Grid
             {
-                Width = 60,
-                Height = 46,
+                Width = thumbSize,
+                Height = thumbSize,
                 Margin = new Thickness(i == 0 ? 0 : 6, 0, 0, 0),
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand

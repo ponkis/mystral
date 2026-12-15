@@ -31,6 +31,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     private readonly SemaphoreSlim _linkGate = new(1, 1);
     private readonly SemaphoreSlim _validationGate = new(1, 1);
     private readonly SemaphoreSlim _shareGate = new(1, 1);
+    private readonly SemaphoreSlim _ratingGate = new(1, 1);
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private CancellationTokenSource? _monitorCancellation;
     private Task? _monitorTask;
@@ -161,6 +162,8 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             }
         }
     }
+
+    public Uri BaseUri => _apiClient.BaseUri;
 
     public bool HasStoredToken
     {
@@ -867,6 +870,269 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
+    /// Fetches globe ratings, star distribution, plays, top listeners, and recent
+    /// public posts for a track.
+    /// </summary>
+    public async Task<GlobeTrackInfo> GetTrackInfoAsync(
+        string artist,
+        string track,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(artist);
+        ArgumentException.ThrowIfNullOrWhiteSpace(track);
+
+        var token = GetToken();
+        var state = State;
+        if (token is null || !state.IsLinked)
+        {
+            throw new GlobeNotLinkedException();
+        }
+
+        if (!state.CanShare)
+        {
+            throw new GlobeUnavailableException(OfflineMessage);
+        }
+
+        try
+        {
+            return await _apiClient.GetTrackInfoAsync(token, artist, track, cancellationToken);
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            ClearLocalLink(
+                GlobeLinkRevocationSource.RatingRequest,
+                ex.Message,
+                notifyRevoked: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsServerUnavailable(ex))
+        {
+            MarkServerUnavailable(State.Profile, notifyUser: false);
+            throw new GlobeUnavailableException(OfflineMessage, ex);
+        }
+    }
+
+    /// <summary>
+    /// Submits (1-5) or clears (0) the linked member's star rating for a track
+    /// and returns the updated rating summary and distribution.
+    /// </summary>
+    public async Task<GlobeTrackRatingResult> RateTrackAsync(
+        string artist,
+        string track,
+        int stars,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(artist);
+        ArgumentException.ThrowIfNullOrWhiteSpace(track);
+        if (stars is < 0 or > GlobeRatingSummary.MaxStars)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(stars),
+                $"Stars must be from 0 to {GlobeRatingSummary.MaxStars}.");
+        }
+
+        await _ratingGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await RateTrackCoreAsync(artist, track, stars, cancellationToken);
+        }
+        finally
+        {
+            _ratingGate.Release();
+        }
+    }
+
+    private async Task<GlobeTrackRatingResult> RateTrackCoreAsync(
+        string artist,
+        string track,
+        int stars,
+        CancellationToken cancellationToken)
+    {
+        var token = GetToken();
+        var state = State;
+        if (token is null || !state.IsLinked)
+        {
+            throw new GlobeNotLinkedException();
+        }
+
+        if (state.IsOffline)
+        {
+            _ = await ValidateAsync(cancellationToken);
+            token = GetToken();
+            state = State;
+            if (token is null || !state.IsLinked)
+            {
+                throw new GlobeNotLinkedException();
+            }
+        }
+
+        if (!state.CanShare)
+        {
+            throw new GlobeUnavailableException(OfflineMessage);
+        }
+
+        try
+        {
+            return await _apiClient.RateTrackAsync(token, artist, track, stars, cancellationToken);
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            ClearLocalLink(
+                GlobeLinkRevocationSource.RatingRequest,
+                ex.Message,
+                notifyRevoked: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsServerUnavailable(ex))
+        {
+            MarkServerUnavailable(State.Profile, notifyUser: false);
+            throw new GlobeUnavailableException(OfflineMessage, ex);
+        }
+    }
+
+    /// <summary>
+    /// Fetches globe ratings, star distribution, plays, top listeners, and recent
+    /// public posts for an artist, album, or track.
+    /// </summary>
+    public async Task<GlobeMusicInfo> GetMusicInfoAsync(
+        GlobeMusicEntityType entityType,
+        string artist,
+        string name,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var (normalizedArtist, normalizedName) = GlobeApiClient.ValidateMusicEntityNames(entityType, artist, name);
+
+        var token = GetToken();
+        var state = State;
+        if (token is null || !state.IsLinked)
+        {
+            throw new GlobeNotLinkedException();
+        }
+
+        if (!state.CanShare)
+        {
+            throw new GlobeUnavailableException(OfflineMessage);
+        }
+
+        try
+        {
+            return await _apiClient.GetMusicInfoAsync(token, entityType, normalizedArtist, normalizedName, cancellationToken);
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            ClearLocalLink(
+                GlobeLinkRevocationSource.RatingRequest,
+                ex.Message,
+                notifyRevoked: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsServerUnavailable(ex))
+        {
+            MarkServerUnavailable(State.Profile, notifyUser: false);
+            throw new GlobeUnavailableException(OfflineMessage, ex);
+        }
+    }
+
+    /// <summary>
+    /// Submits (1-5) or clears (0) the linked member's star rating for an artist,
+    /// album, or track and returns the updated rating summary and distribution.
+    /// </summary>
+    public async Task<GlobeMusicRatingResult> RateMusicAsync(
+        GlobeMusicEntityType entityType,
+        string artist,
+        string name,
+        int stars,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        var (normalizedArtist, normalizedName) = GlobeApiClient.ValidateMusicEntityNames(entityType, artist, name);
+        if (stars is < 0 or > GlobeRatingSummary.MaxStars)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(stars),
+                $"Stars must be from 0 to {GlobeRatingSummary.MaxStars}.");
+        }
+
+        await _ratingGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await RateMusicCoreAsync(entityType, normalizedArtist, normalizedName, stars, cancellationToken);
+        }
+        finally
+        {
+            _ratingGate.Release();
+        }
+    }
+
+    private async Task<GlobeMusicRatingResult> RateMusicCoreAsync(
+        GlobeMusicEntityType entityType,
+        string artist,
+        string name,
+        int stars,
+        CancellationToken cancellationToken)
+    {
+        var token = GetToken();
+        var state = State;
+        if (token is null || !state.IsLinked)
+        {
+            throw new GlobeNotLinkedException();
+        }
+
+        if (state.IsOffline)
+        {
+            _ = await ValidateAsync(cancellationToken);
+            token = GetToken();
+            state = State;
+            if (token is null || !state.IsLinked)
+            {
+                throw new GlobeNotLinkedException();
+            }
+        }
+
+        if (!state.CanShare)
+        {
+            throw new GlobeUnavailableException(OfflineMessage);
+        }
+
+        try
+        {
+            return await _apiClient.RateMusicAsync(token, entityType, artist, name, stars, cancellationToken);
+        }
+        catch (GlobeAuthenticationException ex)
+        {
+            ClearLocalLink(
+                GlobeLinkRevocationSource.RatingRequest,
+                ex.Message,
+                notifyRevoked: true);
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsServerUnavailable(ex))
+        {
+            MarkServerUnavailable(State.Profile, notifyUser: false);
+            throw new GlobeUnavailableException(OfflineMessage, ex);
+        }
+    }
+
+    /// <summary>
     /// Sends finished plays to globe's listening history, in requests of up to
     /// 500; returns how many globe did not have yet. Throws
     /// <see cref="GlobeNotLinkedException"/> or
@@ -963,6 +1229,38 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             // The burn response is authoritative. A lost first response can
             // make a retry return created:false, so refresh the live count when
             // possible without ever turning that successful retry into failure.
+        }
+    }
+
+    public Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            return Task.FromResult<byte[]?>(null);
+        }
+
+        return DownloadAvatarBytesCoreAsync(avatarUrl, cancellationToken);
+    }
+
+    private async Task<byte[]?> DownloadAvatarBytesCoreAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _apiClient.DownloadAvatarBytesAsync(avatarUrl, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A broken or unreachable peer avatar must never affect link state.
+            return null;
         }
     }
 

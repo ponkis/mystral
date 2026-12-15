@@ -23,7 +23,10 @@ internal static class Program
         {
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
             ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
+            ("LRC parser and vocal resolver classify multi-singer alignment safely", LrcParserTests.ParseDetectsMultiSingerVocalAlignment),
+            ("LyricsPlus parser reads multi-singer agents, syllables, and background vocals", LrcParserTests.LyricsPlusParsesMultiSingerWordTimingAndBackgroundVocals),
             ("karaoke timing fills word by word only from real word timing", LrcParserTests.KaraokeTimingUsesOnlyRealWordTiming),
+            ("karaoke lyric rows align primary vocals left and secondary vocals right", LrcParserTests.KaraokeRowAlignsPrimaryLeftAndSecondaryRight),
             ("metadata cleaner normalizes media snapshots and rejects non-songs", LastFmMetadataCleanerTests.CleansAndClassifiesTracks),
             ("settings service protects and migrates Last.fm credentials", AppSettingsServiceTests.ProtectsMigratesNormalizesAndFallsBack),
             ("DPAPI store protects current-user credentials at rest", DpapiCredentialStoreTests.ProtectsRoundTripsAndDeletes),
@@ -37,10 +40,14 @@ internal static class Program
             ("Globe missing claim and revoke endpoints fail safely", GlobeConnectionServiceTests.TreatsMissingEndpointsAsFailures),
             ("Globe avatar dimensions reject oversized and extreme inputs", GlobeConnectionServiceTests.ValidatesAvatarDimensions),
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
+            ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
+            ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
+            ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
             ("local scrobble cache adds, removes, caps, and tolerates corrupt files", LocalScrobbleCacheServiceTests.ManagesHistory),
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
             ("lyrics service exact-matches, searches, ranks, parses, and caches results", LyricsServiceTests.FetchesExactOrBestLyricsAndCaches),
             ("lyrics service normalizes Apple Music media-session metadata", LyricsServiceTests.NormalizesAppleMusicMetadata),
+            ("lyrics service prefers confident multi-singer LyricsPlus results and falls back to LRCLIB", LyricsServiceTests.PrefersMultiSingerLyricsPlusAndFallsBackToLrclib),
             ("animated artwork parses playlists, prefers H.264, and keys by album", AnimatedArtworkServiceTests.ParsesPlaylistsAndKeys),
             ("Last.fm service validates, fetches, scrobbles, signs, and caches", LastFmServiceTests.UsesLastFmApiSafely),
             ("Last.fm service stops asking once Last.fm rejects the API key", LastFmServiceTests.StopsWhenKeyIsRefused),
@@ -50,6 +57,8 @@ internal static class Program
             ("ListenBrainz queue keeps plays until the server takes them", ListenBrainzTests.QueueKeepsPlaysUntilTheServerTakesThem),
             ("ListenBrainz connection connects, sends, and disconnects on a refused token", ListenBrainzTests.ConnectsSendsAndDisconnects),
             ("ListenBrainz connection validates periodically, survives outages, refreshes profile/avatar, and detects revocation", ListenBrainzTests.ValidatesSurvivesOutagesRefreshesProfileAndCachesAvatar),
+            ("ListenBrainz connection supports multiple independent servers, per-server toggles, outages, and legacy migration", ListenBrainzTests.SupportsMultipleIndependentServersAndLegacyMigration),
+            ("globe API client includes device metadata on link claim, ack, and status requests", GlobeListeningTests.IncludesClientDeviceMetadataOnLinkRequests),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
             ("glass transparency scales backing, scrims, overlays, and MusicInfoPanel brushes safely", GlassTransparencyTests.ScalesLayersAndUpdatesPanelBrushes),
@@ -95,6 +104,7 @@ internal static class Program
             ("Discord Rich Presence settings validate application IDs and persist cleanly", DiscordRichPresenceTests.PersistsAndValidatesSettings),
             ("MusicBrainz online cover art captures final redirected HTTPS URLs", DiscordRichPresenceTests.ResolvesMusicBrainzFinalOnlineCoverUrls),
             ("iTunes cover art matches strictly, upgrades URLs, downloads bytes, and caches", ItunesCoverArtServiceTests.MatchesUpgradesDownloadsAndCaches),
+            ("iTunes artist catalog resolves top 10 songs, deduplicates albums, and sorts by popularity or date", ItunesCoverArtServiceTests.ResolvesArtistCatalogTopSongsAndSortableAlbums),
             ("classical composer resolver substitutes composer only for classical tracks", ClassicalComposerResolverTests.ResolvesComposerOnlyForClassicalTracks),
             ("Discord IPC client handles handshake, pings, SET_ACTIVITY, clear, and errors", DiscordRichPresenceTests.IpcClientHandlesHandshakeActivityPingAndErrors),
             ("Discord Rich Presence broadcasts, resolves enrichments, handles seeks, and clears on pause", DiscordRichPresenceTests.ServiceBroadcastsClearsOnPauseAndResolvesEnrichments),
@@ -413,6 +423,249 @@ static class LrcParserTests
         Check.Equal(0.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(0.5)));
         Check.Equal(0.5, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(1.5)));
         Check.Equal(1.0, LyricKaraokeTiming.GetProgress(word, TimeSpan.FromSeconds(3)));
+    }
+
+    public static void ParseDetectsMultiSingerVocalAlignment()
+    {
+        var voiceTagged = LrcParser.Parse("""
+            [00:05.00]v2: <00:05.00>Bruno <00:05.50>starts
+            [bg: <00:05.80>(ooh)<00:06.20>]
+            [00:10.00][v1:] Lady sings
+            [00:15.00] [v1000:] Together now
+            [00:20.00] [v2000:] Sample line
+            [00:25.00] v1 & v2: Both voices
+            """);
+
+        Check.Equal(5, voiceTagged.Count);
+        Check.Equal("Bruno starts", voiceTagged[0].MainText);
+        Check.Equal("ooh", voiceTagged[0].BackgroundText);
+        Check.Equal(LyricVocalAlignment.Secondary, voiceTagged[0].Alignment);
+        Check.True(voiceTagged[0].IsSecondaryVocal);
+        Check.Equal(2, voiceTagged[0].Words.Count);
+        Check.Equal(1, voiceTagged[0].BackgroundWords.Count);
+
+        Check.Equal("Lady sings", voiceTagged[1].Text);
+        Check.Equal(LyricVocalAlignment.Primary, voiceTagged[1].Alignment);
+        Check.Equal("Together now", voiceTagged[2].Text);
+        Check.Equal(LyricVocalAlignment.Primary, voiceTagged[2].Alignment);
+        Check.Equal("Sample line", voiceTagged[3].Text);
+        Check.Equal(LyricVocalAlignment.Secondary, voiceTagged[3].Alignment);
+        Check.Equal("Both voices", voiceTagged[4].Text);
+        Check.Equal(LyricVocalAlignment.Primary, voiceTagged[4].Alignment);
+
+        // Duet LRC {1} / {2} / {B}
+        var braceDuet = LrcParser.Parse("""
+            [00:01.00]{1} Left verse
+            [00:02.00]{2} Right verse
+            [00:03.00]{B} Shared chorus
+            """);
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            braceDuet.Select(line => line.Alignment));
+        Check.Sequence(["Left verse", "Right verse", "Shared chorus"], braceDuet.Select(line => line.Text));
+
+        // Guarded M: / F: / D: triggers when multiple distinct markers appear.
+        var genderDuet = LrcParser.Parse("""
+            [00:01.00]F: First singer
+            [00:02.00]M: Second singer
+            [00:03.00]D: Both together
+            """);
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            genderDuet.Select(line => line.Alignment));
+        Check.Sequence(["First singer", "Second singer", "Both together"], genderDuet.Select(line => line.Text));
+
+        // Single stray single-letter colon or ordinary colon must never be stripped or right-aligned.
+        var nonDuet = LrcParser.Parse("""
+            [00:01.00]F: single accidental line
+            [00:02.00]Time: 2:00 AM
+            """);
+        Check.Equal("F: single accidental line", nonDuet[0].Text);
+        Check.Equal("Time: 2:00 AM", nonDuet[1].Text);
+        Check.True(nonDuet.All(line => !line.IsSecondaryVocal));
+
+        // Lone mislabeled v2-only song stays left-aligned rather than right-aligning the whole track.
+        var loneSecondary = LrcParser.Parse("""
+            [00:01.00]v2: Only singer line one
+            [00:02.00]v2: Only singer line two
+            """);
+        Check.True(loneSecondary.All(line => line.Alignment == LyricVocalAlignment.Primary));
+
+        // Real Apple Music agent layouts via LyricVocalAlignmentResolver.
+        var shallowTypes = new Dictionary<string, string?>
+        {
+            ["v1"] = "person",
+            ["v2"] = "person",
+            ["v3"] = "group"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            LyricVocalAlignmentResolver.Resolve(["v1", "v2", "v3"], shallowTypes));
+
+        var lutherTypes = new Dictionary<string, string?>
+        {
+            ["v1"] = "person",
+            ["v2"] = "person",
+            ["v1000"] = "group",
+            ["v2000"] = "other"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Primary],
+            LyricVocalAlignmentResolver.Resolve(["v2000", "v1", "v2", "v1000"], lutherTypes));
+
+        var bangBangTypes = new Dictionary<string, string?>
+        {
+            ["v2"] = "person",
+            ["v3"] = "person",
+            ["v4"] = "group"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary, LyricVocalAlignment.Secondary],
+            LyricVocalAlignmentResolver.Resolve(["v4", "v2", "v3"], bangBangTypes));
+
+        // Unanchored v2 + v3 person duet promotes first singer to Primary and second to Secondary.
+        var noV1Types = new Dictionary<string, string?>
+        {
+            ["v2"] = "person",
+            ["v3"] = "person"
+        };
+        Check.Sequence(
+            [LyricVocalAlignment.Primary, LyricVocalAlignment.Secondary],
+            LyricVocalAlignmentResolver.Resolve(["v2", "v3"], noV1Types));
+    }
+
+    public static void LyricsPlusParsesMultiSingerWordTimingAndBackgroundVocals()
+    {
+        var json = """
+            {
+              "type": "Word",
+              "metadata": {
+                "source": "Apple",
+                "title": "APT.",
+                "artist": "ROSÉ, Bruno Mars",
+                "album": "rosie",
+                "totalDuration": "2:49.917",
+                "agents": {
+                  "v1": { "type": "person", "name": "", "alias": "v1" },
+                  "v2": { "type": "person", "name": "", "alias": "v2" },
+                  "v1000": { "type": "group", "name": "", "alias": "v1000" }
+                }
+              },
+              "lyrics": [
+                {
+                  "time": 22929,
+                  "duration": 2957,
+                  "text": "I'm tryna kiss your lips for real (Uh-huh, uh-huh)",
+                  "syllabus": [
+                    { "time": 22929, "duration": 248, "text": "I'm " },
+                    { "time": 23177, "duration": 344, "text": "tryna " },
+                    { "time": 23521, "duration": 208, "text": "ro" },
+                    { "time": 23729, "duration": 232, "text": "mance " },
+                    { "time": 24955, "duration": 230, "text": "(Uh-", "isBackground": true },
+                    { "time": 25185, "duration": 217, "text": "huh)", "isBackground": true }
+                  ],
+                  "element": { "key": "L1", "singer": "v1" }
+                },
+                {
+                  "time": 57787,
+                  "duration": 3000,
+                  "text": "Turn this party into a club (yeah)",
+                  "syllabus": [
+                    { "time": 57787, "duration": 500, "text": "Turn " },
+                    { "time": 58287, "duration": 500, "text": "up " },
+                    { "time": 58787, "duration": 500, "text": "(yeah)" }
+                  ],
+                  "element": { "key": "L2", "singer": "v2" }
+                },
+                {
+                  "time": 62000,
+                  "duration": 2000,
+                  "text": "Hold on, hold on",
+                  "syllabus": [],
+                  "element": { "key": "L3", "singer": "v1000" }
+                }
+              ]
+            }
+            """;
+
+        var parsed = LyricsPlusParser.Parse(json);
+        Check.NotNull(parsed);
+        Check.Equal("LyricsPlus (Apple Music)", parsed!.SourceName);
+        Check.Equal("APT.", parsed.Title);
+        Check.Equal("ROSÉ, Bruno Mars", parsed.Artist);
+        Check.True(Math.Abs(parsed.DurationSeconds - 169.917) < 0.01);
+        Check.Equal(3, parsed.Lines.Count);
+
+        var lead = parsed.Lines[0];
+        Check.Equal(LyricVocalAlignment.Primary, lead.Alignment);
+        Check.Equal("I'm tryna romance", lead.MainText);
+        Check.Equal("Uh-huh", lead.BackgroundText);
+        Check.Equal(4, lead.Words.Count);
+        Check.Equal("ro", lead.Words[2].Text);
+        Check.Equal("mance", lead.Words[3].Text);
+        Check.Equal(2, lead.BackgroundWords.Count);
+        Check.Equal("Uh-", lead.BackgroundWords[0].Text);
+        Check.Equal("huh", lead.BackgroundWords[1].Text);
+
+        var secondary = parsed.Lines[1];
+        Check.Equal(LyricVocalAlignment.Secondary, secondary.Alignment);
+        Check.Equal("Turn up", secondary.MainText);
+        Check.Equal("yeah", secondary.BackgroundText);
+        Check.Equal(2, secondary.Words.Count);
+        Check.Equal(1, secondary.BackgroundWords.Count);
+
+        var group = parsed.Lines[2];
+        Check.Equal(LyricVocalAlignment.Primary, group.Alignment);
+        Check.Equal("Hold on, hold on", group.MainText);
+        Check.Equal(0, group.Words.Count);
+
+        Check.True(parsed.SyncedLrcText.Contains("[00:22.93]", StringComparison.Ordinal));
+        Check.True(parsed.PlainText.Contains("Hold on, hold on", StringComparison.Ordinal));
+
+        // Static / invalid / unsynced payloads are rejected cleanly.
+        Check.Null(LyricsPlusParser.Parse("not json"));
+        Check.Null(LyricsPlusParser.Parse("""{"type":"Static","lyrics":[{"time":0,"text":"Plain"}]}"""));
+        Check.Null(LyricsPlusParser.Parse("""{"type":"Line","lyrics":[{"time":0,"text":"A"},{"time":0,"text":"B"}]}"""));
+    }
+
+    public static void KaraokeRowAlignsPrimaryLeftAndSecondaryRight()
+    {
+        var primaryLine = new LyricLine(TimeSpan.FromSeconds(1), "Hello world (ooh)")
+        {
+            MainText = "Hello world",
+            BackgroundText = "ooh",
+            Alignment = LyricVocalAlignment.Primary
+        };
+        var secondaryLine = new LyricLine(TimeSpan.FromSeconds(4), "Right side (yeah)")
+        {
+            MainText = "Right side",
+            BackgroundText = "yeah",
+            Alignment = LyricVocalAlignment.Secondary
+        };
+
+        var baseMargin = new System.Windows.Thickness(6, 13, 4, 13);
+        var (soloContent, _, soloKaraoke) = MainWindow.CreateKaraokeLyricContent(
+            primaryLine, 22, 0.3, baseMargin, Colors.White, duetOppositeInset: 0);
+        Check.Equal(System.Windows.TextAlignment.Left, soloKaraoke.Main.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Left, soloKaraoke.Main.Overlay.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Left, soloKaraoke.Background!.Base.TextAlignment);
+        Check.Equal(baseMargin, soloContent.Margin);
+
+        var (duetPrimaryContent, _, duetPrimaryKaraoke) = MainWindow.CreateKaraokeLyricContent(
+            primaryLine, 22, 0.3, baseMargin, Colors.White, duetOppositeInset: 28);
+        Check.Equal(System.Windows.TextAlignment.Left, duetPrimaryKaraoke.Main.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Left, duetPrimaryKaraoke.Main.Overlay.TextAlignment);
+        Check.Equal(6.0, duetPrimaryContent.Margin.Left);
+        Check.Equal(32.0, duetPrimaryContent.Margin.Right);
+
+        var (duetSecondaryContent, _, duetSecondaryKaraoke) = MainWindow.CreateKaraokeLyricContent(
+            secondaryLine, 22, 0.3, baseMargin, Colors.White, duetOppositeInset: 28);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Main.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Main.Overlay.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Background!.Base.TextAlignment);
+        Check.Equal(System.Windows.TextAlignment.Right, duetSecondaryKaraoke.Background.Overlay.TextAlignment);
+        Check.Equal(34.0, duetSecondaryContent.Margin.Left);
+        Check.Equal(4.0, duetSecondaryContent.Margin.Right);
     }
 }
 
@@ -1682,6 +1935,494 @@ static class GlobeConnectionServiceTests
         Check.NotNull(revokedArgs);
         Check.Equal(GlobeLinkRevocationSource.PostRequest, revokedArgs!.Source);
     }
+
+    public static void FetchesTrackInfoRatesAndHandlesRestrictions()
+    {
+        using var temp = TempDir.Create();
+        var secureStore = new MemorySecureCredentialStore();
+        secureStore.Write(GlobeConnectionService.TokenCredentialKey, "rating-token");
+        var settings = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), secureStore);
+
+        string? capturedQuery = null;
+        var capturedRatingBodies = new List<string>();
+        var rateAttempt = 0;
+
+        using var httpClient = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/mystral/link/status")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"linked\":true,\"username\":\"listener\",\"name\":\"Listener\",\"cd_count\":0}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/mystral/track-info")
+            {
+                Check.Equal(HttpMethod.Get, request.Method);
+                Check.Equal("rating-token", request.Headers.Authorization?.Parameter);
+                Check.True(request.Headers.CacheControl?.NoCache == true);
+                Check.True(request.Headers.CacheControl?.NoStore == true);
+                capturedQuery = request.RequestUri.Query;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"artist\":\"AC/DC\",\"track\":\"T.N.T.\",\"rating_key\":\"AC/DC\\tT.N.T.\",\"can_rate\":true,\"restriction_code\":null,"
+                        + "\"rating\":{\"average\":4.25,\"count\":4,\"mine\":5,\"distribution\":[0,0,1,1,2]},"
+                        + "\"stats\":{\"plays\":128,\"listeners\":14,\"user_plays\":9},"
+                        + "\"fans\":["
+                        + "{\"username\":\"@alice\",\"name\":\"Alice\",\"avatar_url\":\"http://localhost:3000/assets/img/pfp/alice.png\",\"plays\":42},"
+                        + "{\"username\":\"bob\",\"name\":\"\",\"avatar_url\":\"https://evil.example/avatar.png\",\"plays\":7}"
+                        + "],"
+                        + "\"posts\":[{\"id\":91,\"username\":\"alice\",\"name\":\"T.N.T.\",\"created_at\":\"2026-12-01T00:00:00Z\"}]}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/mystral/track-rating")
+            {
+                Check.Equal(HttpMethod.Put, request.Method);
+                Check.Equal("rating-token", request.Headers.Authorization?.Parameter);
+                var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                capturedRatingBodies.Add(body);
+                rateAttempt++;
+
+                if (rateAttempt == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            "{\"rated\":true,\"artist\":\"AC/DC\",\"track\":\"T.N.T.\",\"rating_key\":\"AC/DC\\tT.N.T.\","
+                            + "\"rating\":{\"average\":4.0,\"count\":4,\"mine\":4,\"distribution\":[0,0,1,2,1]}}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (rateAttempt == 2)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            "{\"rated\":true,\"artist\":\"AC/DC\",\"track\":\"T.N.T.\",\"rating_key\":\"AC/DC\\tT.N.T.\","
+                            + "\"rating\":{\"average\":4.0,\"count\":3,\"mine\":0,\"distribution\":[0,0,1,1,1]}}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (rateAttempt == 3)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    {
+                        Content = new StringContent(
+                            "{\"error\":\"standing_restricted\",\"code\":\"standing_restricted\",\"message\":\"limited\"}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (rateAttempt == 4)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                {
+                    Content = new StringContent(
+                        "{\"linked\":false,\"error\":\"mystral_link_invalid\"}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            throw new InvalidOperationException($"Unexpected path: {request.RequestUri.AbsolutePath}");
+        }));
+
+        using var apiClient = new GlobeApiClient(httpClient, new Uri("http://localhost:3000/"));
+        using var connection = new GlobeConnectionService(apiClient, secureStore, settings);
+        GlobeLinkRevokedEventArgs? revokedArgs = null;
+        connection.LinkRevoked += (_, args) => revokedArgs = args;
+
+        Check.True(connection.ValidateAsync().GetAwaiter().GetResult());
+
+        var trackInfo = connection.GetTrackInfoAsync("AC/DC", "T.N.T.").GetAwaiter().GetResult();
+        Check.Equal("?artist=AC%2FDC&track=T.N.T.", capturedQuery);
+        Check.Equal("AC/DC", trackInfo.Artist);
+        Check.Equal("T.N.T.", trackInfo.Track);
+        Check.True(trackInfo.CanRate);
+        Check.Equal(4.25, trackInfo.Rating.Average);
+        Check.Equal(4, trackInfo.Rating.Count);
+        Check.Equal(5, trackInfo.Rating.Mine);
+        Check.Sequence([0, 0, 1, 1, 2], trackInfo.Rating.Distribution);
+        Check.Equal(2, trackInfo.Rating.CountForStars(5));
+        Check.Equal(128L, trackInfo.Stats.Plays);
+        Check.Equal(14L, trackInfo.Stats.Listeners);
+        Check.Equal(9L, trackInfo.Stats.UserPlays);
+        Check.Equal(2, trackInfo.Fans.Count);
+        Check.Equal("alice", trackInfo.Fans[0].UsernameWithoutAt);
+        Check.Equal("http://localhost:3000/assets/img/pfp/alice.png", trackInfo.Fans[0].AvatarUrl);
+        Check.Equal(string.Empty, trackInfo.Fans[1].AvatarUrl);
+        Check.Equal("bob", trackInfo.Fans[1].DisplayName);
+        Check.Equal(1, trackInfo.Posts.Count);
+        Check.Equal("91", trackInfo.Posts[0].PostId);
+
+        Check.Throws<ArgumentOutOfRangeException>(() =>
+            connection.RateTrackAsync("AC/DC", "T.N.T.", 6).GetAwaiter().GetResult());
+
+        var rated = connection.RateTrackAsync("AC/DC", "T.N.T.", 4).GetAwaiter().GetResult();
+        Check.Equal(4, rated.Rating.Mine);
+        Check.Sequence([0, 0, 1, 2, 1], rated.Rating.Distribution);
+        using (var doc = JsonDocument.Parse(capturedRatingBodies[0]))
+        {
+            Check.Equal("AC/DC", doc.RootElement.GetProperty("artist").GetString());
+            Check.Equal("T.N.T.", doc.RootElement.GetProperty("track").GetString());
+            Check.Equal(4, doc.RootElement.GetProperty("stars").GetInt32());
+        }
+
+        var cleared = connection.RateTrackAsync("AC/DC", "T.N.T.", 0).GetAwaiter().GetResult();
+        Check.Equal(0, cleared.Rating.Mine);
+        Check.Equal(3, cleared.Rating.Count);
+
+        // Standing restriction must NOT unlink the account and must use the rating-specific message.
+        GlobeApiException? restrictedError = null;
+        try
+        {
+            _ = connection.RateTrackAsync("AC/DC", "T.N.T.", 3).GetAwaiter().GetResult();
+        }
+        catch (GlobeApiException ex)
+        {
+            restrictedError = ex;
+        }
+        Check.NotNull(restrictedError);
+        Check.Equal("standing_restricted", restrictedError!.ErrorCode);
+        Check.Equal("Your globe account can't rate tracks right now.", restrictedError.Message);
+        Check.True(connection.HasStoredToken);
+        Check.Equal(GlobeConnectionStatus.Linked, connection.State.Status);
+        Check.Null(revokedArgs);
+
+        // Transient outage marks Offline without dropping the token.
+        Check.Throws<GlobeUnavailableException>(() =>
+            connection.RateTrackAsync("AC/DC", "T.N.T.", 3).GetAwaiter().GetResult());
+        Check.Equal(GlobeConnectionStatus.Offline, connection.State.Status);
+        Check.True(connection.HasStoredToken);
+
+        // Next rating attempt validates online recovery, then 401 revokes with RatingRequest source.
+        Check.Throws<GlobeAuthenticationException>(() =>
+            connection.RateTrackAsync("AC/DC", "T.N.T.", 3).GetAwaiter().GetResult());
+        Check.False(connection.HasStoredToken);
+        Check.Equal(GlobeConnectionStatus.Unlinked, connection.State.Status);
+        Check.NotNull(revokedArgs);
+        Check.Equal(GlobeLinkRevocationSource.RatingRequest, revokedArgs!.Source);
+    }
+
+    public static void FetchesMusicInfoAndRatesArtistAlbumAndTrack()
+    {
+        using var temp = TempDir.Create();
+        var secureStore = new MemorySecureCredentialStore();
+        secureStore.Write(GlobeConnectionService.TokenCredentialKey, "music-token");
+        var settings = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), secureStore);
+
+        var capturedGetQueries = new List<string>();
+        var capturedPutBodies = new List<string>();
+        var rateAttempt = 0;
+
+        using var httpClient = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/api/mystral/link/status")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"linked\":true,\"username\":\"listener\",\"name\":\"Listener\",\"cd_count\":0}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/mystral/music-info")
+            {
+                Check.Equal(HttpMethod.Get, request.Method);
+                Check.Equal("music-token", request.Headers.Authorization?.Parameter);
+                capturedGetQueries.Add(request.RequestUri.Query);
+
+                if (request.RequestUri.Query.Contains("type=artist", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            "{\"type\":\"artist\",\"artist\":\"Avril Lavigne\",\"name\":\"Avril Lavigne\",\"rating_key\":\"Avril Lavigne\",\"can_rate\":true,"
+                            + "\"rating\":{\"average\":4.5,\"count\":2,\"mine\":5,\"distribution\":[0,0,0,1,1]},"
+                            + "\"stats\":{\"plays\":55,\"listeners\":3,\"user_plays\":12},"
+                            + "\"fans\":["
+                            + "{\"username\":\"alice\",\"name\":\"Alice\",\"avatar_url\":\"/uploads/alice.png\",\"plays\":18,\"is_online\":true,\"status\":\"dnd\"},"
+                            + "{\"username\":\"bob\",\"name\":\"Bob\",\"avatar_url\":\"https://evil.example/bad.png\",\"plays\":9,\"is_online\":false,\"status\":\"offline\"},"
+                            + "{\"username\":\"carol\",\"name\":\"Carol\",\"avatar_url\":\"http://localhost:3000/uploads/carol.png\",\"plays\":4,\"is_online\":true,\"status\":\"idle\"}"
+                            + "],\"posts\":[]}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"type\":\"album\",\"artist\":\"Avril Lavigne\",\"name\":\"Let Go\",\"rating_key\":\"Avril Lavigne\\tLet Go\",\"can_rate\":true,"
+                        + "\"rating\":{\"average\":4.0,\"count\":1,\"mine\":4,\"distribution\":[0,0,0,1,0]},"
+                        + "\"stats\":{\"plays\":20,\"listeners\":2,\"user_plays\":5},\"fans\":[],\"posts\":[]}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            if (request.RequestUri.AbsolutePath == "/api/mystral/music-rating")
+            {
+                Check.Equal(HttpMethod.Put, request.Method);
+                capturedPutBodies.Add(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+                rateAttempt++;
+
+                if (rateAttempt == 1)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            "{\"rated\":true,\"type\":\"artist\",\"artist\":\"Avril Lavigne\",\"name\":\"Avril Lavigne\",\"rating_key\":\"Avril Lavigne\","
+                            + "\"rating\":{\"average\":5.0,\"count\":1,\"mine\":5,\"distribution\":[0,0,0,0,1]}}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                if (rateAttempt == 2)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden)
+                    {
+                        Content = new StringContent(
+                            "{\"error\":\"standing_restricted\",\"code\":\"standing_restricted\"}",
+                            Encoding.UTF8,
+                            "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            }
+
+            if (request.RequestUri.AbsolutePath == "/uploads/alice.png")
+            {
+                Check.Equal(HttpMethod.Get, request.Method);
+                Check.Null(request.Headers.Authorization);
+                var bytes = Png(2, 2, new byte[16]);
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }
+
+            throw new InvalidOperationException($"Unexpected path: {request.RequestUri.AbsolutePath}");
+        }));
+
+        using var apiClient = new GlobeApiClient(httpClient, new Uri("http://localhost:3000/"));
+        using var connection = new GlobeConnectionService(apiClient, secureStore, settings);
+        GlobeLinkRevokedEventArgs? revokedArgs = null;
+        connection.LinkRevoked += (_, args) => revokedArgs = args;
+
+        Check.True(connection.ValidateAsync().GetAwaiter().GetResult());
+
+        var artistInfo = connection.GetMusicInfoAsync(GlobeMusicEntityType.Artist, "Avril Lavigne", "Avril Lavigne").GetAwaiter().GetResult();
+        Check.Equal("?type=artist&name=Avril%20Lavigne", capturedGetQueries[0]);
+        Check.Equal(GlobeMusicEntityType.Artist, artistInfo.EntityType);
+        Check.Equal(4.5, artistInfo.Rating.Average);
+        Check.Equal(5, artistInfo.Rating.Mine);
+        Check.Equal(55L, artistInfo.Stats.Plays);
+        Check.Equal(3, artistInfo.Fans.Count);
+        Check.True(artistInfo.Fans[0].IsOnline);
+        Check.Equal("dnd", artistInfo.Fans[0].Status);
+        Check.Equal("http://localhost:3000/uploads/alice.png", artistInfo.Fans[0].AvatarUrl);
+        Check.False(artistInfo.Fans[1].IsOnline);
+        Check.Equal("offline", artistInfo.Fans[1].Status);
+        Check.Equal(string.Empty, artistInfo.Fans[1].AvatarUrl);
+        Check.True(artistInfo.Fans[2].IsOnline);
+        Check.Equal("idle", artistInfo.Fans[2].Status);
+
+        var downloadedAvatar = connection.DownloadAvatarBytesAsync(artistInfo.Fans[0].AvatarUrl).GetAwaiter().GetResult();
+        Check.NotNull(downloadedAvatar);
+        Check.True(downloadedAvatar!.Length > 0);
+        var rejectedAvatar = connection.DownloadAvatarBytesAsync("https://evil.example/bad.png").GetAwaiter().GetResult();
+        Check.Null(rejectedAvatar);
+
+        var albumInfo = connection.GetMusicInfoAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go").GetAwaiter().GetResult();
+        Check.Equal("?type=album&artist=Avril%20Lavigne&name=Let%20Go", capturedGetQueries[1]);
+        Check.Equal(GlobeMusicEntityType.Album, albumInfo.EntityType);
+        Check.Equal(4, albumInfo.Rating.Mine);
+
+        var ratedArtist = connection.RateMusicAsync(GlobeMusicEntityType.Artist, "Avril Lavigne", "Avril Lavigne", 5).GetAwaiter().GetResult();
+        Check.Equal(5, ratedArtist.Rating.Mine);
+        using (var doc = JsonDocument.Parse(capturedPutBodies[0]))
+        {
+            Check.Equal("artist", doc.RootElement.GetProperty("type").GetString());
+            Check.Equal("Avril Lavigne", doc.RootElement.GetProperty("name").GetString());
+            Check.False(doc.RootElement.TryGetProperty("artist", out _));
+            Check.Equal(5, doc.RootElement.GetProperty("stars").GetInt32());
+        }
+
+        GlobeApiException? restrictedAlbum = null;
+        try
+        {
+            _ = connection.RateMusicAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go", 3).GetAwaiter().GetResult();
+        }
+        catch (GlobeApiException ex)
+        {
+            restrictedAlbum = ex;
+        }
+        Check.NotNull(restrictedAlbum);
+        Check.Equal("standing_restricted", restrictedAlbum!.ErrorCode);
+        Check.Equal("Your globe account can't rate albums right now.", restrictedAlbum.Message);
+        Check.True(connection.HasStoredToken);
+        Check.Null(revokedArgs);
+
+        Check.Throws<GlobeAuthenticationException>(() =>
+            connection.RateMusicAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go", 3).GetAwaiter().GetResult());
+        Check.False(connection.HasStoredToken);
+        Check.Equal(GlobeLinkRevocationSource.RatingRequest, revokedArgs!.Source);
+    }
+}
+
+static class WmpStarRatingTests
+{
+    public static void MapsSpritesQuantizesAveragesAndHandlesInteraction()
+    {
+        // Verify WMP12 33-frame 429x16 sprite geometry and loaded frozen slices.
+        Check.Equal(new System.Windows.Int32Rect(0, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.Empty));
+        Check.Equal(new System.Windows.Int32Rect(65, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.UserFilled));
+        Check.Equal(new System.Windows.Int32Rect(130, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.HoverOutline));
+        Check.Equal(new System.Windows.Int32Rect(195, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.HoverFilled));
+        Check.Equal(new System.Windows.Int32Rect(260, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.Disabled));
+        Check.Equal(new System.Windows.Int32Rect(325, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.AverageFilled));
+        Check.Equal(new System.Windows.Int32Rect(390, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.AverageQuarter));
+        Check.Equal(new System.Windows.Int32Rect(403, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.AverageHalf));
+        Check.Equal(new System.Windows.Int32Rect(416, 0, 13, 16), WmpStarSprites.GetFrameRect(WmpStarSpriteState.AverageThreeQuarter));
+
+        foreach (var state in Enum.GetValues<WmpStarSpriteState>())
+        {
+            var sprite = WmpStarSprites.GetStarSprite(state);
+            Check.NotNull(sprite);
+            Check.Equal(13, sprite!.PixelWidth);
+            Check.Equal(16, sprite.PixelHeight);
+            Check.True(sprite.IsFrozen);
+        }
+
+        var blueBar = WmpStarSprites.GetGlossyBlueBarSprite();
+        Check.NotNull(blueBar);
+        Check.Equal(40, blueBar!.PixelWidth);
+        Check.Equal(6, blueBar.PixelHeight);
+        Check.True(blueBar.IsFrozen);
+
+        // Quarter-precision average quantization.
+        Check.Equal(WmpStarSpriteState.AverageFilled, WmpStarSprites.GetAverageStarState(1, 3.25));
+        Check.Equal(WmpStarSpriteState.AverageFilled, WmpStarSprites.GetAverageStarState(3, 3.25));
+        Check.Equal(WmpStarSpriteState.AverageQuarter, WmpStarSprites.GetAverageStarState(4, 3.25));
+        Check.Equal(WmpStarSpriteState.Empty, WmpStarSprites.GetAverageStarState(5, 3.25));
+        Check.Equal(WmpStarSpriteState.AverageHalf, WmpStarSprites.GetAverageStarState(4, 3.5));
+        Check.Equal(WmpStarSpriteState.AverageThreeQuarter, WmpStarSprites.GetAverageStarState(4, 3.75));
+        Check.Equal(WmpStarSpriteState.AverageFilled, WmpStarSprites.GetAverageStarState(4, 3.9));
+
+        // Distribution math.
+        Check.Equal(0d, WmpStarSprites.GetDistributionBarFraction(0, 0));
+        Check.Equal(0, WmpStarSprites.GetDistributionPercent(0, 0));
+        Check.Equal(0.5d, WmpStarSprites.GetDistributionBarFraction(2, 4));
+        Check.Equal(50, WmpStarSprites.GetDistributionPercent(2, 4));
+        Check.Equal(100, WmpStarSprites.GetDistributionPercent(5, 5));
+
+        // Interactive WmpStarRating transitions.
+        var ratingControl = new WmpStarRating();
+        var selectedEvents = new List<int>();
+        var hoverEvents = new List<int>();
+        ratingControl.RatingSelected += stars => selectedEvents.Add(stars);
+        ratingControl.HoveredStarsChanged += stars => hoverEvents.Add(stars);
+
+        ratingControl.SetRating(average: 3.5, userRating: 0);
+        Check.Equal(WmpStarSpriteState.AverageFilled, ratingControl.GetDisplayedState(3));
+        Check.Equal(WmpStarSpriteState.AverageHalf, ratingControl.GetDisplayedState(4));
+        Check.Equal(WmpStarSpriteState.Empty, ratingControl.GetDisplayedState(5));
+
+        ratingControl.SimulateHover(4);
+        Check.Sequence([4], hoverEvents);
+        Check.Equal(WmpStarSpriteState.HoverFilled, ratingControl.GetDisplayedState(4));
+        Check.Equal(WmpStarSpriteState.HoverOutline, ratingControl.GetDisplayedState(5));
+
+        ratingControl.SimulateClick(4);
+        Check.Sequence([4], selectedEvents);
+
+        // User rating switches display to gold stars; clicking the same star emits 0 (clear).
+        ratingControl.SimulateHover(0);
+        ratingControl.SetRating(average: 4.0, userRating: 4);
+        Check.Equal(WmpStarSpriteState.UserFilled, ratingControl.GetDisplayedState(4));
+        Check.Equal(WmpStarSpriteState.Empty, ratingControl.GetDisplayedState(5));
+        ratingControl.SimulateClick(4);
+        Check.Sequence([4, 0], selectedEvents);
+
+        // Busy and disabled modes block clicks.
+        ratingControl.IsBusy = true;
+        ratingControl.SimulateClick(2);
+        Check.Sequence([4, 0], selectedEvents);
+        ratingControl.IsBusy = false;
+        ratingControl.IsRatingEnabled = false;
+        Check.Equal(WmpStarSpriteState.Disabled, ratingControl.GetDisplayedState(5));
+        ratingControl.SimulateClick(2);
+        Check.Sequence([4, 0], selectedEvents);
+
+        // GlobeTrackRatingCard handles live updates and forwards submissions.
+        var card = new GlobeTrackRatingCard();
+        var cardSubmissions = new List<int>();
+        card.RatingSubmitted += stars => cardSubmissions.Add(stars);
+        card.Update(
+            new GlobeRatingSummary(4.25, 4, 0, [0, 0, 1, 1, 2]),
+            canRate: true,
+            isBusy: false,
+            animateBars: false);
+        card.StarRatingControl.SimulateClick(5);
+        Check.Sequence([5], cardSubmissions);
+        card.Update(
+            new GlobeRatingSummary(4.4, 5, 5, [0, 0, 1, 1, 3]),
+            canRate: true,
+            isBusy: true,
+            animateBars: false);
+        card.Update(
+            new GlobeRatingSummary(4.4, 5, 5, [0, 0, 1, 1, 3]),
+            canRate: false,
+            isBusy: false,
+            restrictionMessage: "Your globe account can't rate tracks right now.",
+            animateBars: false);
+        card.StarRatingControl.SimulateClick(2);
+        Check.Sequence([5], cardSubmissions);
+
+        // Shared animated busy wheel, lyrics-style loading card, and image loading veil reuse LoadingVeilAssets frames.
+        Check.True(LoadingVeilAssets.BusyWheelFrames.Count > 0);
+        var busyWheel = new BusyWheelImage();
+        Check.NotNull(busyWheel.Source);
+        Check.Equal(0, BusyWheelImage.ActiveWheelCountFor(busyWheel.Dispatcher));
+        var loadingCard = BusyWheelImage.CreateLoadingCard("Loading globe ratings...");
+        Check.NotNull(loadingCard.Child);
+
+        var grayscale = LoadingVeilAssets.CreateGrayscale(LoadingVeilAssets.BusyWheelFrames[0]);
+        Check.NotNull(grayscale);
+        var imageVeil = new ImageLoadingVeil(grayscale, spinnerSize: 26);
+        Check.True(imageVeil.IsLoading);
+        Check.Equal(3, imageVeil.Children.Count);
+        imageVeil.Reveal(animate: false);
+        Check.False(imageVeil.IsLoading);
+        Check.Equal(System.Windows.Visibility.Collapsed, imageVeil.Visibility);
+
+        // Safe globe URL builder enforces exact origin match and rejects userinfo / cross-host paths.
+        var prodBase = new Uri("https://chat.ponkis.xyz/");
+        Check.True(MusicInfoPanel.TryBuildSafeGlobeUri(prodBase, "users/alice?post=42", out var validUri));
+        Check.Equal("https://chat.ponkis.xyz/users/alice?post=42", validUri.AbsoluteUri);
+        Check.False(MusicInfoPanel.TryBuildSafeGlobeUri(prodBase, "https://evil.example/users/alice", out _));
+        Check.False(MusicInfoPanel.TryBuildSafeGlobeUri(new Uri("https://user:pass@chat.ponkis.xyz/"), "users/alice", out _));
+    }
 }
 
 static class LocalScrobbleCacheServiceTests
@@ -2269,6 +3010,171 @@ static class LyricsServiceTests
             AppleMusicMediaMetadata.ResolveArtist("", "Album Artist", "chrome.exe"));
     }
 
+    public static void PrefersMultiSingerLyricsPlusAndFallsBackToLrclib()
+    {
+        var lrclibCalls = 0;
+        var lyricsPlusCalls = 0;
+        var lrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            lrclibCalls++;
+            return Json(new
+            {
+                id = 10,
+                trackName = "APT.",
+                artistName = "ROSÉ & Bruno Mars",
+                albumName = "rosie",
+                duration = 170d,
+                instrumental = false,
+                plainLyrics = "LRCLIB plain",
+                syncedLyrics = "[00:01.00]LRCLIB fallback line"
+            });
+        });
+        var lyricsPlusHandler = new FakeHttpMessageHandler(request =>
+        {
+            lyricsPlusCalls++;
+            Check.Equal("/v2/lyrics/get", request.RequestUri!.AbsolutePath);
+            var query = ParseQuery(request.RequestUri);
+            Check.Equal("apple,lyricsplus", query["source"]);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {
+                      "type": "Word",
+                      "metadata": {
+                        "source": "Apple",
+                        "title": "APT. (Bonus Track)",
+                        "artist": "ROSÉ, Bruno Mars",
+                        "album": "rosie",
+                        "totalDuration": "2:50.000",
+                        "agents": {
+                          "v1": { "type": "person", "alias": "v1" },
+                          "v2": { "type": "person", "alias": "v2" }
+                        }
+                      },
+                      "lyrics": [
+                        {
+                          "time": 1000,
+                          "duration": 1500,
+                          "text": "Kissy face",
+                          "syllabus": [
+                            { "time": 1000, "duration": 700, "text": "Kissy " },
+                            { "time": 1700, "duration": 800, "text": "face" }
+                          ],
+                          "element": { "singer": "v1" }
+                        },
+                        {
+                          "time": 3000,
+                          "duration": 1500,
+                          "text": "Whatever you like",
+                          "syllabus": [
+                            { "time": 3000, "duration": 1500, "text": "Whatever" }
+                          ],
+                          "element": { "singer": "v2" }
+                        }
+                      ]
+                    }
+                    """, Encoding.UTF8, "application/json")
+            };
+        });
+
+        using var richService = new LyricsService(new HttpClient(lrclibHandler), new HttpClient(lyricsPlusHandler));
+        var duetSnapshot = Snapshot("APT.", "ROSE", "rosie", TimeSpan.FromSeconds(170));
+        var richResult = richService.GetLyricsAsync(duetSnapshot, CancellationToken.None).GetAwaiter().GetResult();
+        var cachedResult = richService.GetLyricsAsync(duetSnapshot, CancellationToken.None).GetAwaiter().GetResult();
+
+        Check.Same(richResult, cachedResult);
+        Check.Equal(1, lyricsPlusCalls);
+        Check.Equal(0, lrclibCalls);
+        Check.Equal(LyricsStatus.Synced, richResult.Status);
+        Check.True(richResult.HasSecondaryVocals);
+        Check.True(richResult.HasWordTiming);
+        Check.Equal("LyricsPlus (Apple Music)", richResult.TrackInfo!.SourceName);
+        Check.Equal(LyricVocalAlignment.Primary, richResult.SyncedLines[0].Alignment);
+        Check.Equal(LyricVocalAlignment.Secondary, richResult.SyncedLines[1].Alignment);
+
+        // Live/wrong-duration LyricsPlus mismatch is rejected and falls back cleanly to LRCLIB.
+        var fallbackLrclibCalls = 0;
+        var mismatchPlusHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                {
+                  "type": "Word",
+                  "metadata": {
+                    "source": "Apple",
+                    "title": "Die With A Smile (Live)",
+                    "artist": "Lady Gaga",
+                    "totalDuration": "1:42.000"
+                  },
+                  "lyrics": [
+                    { "time": 1000, "duration": 1000, "text": "Wrong live track" }
+                  ]
+                }
+                """, Encoding.UTF8, "application/json")
+        });
+        var fallbackLrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            fallbackLrclibCalls++;
+            return Json(new
+            {
+                id = 11,
+                trackName = "Die With A Smile",
+                artistName = "Lady Gaga",
+                albumName = "Mayhem",
+                duration = 252d,
+                instrumental = false,
+                plainLyrics = "Studio plain",
+                syncedLyrics = "[00:09.16]Studio LRCLIB line"
+            });
+        });
+
+        using var mismatchService = new LyricsService(new HttpClient(fallbackLrclibHandler), new HttpClient(mismatchPlusHandler));
+        var mismatchResult = mismatchService.GetLyricsAsync(
+            Snapshot("Die With A Smile", "Lady Gaga", "Mayhem", TimeSpan.FromSeconds(252)),
+            CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(1, fallbackLrclibCalls);
+        Check.Equal("LRCLIB", mismatchResult.TrackInfo!.SourceName);
+        Check.Equal("Studio LRCLIB line", mismatchResult.SyncedLines.Single().Text);
+
+        // Transport errors / timeouts from LyricsPlus also fall back cleanly to LRCLIB.
+        var errorLrclibCalls = 0;
+        var throwingPlusHandler = new FakeHttpMessageHandler(_ => throw new HttpRequestException("offline"));
+        var recoveringLrclibHandler = new FakeHttpMessageHandler(_ =>
+        {
+            errorLrclibCalls++;
+            return Json(new
+            {
+                id = 12,
+                trackName = "Shallow",
+                artistName = "Lady Gaga",
+                albumName = "A Star Is Born",
+                duration = 216d,
+                instrumental = false,
+                plainLyrics = "",
+                syncedLyrics = "[00:15.52]Recovered via LRCLIB"
+            });
+        });
+
+        using var recoveryService = new LyricsService(new HttpClient(recoveringLrclibHandler), new HttpClient(throwingPlusHandler));
+        var recoveryResult = recoveryService.GetLyricsAsync(
+            Snapshot("Shallow", "Lady Gaga", "A Star Is Born", TimeSpan.FromSeconds(216)),
+            CancellationToken.None).GetAwaiter().GetResult();
+        Check.Equal(1, errorLrclibCalls);
+        Check.Equal("Recovered via LRCLIB", recoveryResult.SyncedLines.Single().Text);
+
+        // Caller cancellation must still propagate rather than swallowing into fallback.
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var cancelLrclibCalls = 0;
+        using var cancelService = new LyricsService(
+            new HttpClient(new FakeHttpMessageHandler(_ => { cancelLrclibCalls++; return new HttpResponseMessage(HttpStatusCode.NotFound); })),
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new TaskCanceledException("canceled"))));
+        Check.Throws<OperationCanceledException>(() =>
+            cancelService.GetLyricsAsync(Snapshot("Shallow", "Lady Gaga", "A Star Is Born", TimeSpan.FromSeconds(216)), cts.Token)
+                .GetAwaiter()
+                .GetResult());
+        Check.Equal(0, cancelLrclibCalls);
+    }
+
     private static Dictionary<string, string> ParseQuery(Uri uri)
     {
         return uri.Query
@@ -2554,6 +3460,94 @@ static class GlobeListeningTests
         }
 
         Check.Equal(GlobeListenQueueService.MaximumQueued, queue.Count);
+    }
+
+    public static void IncludesClientDeviceMetadataOnLinkRequests()
+    {
+        string? claimBody = null;
+        string? ackVersionHeader = null;
+        string? statusVersionHeader = null;
+        string? statusDeviceHeader = null;
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/api/mystral/link/claim", StringComparison.Ordinal))
+            {
+                claimBody = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+                return new HttpResponseMessage(HttpStatusCode.Accepted)
+                {
+                    Content = new StringContent("{\"pending\":true}", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (path.EndsWith("/api/mystral/link/ack", StringComparison.Ordinal))
+            {
+                if (request.Headers.TryGetValues("X-Mystral-Version", out var values))
+                {
+                    ackVersionHeader = values.FirstOrDefault();
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"linked\":true,\"acknowledged\":true}", Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (path.EndsWith("/api/mystral/link/status", StringComparison.Ordinal))
+            {
+                if (request.Headers.TryGetValues("X-Mystral-Version", out var vValues))
+                {
+                    statusVersionHeader = vValues.FirstOrDefault();
+                }
+
+                if (request.Headers.TryGetValues("X-Mystral-Device", out var dValues))
+                {
+                    statusDeviceHeader = dValues.FirstOrDefault();
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"linked\":true,\"username\":\"ponkis\",\"name\":\"Ponkis\",\"avatar_url\":\"\"}",
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler);
+        using var client = new GlobeApiClient(http, new Uri("https://globe.test/"));
+        var validCode = new string('a', 43);
+        var validChallenge = new string('b', 43);
+        var token = "glb_mystral_" + new string('c', 43);
+
+        client.RegisterLinkAsync(validCode, validChallenge).GetAwaiter().GetResult();
+        Check.NotNull(claimBody);
+        using (var doc = JsonDocument.Parse(claimBody!))
+        {
+            Check.Equal(Mystral.Configuration.AppMetadata.Version, doc.RootElement.GetProperty("client_version").GetString());
+            if (GlobeApiClient.ResolveDeviceName() is { } expectedDevice)
+            {
+                Check.Equal(expectedDevice, doc.RootElement.GetProperty("device_name").GetString());
+            }
+        }
+
+        client.AcknowledgeLinkAsync(token).GetAwaiter().GetResult();
+        Check.Equal(Mystral.Configuration.AppMetadata.Version, ackVersionHeader);
+
+        var profile = client.GetStatusAsync(token).GetAwaiter().GetResult();
+        Check.Equal("ponkis", profile.Username);
+        Check.Equal(Mystral.Configuration.AppMetadata.Version, statusVersionHeader);
+        if (GlobeApiClient.ResolveDeviceName() is { } expectedHeaderDevice)
+        {
+            var asciiExpected = new string(expectedHeaderDevice.Where(static ch => ch is >= (char)0x20 and <= (char)0x7E).ToArray()).Trim();
+            if (asciiExpected.Length > 0)
+            {
+                Check.Equal(asciiExpected, statusDeviceHeader);
+            }
+        }
     }
 }
 
@@ -2987,6 +3981,191 @@ static class ListenBrainzTests
         Check.Equal(1, revokedEvents);
         Check.Equal(null, store.Read(ListenBrainzConnectionService.TokenCredentialKey));
         Check.Equal(null, store.Read(ListenBrainzConnectionService.AvatarCacheCredentialKey));
+    }
+
+    public static void SupportsMultipleIndependentServersAndLegacyMigration()
+    {
+        using var temp = TempDir.Create();
+        var store = new MemorySecureCredentialStore();
+        var connectionPath = Path.Combine(temp.Path, "listenbrainz-connection.json");
+        var queuePath = Path.Combine(temp.Path, "listenbrainz-listens.json");
+
+        // Legacy v1 single-connection file migrates cleanly and preserves legacyInitialSendPlays.
+        File.WriteAllText(connectionPath, JsonSerializer.Serialize(new
+        {
+            ServerUrl = "https://api.listenbrainz.org/",
+            UserName = "legacy_user",
+            SiteName = "",
+            AvatarUrl = "",
+            PlaysSent = 7
+        }));
+        store.Write(ListenBrainzConnectionService.TokenCredentialKey, Token);
+
+        var server2Token = "lb_second_server_token_0123456789abcdef";
+        var server2Mode = "ok";
+        var server1Submitted = 0;
+        var server2Submitted = 0;
+        var server1NowPlaying = 0;
+        var server2NowPlaying = 0;
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var host = request.RequestUri!.Host;
+            var path = request.RequestUri.AbsolutePath;
+            var isServer1 = host.Equals("api.listenbrainz.org", StringComparison.OrdinalIgnoreCase);
+
+            if (!isServer1 && server2Mode == "offline")
+            {
+                return Status(HttpStatusCode.ServiceUnavailable, "{\"error\":\"down\"}");
+            }
+
+            if (!isServer1 && server2Mode == "revoked")
+            {
+                return Status(HttpStatusCode.Unauthorized, "{\"code\":401,\"error\":\"revoked\"}");
+            }
+
+            if (path.EndsWith("/1/validate-token", StringComparison.Ordinal))
+            {
+                if (isServer1 && request.Headers.Authorization?.Parameter == Token)
+                {
+                    return JsonText("{\"code\":200,\"valid\":true,\"user_name\":\"legacy_user\"}");
+                }
+
+                if (!isServer1 && request.Headers.Authorization?.Parameter == server2Token)
+                {
+                    return JsonText("{\"code\":200,\"valid\":true,\"user_name\":\"ponkis\",\"site_name\":\"custom.fm\"}");
+                }
+
+                return JsonText("{\"code\":200,\"valid\":false}");
+            }
+
+            var body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            using var doc = JsonDocument.Parse(body);
+            var type = doc.RootElement.GetProperty("listen_type").GetString();
+            var count = doc.RootElement.GetProperty("payload").GetArrayLength();
+            if (isServer1)
+            {
+                if (type == "playing_now") server1NowPlaying++;
+                else server1Submitted += count;
+            }
+            else
+            {
+                if (type == "playing_now") server2NowPlaying++;
+                else server2Submitted += count;
+            }
+
+            return JsonText("{\"status\":\"ok\"}");
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new ListenBrainzConnectionService(
+            store,
+            new ListenBrainzClient(httpClient),
+            new ListenBrainzQueueService(queuePath),
+            connectionPath,
+            legacyInitialSendPlays: false);
+
+        Check.True(service.IsConnected);
+        Check.Equal(1, service.Connections.Count);
+        Check.Equal("legacy_user", service.Connections[0].UserName);
+        Check.Equal(7, service.Connections[0].PlaysSent);
+        Check.False(service.Connections[0].SendPlays);
+        Check.False(service.HasSendingConnection);
+        Check.Equal("https://listenbrainz.org/user/legacy_user/", service.Connections[0].ProfileUri?.AbsoluteUri);
+
+        // Enable migrated server and add a second independent server.
+        var firstId = service.Connections[0].ConnectionId;
+        service.SetSendPlays(firstId, true);
+        Check.True(service.HasSendingConnection);
+        Check.True(service.ValidateAsync().GetAwaiter().GetResult());
+
+        var secondAccount = service.ConnectAsync("https://example.com/listenbrainz/", server2Token).GetAwaiter().GetResult();
+        Check.Equal("ponkis", secondAccount.UserName);
+        Check.Equal(2, service.Connections.Count);
+        var secondId = service.Connections.Single(c => c.ConnectionId != firstId).ConnectionId;
+        Check.Equal("custom.fm", service.GetConnection(secondId)?.Host);
+        Check.Equal(null, service.GetConnection(secondId)?.ProfileUri);
+
+        // Tokens stay strictly in DPAPI and never touch listenbrainz-connection.json.
+        var persistedJson = File.ReadAllText(connectionPath);
+        Check.False(persistedJson.Contains(Token, StringComparison.Ordinal));
+        Check.False(persistedJson.Contains(server2Token, StringComparison.Ordinal));
+        Check.Equal(Token, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(firstId)));
+        Check.Equal(server2Token, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(secondId)));
+
+        // Reconnecting the same (server, user) updates in place without duplicating.
+        service.ConnectAsync("https://example.com/listenbrainz/", server2Token).GetAwaiter().GetResult();
+        Check.Equal(2, service.Connections.Count);
+
+        // Both servers receive plays and now-playing independently.
+        service.SetPlayingNowAsync(new ListenBrainzNowPlaying("Burial", "Archangel", "Untrue", 240)).GetAwaiter().GetResult();
+        Check.Equal(1, server1NowPlaying);
+        Check.Equal(1, server2NowPlaying);
+
+        service.Enqueue(new ListenBrainzListen("Burial", "Archangel", "Untrue", 1706704440, 240));
+        Check.Equal(2, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(1, server1Submitted);
+        Check.Equal(1, server2Submitted);
+        Check.Equal(8, service.GetConnection(firstId)?.PlaysSent);
+        Check.Equal(1, service.GetConnection(secondId)?.PlaysSent);
+
+        // Pausing Server 1 stops sending to Server 1 while Server 2 continues normally.
+        service.SetSendPlays(firstId, false);
+        service.Enqueue(new ListenBrainzListen("Burial", "Near Dark", "Untrue", 1706704740, 240));
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(1, server1Submitted);
+        Check.Equal(2, server2Submitted);
+
+        // Server 2 outage leaves Server 1 healthy and queues Server 2's play until recovery.
+        service.SetSendPlays(firstId, true);
+        server2Mode = "offline";
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(ListenBrainzConnectionStatus.Connected, service.GetConnection(firstId)?.Status);
+        Check.Equal(ListenBrainzConnectionStatus.Offline, service.GetConnection(secondId)?.Status);
+
+        service.Enqueue(new ListenBrainzListen("Burial", "Ghost Hardware", "Untrue", 1706705040, 240));
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(2, server1Submitted);
+        Check.Equal(2, server2Submitted);
+        Check.Equal(1, service.GetConnection(secondId)?.WaitingCount);
+
+        // Restart reloads both connections and preserves queued play for Server 2.
+        using (var restarted = new ListenBrainzConnectionService(
+            store,
+            new ListenBrainzClient(httpClient),
+            new ListenBrainzQueueService(queuePath),
+            connectionPath))
+        {
+            Check.Equal(2, restarted.Connections.Count);
+            Check.Equal(8 + 1, restarted.GetConnection(firstId)?.PlaysSent);
+            Check.Equal(2, restarted.GetConnection(secondId)?.PlaysSent);
+            Check.Equal(1, restarted.GetConnection(secondId)?.WaitingCount);
+        }
+
+        // Server 2 recovers and flushes only its queued play.
+        server2Mode = "ok";
+        Check.True(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal(1, service.FlushAsync().GetAwaiter().GetResult());
+        Check.Equal(2, server1Submitted);
+        Check.Equal(3, server2Submitted);
+        Check.Equal(0, service.GetConnection(secondId)?.WaitingCount);
+
+        // Revoking Server 2 disconnects only Server 2; Server 1 stays connected.
+        string? revokedHost = null;
+        string? revokedId = null;
+        service.TokenRevoked += (_, args) =>
+        {
+            revokedHost = args.Host;
+            revokedId = args.ConnectionId;
+        };
+        server2Mode = "revoked";
+        Check.False(service.ValidateAsync().GetAwaiter().GetResult());
+        Check.Equal("custom.fm", revokedHost);
+        Check.Equal(secondId, revokedId);
+        Check.Equal(1, service.Connections.Count);
+        Check.Equal(firstId, service.Connections[0].ConnectionId);
+        Check.Equal(null, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(secondId)));
+        Check.Equal(Token, store.Read(ListenBrainzConnectionService.GetTokenCredentialKey(firstId)));
     }
 }
 
@@ -7318,6 +8497,148 @@ static class ItunesCoverArtServiceTests
         Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/exact/600x600bb.jpg", withBytes!.ImageUrl);
         Check.Equal("iTunes", withBytes.Source);
         Check.True(withBytes.HasImageBytes);
+    }
+
+    public static void ResolvesArtistCatalogTopSongsAndSortableAlbums()
+    {
+        var thumbPng = Png(2, 2, new byte[16]);
+        var searchCalls = 0;
+        var songLookupCalls = 0;
+        var albumLookupCalls = 0;
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.StartsWith("https://itunes.apple.com/search?", StringComparison.Ordinal)
+                && url.Contains("entity=musicArtist", StringComparison.Ordinal))
+            {
+                searchCalls++;
+                const string json = """
+                    {
+                      "resultCount": 2,
+                      "results": [
+                        { "wrapperType": "artist", "artistId": 999, "artistName": "Avril Tribute" },
+                        { "wrapperType": "artist", "artistId": 459885, "artistName": "Avril Lavigne" }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url.StartsWith("https://itunes.apple.com/lookup?id=459885&entity=song", StringComparison.Ordinal))
+            {
+                songLookupCalls++;
+                const string json = """
+                    {
+                      "resultCount": 14,
+                      "results": [
+                        { "wrapperType": "artist", "artistId": 459885, "artistName": "Avril Lavigne" },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Complicated", "collectionName": "Let Go", "trackTimeMillis": 244000, "trackViewUrl": "https://music.apple.com/us/album/complicated/1" },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Complicated (Remastered)", "collectionName": "Let Go (20th Anniversary)", "trackTimeMillis": 244000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Sk8er Boi", "collectionName": "Let Go", "trackTimeMillis": 204000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Girlfriend", "collectionName": "The Best Damn Thing", "trackTimeMillis": 217000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "My Happy Ending", "collectionName": "Under My Skin", "trackTimeMillis": 242000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "I'm With You", "collectionName": "Let Go", "trackTimeMillis": 223000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "When You're Gone", "collectionName": "The Best Damn Thing", "trackTimeMillis": 240000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "What the Hell", "collectionName": "Goodbye Lullaby", "trackTimeMillis": 220000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Here's to Never Growing Up", "collectionName": "Avril Lavigne", "trackTimeMillis": 214000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Keep Holding On", "collectionName": "The Best Damn Thing", "trackTimeMillis": 240000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Smile", "collectionName": "Goodbye Lullaby", "trackTimeMillis": 209000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Avril Lavigne", "trackName": "Eleventh Song", "collectionName": "Love Sux", "trackTimeMillis": 180000 },
+                        { "wrapperType": "track", "kind": "song", "artistName": "Various Artists", "trackName": "Compilation Song", "collectionName": "Now Hits", "trackTimeMillis": 200000 }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url.StartsWith("https://itunes.apple.com/lookup?id=459885&entity=album", StringComparison.Ordinal))
+            {
+                albumLookupCalls++;
+                const string json = """
+                    {
+                      "resultCount": 7,
+                      "results": [
+                        { "wrapperType": "artist", "artistId": 459885, "artistName": "Avril Lavigne" },
+                        { "wrapperType": "collection", "artistName": "Avril Lavigne", "collectionName": "Let Go (20th Anniversary Edition)", "trackCount": 19, "releaseDate": "2022-06-03T07:00:00Z", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/letgo20/100x100bb.jpg", "collectionViewUrl": "https://music.apple.com/us/album/let-go-20/1" },
+                        { "wrapperType": "collection", "artistName": "Avril Lavigne", "collectionName": "Let Go", "trackCount": 13, "releaseDate": "2002-06-04T07:00:00Z", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/letgo/100x100bb.jpg", "collectionViewUrl": "https://music.apple.com/us/album/let-go/2" },
+                        { "wrapperType": "collection", "artistName": "Avril Lavigne", "collectionName": "Here's to Never Growing Up - Single", "trackCount": 1, "releaseDate": "2013-04-09T07:00:00Z", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/single/100x100bb.jpg" },
+                        { "wrapperType": "collection", "artistName": "Avril Lavigne", "collectionName": "Love Sux", "trackCount": 12, "releaseDate": "2022-02-25T08:00:00Z", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/lovesux/100x100bb.jpg", "collectionViewUrl": "https://music.apple.com/us/album/love-sux/3" },
+                        { "wrapperType": "collection", "artistName": "Avril Lavigne", "collectionName": "Under My Skin", "trackCount": 12, "releaseDate": "2004-05-25T07:00:00Z", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/ums/100x100bb.jpg" },
+                        { "wrapperType": "collection", "artistName": "Various Artists", "collectionName": "Pop Hits", "trackCount": 20, "releaseDate": "2010-01-01T00:00:00Z", "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/va/100x100bb.jpg" }
+                      ]
+                    }
+                    """;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            }
+
+            if (url == "https://is1-ssl.mzstatic.com/image/thumb/letgo/300x300bb.jpg")
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(thumbPng)
+                };
+                response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return response;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new ItunesCoverArtService(httpClient, ownsHttpClient: false, enforceTrustedHosts: true);
+
+        var catalog = service.FetchArtistCatalogAsync("Avril Lavigne").GetAwaiter().GetResult();
+        Check.NotNull(catalog);
+        Check.Equal(10, catalog!.TopSongs.Count);
+        Check.Equal("Complicated", catalog.TopSongs[0].Title);
+        Check.Equal("Sk8er Boi", catalog.TopSongs[1].Title);
+        Check.Equal("Smile", catalog.TopSongs[9].Title);
+
+        // Deduplicated Let Go keeps its highest popularity rank (0), clean title, 300px art, and earliest release year (2002).
+        Check.Equal(3, catalog.Albums.Count);
+        Check.Equal("Let Go", catalog.Albums[0].Title);
+        Check.Equal("2002", catalog.Albums[0].Year);
+        Check.Equal("https://is1-ssl.mzstatic.com/image/thumb/letgo/300x300bb.jpg", catalog.Albums[0].ArtworkUrl);
+
+        // Cached second call makes zero additional network requests.
+        var cached = service.FetchArtistCatalogAsync("Avril Lavigne").GetAwaiter().GetResult();
+        Check.Same(catalog, cached);
+        Check.Equal(1, searchCalls);
+        Check.Equal(1, songLookupCalls);
+        Check.Equal(1, albumLookupCalls);
+
+        // Merging with MusicBrainz release groups supplies MusicBrainz links + missing studio albums, and sorts cleanly.
+        var mbGroups = new[]
+        {
+            new MusicBrainzReleaseGroupSummary("rg-letgo", "Let Go", "2002-06-04", "Album", []),
+            new MusicBrainzReleaseGroupSummary("rg-head", "Head Above Water", "2019-02-15", "Album", [])
+        };
+        var popular = ItunesCoverArtService.MergeAndSortArtistAlbums(catalog.Albums, mbGroups, ArtistAlbumSortOrder.Popular, 10);
+        Check.Sequence(["Let Go", "Love Sux", "Under My Skin", "Head Above Water"], popular.Select(a => a.Title));
+        Check.Equal("https://musicbrainz.org/release-group/rg-letgo", popular[0].Url);
+
+        var recent = ItunesCoverArtService.MergeAndSortArtistAlbums(catalog.Albums, mbGroups, ArtistAlbumSortOrder.Recent, 10);
+        Check.Sequence(["Love Sux", "Head Above Water", "Under My Skin", "Let Go"], recent.Select(a => a.Title));
+
+        var oldest = ItunesCoverArtService.MergeAndSortArtistAlbums(catalog.Albums, mbGroups, ArtistAlbumSortOrder.Oldest, 10);
+        Check.Sequence(["Let Go", "Under My Skin", "Head Above Water", "Love Sux"], oldest.Select(a => a.Title));
+
+        // Thumbnail download validates trusted host and rejects untrusted hosts.
+        var downloaded = service.DownloadThumbnailBytesAsync("https://is1-ssl.mzstatic.com/image/thumb/letgo/300x300bb.jpg")
+            .GetAwaiter().GetResult();
+        Check.NotNull(downloaded);
+        Check.True(downloaded!.Length > 0);
+        Check.Null(service.DownloadThumbnailBytesAsync("https://evil.example/300x300bb.jpg").GetAwaiter().GetResult());
     }
 }
 

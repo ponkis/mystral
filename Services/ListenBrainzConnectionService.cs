@@ -6,33 +6,33 @@ using Mystral.Models;
 namespace Mystral.Services;
 
 /// <summary>
-/// Mystral's connection to a ListenBrainz-compatible scrobbling server
-/// (Settings → Scrobbling): listenbrainz.org, or any server that speaks its
-/// API, such as a personal website. Someone pastes the server's address and a
-/// token the server gave them; once the server accepts it, finished plays and
-/// the song playing now go there until they disconnect.
-///
-/// The token is kept only in the DPAPI store (<see cref="TokenCredentialKey"/>)
-/// and only this class and <see cref="ListenBrainzClient"/> see it; the UI
-/// reads the token-free <see cref="State"/>. The rest of the connection (the
-/// server, whose account it is, how many plays were sent) is in
-/// <c>listenbrainz-connection.json</c> in the local app data folder, not in
-/// settings.json, so sending a play never rewrites the settings.
+/// Mystral's connections to one or more ListenBrainz-compatible scrobbling
+/// servers (Settings → Scrobbling): listenbrainz.org, or any server that speaks
+/// its API, such as a personal website. Each server keeps its own protected
+/// token in DPAPI, its own avatar cache, its own offline queue, and its own
+/// sending toggle; only this class and <see cref="ListenBrainzClient"/> see the
+/// tokens, while the UI reads token-free <see cref="ListenBrainzConnectionState"/>
+/// snapshots. Connection metadata lives in <c>listenbrainz-connection.json</c>
+/// (never settings.json), so sending plays never rewrites settings.
 /// It is independent of the globe link.
 /// </summary>
 public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposable
 {
     internal const string TokenCredentialKey = "listenbrainz.token.v1";
     internal const string AvatarCacheCredentialKey = "listenbrainz.avatar-cache.v1";
+    internal const string LegacyConnectionId = "default";
+    internal const int MaximumConnections = 10;
     internal const int MaximumCachedAvatarBytes = ListenBrainzClient.MaximumAvatarBytes;
     public const string RefusedTokenMessage = "Disconnected: the server refused the token.";
 
+    private const int CurrentFileVersion = 2;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     private readonly ISecureCredentialStore _credentialStore;
     private readonly ListenBrainzClient _client;
     private readonly bool _ownsClient;
-    private readonly ListenBrainzQueueService _queue;
+    private readonly ListenBrainzQueueService _defaultQueue;
+    private readonly string _queueDirectory;
     private readonly string _connectionPath;
     private readonly ListenBrainzConnectionOptions _options;
     private readonly object _lock = new();
@@ -40,11 +40,11 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private CancellationTokenSource? _monitorCancellation;
     private Task? _monitorTask;
-    private string? _token;
-    private ConnectionFile _connection;
-    private CachedListenBrainzAvatar? _avatarCache;
-    private ListenBrainzConnectionState _state;
-    private bool _serverUnavailableRaised;
+    private readonly List<ConnectionEntry> _entries = [];
+    private string _lastServerUrl = string.Empty;
+    private string _disconnectedMessage = string.Empty;
+    private Uri? _connectingServer;
+    private bool _isConnecting;
     private bool _disposed;
 
     public ListenBrainzConnectionService(
@@ -56,7 +56,8 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
             new ListenBrainzQueueService(),
             Path.Combine(AppMetadata.LocalApplicationDataDirectory, "listenbrainz-connection.json"),
             ownsClient: true,
-            options: options)
+            options: options,
+            legacyInitialSendPlays: settingsService.Settings.ListenBrainz.SendPlays)
     {
     }
 
@@ -66,84 +67,116 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         ListenBrainzQueueService queue,
         string connectionPath,
         bool ownsClient = false,
-        ListenBrainzConnectionOptions? options = null)
+        ListenBrainzConnectionOptions? options = null,
+        bool legacyInitialSendPlays = true)
     {
         ArgumentNullException.ThrowIfNull(credentialStore);
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(queue);
         _credentialStore = credentialStore;
         _client = client;
-        _queue = queue;
+        _defaultQueue = queue;
         _connectionPath = connectionPath;
+        _queueDirectory = Path.GetDirectoryName(connectionPath) ?? AppMetadata.LocalApplicationDataDirectory;
         _ownsClient = ownsClient;
         _options = options ?? new ListenBrainzConnectionOptions();
         ValidateOptions(_options);
-        _connection = ReadConnectionFile();
 
-        try
-        {
-            _token = NormalizeToken(_credentialStore.Read(TokenCredentialKey));
-        }
-        catch
-        {
-            _token = null;
-        }
-
-        if (_token is not null && TryServer(out var server))
-        {
-            try
-            {
-                _avatarCache = TryReadAvatarCache();
-            }
-            catch
-            {
-                _avatarCache = null;
-                TryDeleteAvatarCache();
-            }
-
-            _state = new ListenBrainzConnectionState(
-                ListenBrainzConnectionStatus.Validating,
-                server,
-                _connection.UserName,
-                NullIfEmpty(_connection.SiteName),
-                AvatarOf(server),
-                IsChecking: true);
-        }
-        else
-        {
-            _state = new ListenBrainzConnectionState(
-                ListenBrainzConnectionStatus.Disconnected,
-                TryServer(out var last) ? last : null);
-        }
+        LoadStoredConnections(legacyInitialSendPlays);
     }
 
-    /// <summary>Raised on whichever thread changed the state.</summary>
+    /// <summary>Raised on whichever thread changed any connection state.</summary>
     public event EventHandler? StateChanged;
 
     /// <summary>
-    /// Raised once when a stored token is rejected by the server. Manual
+    /// Raised once when a stored token is rejected by its server. Manual
     /// disconnecting does not raise this event.
     /// </summary>
     public event EventHandler<ListenBrainzTokenRevokedEventArgs>? TokenRevoked;
 
     /// <summary>
-    /// Raised once per outage. A successful validation or submission resets the
-    /// warning so a later, distinct outage can be surfaced.
+    /// Raised once per outage per server. A successful validation or submission
+    /// resets the warning so a later, distinct outage can be surfaced.
     /// </summary>
     public event EventHandler<ListenBrainzServerUnavailableEventArgs>? ServerUnavailable;
 
+    /// <summary>Snapshot of all active (connected, validating, or offline) servers.</summary>
+    public IReadOnlyList<ListenBrainzConnectionState> Connections
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.Select(BuildStateLocked).ToArray();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Primary connection state (first active server, connecting indicator, or
+    /// disconnected summary). Preserved for single-server callers and tests.
+    /// </summary>
     public ListenBrainzConnectionState State
     {
         get
         {
             lock (_lock)
             {
-                return _state;
+                if (_entries.Count > 0)
+                {
+                    return BuildStateLocked(_entries[0]);
+                }
+
+                if (_isConnecting)
+                {
+                    return new ListenBrainzConnectionState(
+                        ListenBrainzConnectionStatus.Connecting,
+                        _connectingServer,
+                        IsChecking: true);
+                }
+
+                return new ListenBrainzConnectionState(
+                    ListenBrainzConnectionStatus.Disconnected,
+                    TryParseServer(_lastServerUrl, out var last) ? last : null,
+                    Message: _disconnectedMessage);
             }
         }
     }
 
-    public bool IsConnected => State.IsConnected;
+    public bool IsConnected
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.Any(static entry => entry.IsConnectedStatus);
+            }
+        }
+    }
+
+    /// <summary>True when at least one connected server has sending enabled.</summary>
+    public bool HasSendingConnection
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.Any(static entry => entry.IsConnectedStatus && entry.SendPlays);
+            }
+        }
+    }
+
+    /// <summary>True when at least one server is currently reachable (online) for sending/flushing.</summary>
+    public bool HasAnySendableConnection
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _entries.Any(static entry => entry.Status == ListenBrainzConnectionStatus.Connected);
+            }
+        }
+    }
 
     public bool HasStoredToken
     {
@@ -151,44 +184,97 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         {
             lock (_lock)
             {
-                return _token is not null && TryServer(out _);
+                return _entries.Count > 0;
             }
         }
     }
 
     /// <summary>The address last used, to fill the box in with (listenbrainz.org's when there's none).</summary>
-    public string LastServerText => TryServer(out var server) ? server.ToString() : "https://api.listenbrainz.org/";
+    public string LastServerText
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return TryParseServer(_lastServerUrl, out var server)
+                    ? server.ToString()
+                    : "https://api.listenbrainz.org/";
+            }
+        }
+    }
 
-    /// <summary>Plays the server has taken since connecting.</summary>
+    /// <summary>Total plays sent across all currently connected servers.</summary>
     public int PlaysSent
     {
         get
         {
             lock (_lock)
             {
-                return _connection.PlaysSent;
+                return _entries.Sum(static entry => entry.PlaysSent);
             }
         }
     }
 
-    public int WaitingCount => _queue.Count;
-
-    /// <summary>
-    /// Returns a defensive copy of the last safely decoded avatar for this exact
-    /// server and URL. The cache lives in the same current-user DPAPI store as
-    /// the token so it stays available while offline.
-    /// </summary>
-    public byte[]? GetCachedAvatar(Uri? avatarUri)
+    /// <summary>Total plays waiting across all connected servers' queues.</summary>
+    public int WaitingCount
     {
-        if (avatarUri is null)
+        get
+        {
+            List<ListenBrainzQueueService> queues;
+            lock (_lock)
+            {
+                queues = _entries.Select(static entry => entry.Queue).ToList();
+            }
+
+            return queues.Sum(static queue => queue.Count);
+        }
+    }
+
+    public ListenBrainzConnectionState? GetConnection(string connectionId)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
         {
             return null;
         }
 
         lock (_lock)
         {
-            return _avatarCache is { AvatarBytes.Length: > 0 } cache
-                   && string.Equals(cache.ServerUrl, _connection.ServerUrl, StringComparison.OrdinalIgnoreCase)
+            var entry = FindEntryLocked(connectionId);
+            return entry is null ? null : BuildStateLocked(entry);
+        }
+    }
+
+    /// <summary>
+    /// Returns a defensive copy of the last safely decoded avatar for the primary
+    /// server (single-server compatibility overload).
+    /// </summary>
+    public byte[]? GetCachedAvatar(Uri? avatarUri)
+    {
+        string? primaryId;
+        lock (_lock)
+        {
+            primaryId = _entries.Count > 0 ? _entries[0].Id : null;
+        }
+
+        return primaryId is null ? null : GetCachedAvatar(primaryId, avatarUri);
+    }
+
+    /// <summary>
+    /// Returns a defensive copy of the last safely decoded avatar for the
+    /// specified connection and URL.
+    /// </summary>
+    public byte[]? GetCachedAvatar(string connectionId, Uri? avatarUri)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId) || avatarUri is null)
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            return entry?.AvatarCache is { AvatarBytes.Length: > 0 } cache
+                   && string.Equals(cache.ServerUrl, entry.ServerUrl, StringComparison.OrdinalIgnoreCase)
                    && string.Equals(cache.AvatarUrl, avatarUri.AbsoluteUri, StringComparison.Ordinal)
                 ? cache.AvatarBytes.ToArray()
                 : null;
@@ -197,37 +283,84 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
 
     public void CacheAvatar(Uri avatarUri, byte[] avatarBytes)
     {
+        string? primaryId;
+        lock (_lock)
+        {
+            primaryId = _entries.Count > 0 ? _entries[0].Id : null;
+        }
+
+        if (primaryId is not null)
+        {
+            CacheAvatar(primaryId, avatarUri, avatarBytes);
+        }
+    }
+
+    public void CacheAvatar(string connectionId, Uri avatarUri, byte[] avatarBytes)
+    {
         ThrowIfDisposed();
         ArgumentNullException.ThrowIfNull(avatarUri);
         ArgumentNullException.ThrowIfNull(avatarBytes);
-        if (avatarBytes.Length is 0 or > MaximumCachedAvatarBytes)
+        if (string.IsNullOrWhiteSpace(connectionId) || avatarBytes.Length is 0 or > MaximumCachedAvatarBytes)
         {
             return;
         }
 
         CachedListenBrainzAvatar cache;
+        string credentialKey;
         lock (_lock)
         {
-            if (_token is null
-                || _state.AvatarUri is not { } currentAvatar
+            var entry = FindEntryLocked(connectionId);
+            if (entry is null
+                || entry.AvatarUri is not { } currentAvatar
                 || !string.Equals(currentAvatar.AbsoluteUri, avatarUri.AbsoluteUri, StringComparison.Ordinal))
             {
                 return;
             }
 
             cache = new CachedListenBrainzAvatar(
-                _connection.ServerUrl,
+                entry.ServerUrl,
                 currentAvatar.AbsoluteUri,
                 avatarBytes.ToArray());
-            _avatarCache = cache;
+            entry.AvatarCache = cache;
+            credentialKey = GetAvatarCacheCredentialKey(entry.Id);
         }
 
-        TryWriteAvatarCache(cache);
+        TryWriteAvatarCache(credentialKey, cache);
     }
 
     /// <summary>
-    /// Starts an immediate validation check and then periodic rechecks. Calling
-    /// this more than once does not create duplicate monitor loops.
+    /// Enables or pauses sending plays for one connected server immediately.
+    /// </summary>
+    public void SetSendPlays(string connectionId, bool enabled)
+    {
+        ThrowIfDisposed();
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return;
+        }
+
+        var changed = false;
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            if (entry is not null && entry.SendPlays != enabled)
+            {
+                entry.SendPlays = enabled;
+                PersistStoreLocked();
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            RaiseStateChanged();
+        }
+    }
+
+    /// <summary>
+    /// Starts an immediate validation check for all connected servers and then
+    /// periodic rechecks. Calling this more than once does not create duplicate
+    /// monitor loops.
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -281,10 +414,10 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
     }
 
     /// <summary>
-    /// Checks the stored token and refreshes account details (user name, site
-    /// name, avatar URL) from the server. Outages keep the connection and queued
-    /// plays in an offline state; a refused token disconnects and raises
-    /// <see cref="TokenRevoked"/> once.
+    /// Checks every stored token and refreshes account details (user name, site
+    /// name, avatar URL) from each server independently. Outages keep that
+    /// server's connection and queued plays in an offline state; a refused token
+    /// disconnects only that server and raises <see cref="TokenRevoked"/> once.
     /// </summary>
     public async Task<bool> ValidateAsync(CancellationToken cancellationToken = default)
     {
@@ -292,108 +425,31 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         await _validationGate.WaitAsync(cancellationToken);
         try
         {
-            if (!TryConnection(out var server, out var token))
+            List<(string Id, Uri Server, string Token)> targets;
+            lock (_lock)
             {
-                var lastServer = TryServer(out var last) ? last : null;
-                if (State.Status != ListenBrainzConnectionStatus.Disconnected)
-                {
-                    SetState(new ListenBrainzConnectionState(ListenBrainzConnectionStatus.Disconnected, lastServer));
-                }
+                targets = _entries
+                    .Select(static entry => (entry.Id, entry.Server, entry.Token))
+                    .ToList();
+            }
 
+            if (targets.Count == 0)
+            {
                 return false;
             }
 
-            var previous = State;
-            SetState(previous.IsConnected
-                ? previous with { IsChecking = true, Message = string.Empty }
-                : new ListenBrainzConnectionState(
-                    ListenBrainzConnectionStatus.Validating,
-                    server,
-                    previous.UserName,
-                    previous.SiteName,
-                    previous.AvatarUri,
-                    IsChecking: true));
-
-            try
+            var allSucceeded = true;
+            foreach (var target in targets)
             {
-                var account = await _client.ValidateTokenAsync(server, token, cancellationToken);
-                var clearAvatarCache = false;
-                lock (_lock)
+                cancellationToken.ThrowIfCancellationRequested();
+                var ok = await ValidateEntryLockedGateAsync(target.Id, target.Server, target.Token, cancellationToken);
+                if (!ok)
                 {
-                    if (!IsActiveTokenLocked(server, token))
-                    {
-                        return false;
-                    }
-
-                    var nextSiteName = account.SiteName ?? string.Empty;
-                    var nextAvatarUrl = account.AvatarUri?.ToString() ?? string.Empty;
-                    var changed = !string.Equals(_connection.UserName, account.UserName, StringComparison.Ordinal)
-                        || !string.Equals(_connection.SiteName, nextSiteName, StringComparison.Ordinal)
-                        || !string.Equals(_connection.AvatarUrl, nextAvatarUrl, StringComparison.Ordinal);
-                    if (changed)
-                    {
-                        _connection = _connection with
-                        {
-                            UserName = account.UserName,
-                            SiteName = nextSiteName,
-                            AvatarUrl = nextAvatarUrl
-                        };
-                        WriteConnectionFile(_connection);
-                    }
-
-                    if (_avatarCache is not null
-                        && (string.IsNullOrEmpty(nextAvatarUrl)
-                            || !string.Equals(_avatarCache.AvatarUrl, nextAvatarUrl, StringComparison.Ordinal)
-                            || !string.Equals(_avatarCache.ServerUrl, _connection.ServerUrl, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        _avatarCache = null;
-                        clearAvatarCache = true;
-                    }
-
-                    _serverUnavailableRaised = false;
+                    allSucceeded = false;
                 }
-
-                if (clearAvatarCache)
-                {
-                    TryDeleteAvatarCache();
-                }
-
-                SetState(new ListenBrainzConnectionState(
-                    ListenBrainzConnectionStatus.Connected,
-                    server,
-                    account.UserName,
-                    account.SiteName,
-                    account.AvatarUri,
-                    IsChecking: false));
-                return true;
             }
-            catch (ListenBrainzUnauthorizedException)
-            {
-                if (IsActiveToken(server, token))
-                {
-                    DisconnectCore(RefusedTokenMessage, notifyRevoked: true);
-                }
 
-                return false;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                if (IsActiveToken(server, token))
-                {
-                    SetState(previous with { IsChecking = false });
-                }
-
-                throw;
-            }
-            catch (Exception)
-            {
-                if (IsActiveToken(server, token))
-                {
-                    MarkServerUnavailable(notifyUser: true);
-                }
-
-                return false;
-            }
+            return allSucceeded;
         }
         finally
         {
@@ -403,8 +459,9 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
 
     /// <summary>
     /// Checks the token with the server and keeps it if the server accepts it.
-    /// Throws with a message to show when it doesn't (the state goes back to
-    /// disconnected).
+    /// If the same server and user are already connected, updates that connection
+    /// in place; otherwise adds a new independent connection alongside any
+    /// existing ones. Throws with a message to show when it fails.
     /// </summary>
     public async Task<ListenBrainzAccount> ConnectAsync(string serverText, string token, CancellationToken cancellationToken = default)
     {
@@ -420,59 +477,121 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         await _validationGate.WaitAsync(cancellationToken);
         try
         {
-            SetState(new ListenBrainzConnectionState(ListenBrainzConnectionStatus.Connecting, server, IsChecking: true));
+            lock (_lock)
+            {
+                _isConnecting = true;
+                _connectingServer = server;
+                _lastServerUrl = server.ToString();
+                _disconnectedMessage = string.Empty;
+            }
+
+            RaiseStateChanged();
+
             try
             {
                 var account = await _client.ValidateTokenAsync(server, cleanToken, cancellationToken);
-                _credentialStore.Write(TokenCredentialKey, cleanToken);
-                var clearAvatarCache = false;
+                var serverUrl = server.ToString();
+                var nextAvatarUrl = account.AvatarUri?.ToString() ?? string.Empty;
+
+                string targetId;
+                string tokenKey;
+                string? avatarKeyToDelete = null;
                 lock (_lock)
                 {
-                    var sameServer = string.Equals(_connection.ServerUrl, server.ToString(), StringComparison.OrdinalIgnoreCase);
-                    var nextAvatarUrl = account.AvatarUri?.ToString() ?? string.Empty;
-                    _token = cleanToken;
-                    _serverUnavailableRaised = false;
-                    _connection = new ConnectionFile
+                    var existing = _entries.FirstOrDefault(entry =>
+                        string.Equals(entry.ServerUrl, serverUrl, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(entry.UserName, account.UserName, StringComparison.OrdinalIgnoreCase));
+
+                    if (existing is null && _entries.Count >= MaximumConnections)
                     {
-                        ServerUrl = server.ToString(),
-                        UserName = account.UserName,
-                        SiteName = account.SiteName ?? string.Empty,
-                        AvatarUrl = nextAvatarUrl,
-                        PlaysSent = sameServer ? _connection.PlaysSent : 0
-                    };
-                    if (_avatarCache is not null
-                        && (!sameServer
-                            || string.IsNullOrEmpty(nextAvatarUrl)
-                            || !string.Equals(_avatarCache.AvatarUrl, nextAvatarUrl, StringComparison.Ordinal)))
-                    {
-                        _avatarCache = null;
-                        clearAvatarCache = true;
+                        throw new ListenBrainzRefusedException(
+                            $"You can connect at most {MaximumConnections} scrobbling servers at once.");
                     }
 
-                    WriteConnectionFile(_connection);
+                    targetId = existing?.Id ?? AllocateConnectionIdLocked();
+                    tokenKey = GetTokenCredentialKey(targetId);
                 }
 
-                if (clearAvatarCache)
+                _credentialStore.Write(tokenKey, cleanToken);
+
+                lock (_lock)
                 {
-                    TryDeleteAvatarCache();
+                    var existing = FindEntryLocked(targetId);
+                    if (existing is not null)
+                    {
+                        var sameServer = string.Equals(existing.ServerUrl, serverUrl, StringComparison.OrdinalIgnoreCase);
+                        existing.Server = server;
+                        existing.ServerUrl = serverUrl;
+                        existing.Token = cleanToken;
+                        existing.UserName = account.UserName;
+                        existing.SiteName = account.SiteName ?? string.Empty;
+                        existing.AvatarUrl = nextAvatarUrl;
+                        existing.Status = ListenBrainzConnectionStatus.Connected;
+                        existing.Message = string.Empty;
+                        existing.IsChecking = false;
+                        existing.ServerUnavailableRaised = false;
+                        if (!sameServer)
+                        {
+                            existing.PlaysSent = 0;
+                        }
+
+                        if (existing.AvatarCache is not null
+                            && (!sameServer
+                                || string.IsNullOrEmpty(nextAvatarUrl)
+                                || !string.Equals(existing.AvatarCache.AvatarUrl, nextAvatarUrl, StringComparison.Ordinal)))
+                        {
+                            existing.AvatarCache = null;
+                            avatarKeyToDelete = GetAvatarCacheCredentialKey(existing.Id);
+                        }
+                    }
+                    else
+                    {
+                        var entry = new ConnectionEntry(
+                            targetId,
+                            server,
+                            serverUrl,
+                            cleanToken,
+                            account.UserName,
+                            account.SiteName ?? string.Empty,
+                            nextAvatarUrl,
+                            playsSent: 0,
+                            sendPlays: true,
+                            CreateQueueForConnection(targetId))
+                        {
+                            Status = ListenBrainzConnectionStatus.Connected,
+                            IsChecking = false
+                        };
+                        _entries.Add(entry);
+                    }
+
+                    _isConnecting = false;
+                    _connectingServer = null;
+                    _lastServerUrl = serverUrl;
+                    _disconnectedMessage = string.Empty;
+                    PersistStoreLocked();
                 }
 
-                SetState(new ListenBrainzConnectionState(
-                    ListenBrainzConnectionStatus.Connected,
-                    server,
-                    account.UserName,
-                    account.SiteName,
-                    account.AvatarUri,
-                    IsChecking: false));
+                if (avatarKeyToDelete is not null)
+                {
+                    TryDeleteAvatarCache(avatarKeyToDelete);
+                }
+
+                RaiseStateChanged();
                 return account;
             }
             catch (Exception ex)
             {
-                SetState(new ListenBrainzConnectionState(
-                    ListenBrainzConnectionStatus.Disconnected,
-                    server,
-                    Message: ex is OperationCanceledException ? string.Empty : ex.Message,
-                    IsChecking: false));
+                lock (_lock)
+                {
+                    _isConnecting = false;
+                    _connectingServer = null;
+                    if (_entries.Count == 0)
+                    {
+                        _disconnectedMessage = ex is OperationCanceledException ? string.Empty : ex.Message;
+                    }
+                }
+
+                RaiseStateChanged();
                 throw;
             }
         }
@@ -482,82 +601,212 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         }
     }
 
-    /// <summary>Forgets the token and the plays still waiting for the server.</summary>
+    /// <summary>Forgets all tokens and waiting plays (single-server compatibility overload).</summary>
     public void Disconnect(string message = "")
     {
-        DisconnectCore(message, notifyRevoked: false);
-    }
-
-    /// <summary>Keeps a finished play until the server has it (see <see cref="FlushAsync"/>).</summary>
-    public void Enqueue(ListenBrainzListen listen)
-    {
-        if (IsConnected)
+        List<string> ids;
+        lock (_lock)
         {
-            _queue.Enqueue(listen);
+            ids = _entries.Select(static entry => entry.Id).ToList();
+            if (ids.Count == 0)
+            {
+                _disconnectedMessage = message;
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            RaiseStateChanged();
+            return;
+        }
+
+        foreach (var id in ids)
+        {
+            DisconnectEntryCore(id, message, notifyRevoked: false);
         }
     }
 
-    /// <summary>Sends the waiting plays. Returns how many the server took.</summary>
-    public async Task<int> FlushAsync(CancellationToken cancellationToken = default)
+    /// <summary>Forgets one server's token and its waiting plays, leaving other servers intact.</summary>
+    public void Disconnect(string connectionId, string message = "")
     {
-        if (!TryConnection(out var server, out var token) || State.IsOffline)
-        {
-            return 0;
-        }
-
-        var sent = await _queue.FlushAsync(async (batch, ct) =>
-        {
-            try
-            {
-                await _client.SubmitListensAsync(server, token, batch, ct);
-            }
-            catch (ListenBrainzUnauthorizedException)
-            {
-                if (IsActiveToken(server, token))
-                {
-                    DisconnectCore(RefusedTokenMessage, notifyRevoked: true);
-                }
-
-                throw;
-            }
-            catch (ListenBrainzUnavailableException)
-            {
-                if (IsActiveToken(server, token))
-                {
-                    MarkServerUnavailable(notifyUser: true);
-                }
-
-                throw;
-            }
-        }, cancellationToken);
-        CountSent(sent);
-        return sent;
-    }
-
-    /// <summary>Shows the song on the server while it plays. Failures are ignored: it lapses there on its own.</summary>
-    public async Task SetPlayingNowAsync(ListenBrainzNowPlaying track, CancellationToken cancellationToken = default)
-    {
-        if (!TryConnection(out var server, out var token) || State.IsOffline)
+        if (string.IsNullOrWhiteSpace(connectionId))
         {
             return;
         }
 
+        DisconnectEntryCore(connectionId, message, notifyRevoked: false);
+    }
+
+    /// <summary>
+    /// Keeps a finished play for one specific connected server whose sending
+    /// toggle is enabled.
+    /// </summary>
+    public bool EnqueueFor(string connectionId, ListenBrainzListen listen)
+    {
+        ArgumentNullException.ThrowIfNull(listen);
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return false;
+        }
+
+        ListenBrainzQueueService? queue;
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            queue = entry is { IsConnectedStatus: true, SendPlays: true } ? entry.Queue : null;
+        }
+
+        if (queue is null)
+        {
+            return false;
+        }
+
+        queue.Enqueue(listen);
+        return true;
+    }
+
+    /// <summary>
+    /// Keeps a finished play for every connected server whose sending toggle is
+    /// enabled (see <see cref="FlushAsync"/>).
+    /// </summary>
+    public void Enqueue(ListenBrainzListen listen)
+    {
+        ArgumentNullException.ThrowIfNull(listen);
+        List<ListenBrainzQueueService> queues;
+        lock (_lock)
+        {
+            queues = _entries
+                .Where(static entry => entry.IsConnectedStatus && entry.SendPlays)
+                .Select(static entry => entry.Queue)
+                .ToList();
+        }
+
+        foreach (var queue in queues)
+        {
+            queue.Enqueue(listen);
+        }
+    }
+
+    /// <summary>Sends waiting plays to every reachable server. Returns total plays accepted.</summary>
+    public async Task<int> FlushAsync(CancellationToken cancellationToken = default)
+    {
+        List<(string Id, Uri Server, string Token, ListenBrainzQueueService Queue)> targets;
+        lock (_lock)
+        {
+            targets = _entries
+                .Where(static entry => entry.Status != ListenBrainzConnectionStatus.Offline)
+                .Select(static entry => (entry.Id, entry.Server, entry.Token, entry.Queue))
+                .ToList();
+        }
+
+        var totalSent = 0;
+        foreach (var target in targets)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var sent = await target.Queue.FlushAsync(async (batch, ct) =>
+            {
+                try
+                {
+                    await _client.SubmitListensAsync(target.Server, target.Token, batch, ct);
+                }
+                catch (ListenBrainzUnauthorizedException)
+                {
+                    if (IsActiveToken(target.Id, target.Server, target.Token))
+                    {
+                        DisconnectEntryCore(target.Id, RefusedTokenMessage, notifyRevoked: true);
+                    }
+
+                    throw;
+                }
+                catch (ListenBrainzUnavailableException)
+                {
+                    if (IsActiveToken(target.Id, target.Server, target.Token))
+                    {
+                        MarkEntryUnavailable(target.Id, notifyUser: true);
+                    }
+
+                    throw;
+                }
+            }, cancellationToken);
+
+            if (sent > 0)
+            {
+                CountSent(target.Id, sent);
+                totalSent += sent;
+            }
+        }
+
+        return totalSent;
+    }
+
+    /// <summary>Shows the song on one specific reachable, enabled server while it plays.</summary>
+    public async Task SetPlayingNowForAsync(string connectionId, ListenBrainzNowPlaying track, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        if (string.IsNullOrWhiteSpace(connectionId))
+        {
+            return;
+        }
+
+        Uri server;
+        string token;
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            if (entry is null || !entry.SendPlays || entry.Status == ListenBrainzConnectionStatus.Offline)
+            {
+                return;
+            }
+
+            server = entry.Server;
+            token = entry.Token;
+        }
+
+        await SetPlayingNowSingleAsync(connectionId, server, token, track, cancellationToken);
+    }
+
+    /// <summary>Shows the song on every reachable, enabled server while it plays.</summary>
+    public async Task SetPlayingNowAsync(ListenBrainzNowPlaying track, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(track);
+        List<(string Id, Uri Server, string Token)> targets;
+        lock (_lock)
+        {
+            targets = _entries
+                .Where(static entry => entry.SendPlays && entry.Status != ListenBrainzConnectionStatus.Offline)
+                .Select(static entry => (entry.Id, entry.Server, entry.Token))
+                .ToList();
+        }
+
+        foreach (var target in targets)
+        {
+            await SetPlayingNowSingleAsync(target.Id, target.Server, target.Token, track, cancellationToken);
+        }
+    }
+
+    private async Task SetPlayingNowSingleAsync(
+        string connectionId,
+        Uri server,
+        string token,
+        ListenBrainzNowPlaying track,
+        CancellationToken cancellationToken)
+    {
         try
         {
             await _client.SetPlayingNowAsync(server, token, track, cancellationToken);
         }
         catch (ListenBrainzUnauthorizedException)
         {
-            if (IsActiveToken(server, token))
+            if (IsActiveToken(connectionId, server, token))
             {
-                DisconnectCore(RefusedTokenMessage, notifyRevoked: true);
+                DisconnectEntryCore(connectionId, RefusedTokenMessage, notifyRevoked: true);
             }
         }
         catch (ListenBrainzUnavailableException)
         {
-            if (IsActiveToken(server, token))
+            if (IsActiveToken(connectionId, server, token))
             {
-                MarkServerUnavailable(notifyUser: true);
+                MarkEntryUnavailable(connectionId, notifyUser: true);
             }
         }
         catch (Exception ex) when (ex is ListenBrainzRefusedException or OperationCanceledException)
@@ -565,20 +814,49 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         }
     }
 
-    /// <summary>The account's picture from the server, or null when it has none Mystral may show.</summary>
-    public async Task<byte[]?> DownloadAvatarAsync(CancellationToken cancellationToken = default)
+    /// <summary>The primary server's picture (single-server compatibility overload).</summary>
+    public Task<byte[]?> DownloadAvatarAsync(CancellationToken cancellationToken = default)
     {
-        var state = State;
-        if (state.Status is not (ListenBrainzConnectionStatus.Connected or ListenBrainzConnectionStatus.Validating)
-            || state.AvatarUri is null
-            || !TryConnection(out var server, out var token))
+        string? primaryId;
+        lock (_lock)
+        {
+            primaryId = _entries.Count > 0 ? _entries[0].Id : null;
+        }
+
+        return primaryId is null
+            ? Task.FromResult<byte[]?>(null)
+            : DownloadAvatarAsync(primaryId, cancellationToken);
+    }
+
+    /// <summary>The account's picture from one connected server, or null when it has none Mystral may show.</summary>
+    public async Task<byte[]?> DownloadAvatarAsync(string connectionId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(connectionId))
         {
             return null;
         }
 
+        Uri? avatarUri;
+        Uri server;
+        string token;
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            if (entry is null
+                || entry.Status is not (ListenBrainzConnectionStatus.Connected or ListenBrainzConnectionStatus.Validating)
+                || entry.AvatarUri is null)
+            {
+                return null;
+            }
+
+            avatarUri = entry.AvatarUri;
+            server = entry.Server;
+            token = entry.Token;
+        }
+
         try
         {
-            return await _client.DownloadAvatarAsync(state.AvatarUri, server, token, cancellationToken);
+            return await _client.DownloadAvatarAsync(avatarUri, server, token, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -629,6 +907,131 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         return $"{label} might be offline. Mystral kept your connection and will check again automatically. Plays will be queued until it returns.";
     }
 
+    internal static string GetTokenCredentialKey(string connectionId) =>
+        string.Equals(connectionId, LegacyConnectionId, StringComparison.Ordinal)
+            ? TokenCredentialKey
+            : $"listenbrainz.token.v2.{connectionId}";
+
+    internal static string GetAvatarCacheCredentialKey(string connectionId) =>
+        string.Equals(connectionId, LegacyConnectionId, StringComparison.Ordinal)
+            ? AvatarCacheCredentialKey
+            : $"listenbrainz.avatar-cache.v2.{connectionId}";
+
+    private async Task<bool> ValidateEntryLockedGateAsync(
+        string connectionId,
+        Uri server,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        ListenBrainzConnectionStatus previousStatus;
+        string previousMessage;
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            if (entry is null || !IsActiveTokenLocked(entry, server, token))
+            {
+                return false;
+            }
+
+            previousStatus = entry.Status;
+            previousMessage = entry.Message;
+            entry.IsChecking = true;
+            if (entry.IsConnectedStatus)
+            {
+                entry.Message = string.Empty;
+            }
+            else
+            {
+                entry.Status = ListenBrainzConnectionStatus.Validating;
+            }
+        }
+
+        RaiseStateChanged();
+
+        try
+        {
+            var account = await _client.ValidateTokenAsync(server, token, cancellationToken);
+            string? avatarKeyToDelete = null;
+            lock (_lock)
+            {
+                var entry = FindEntryLocked(connectionId);
+                if (entry is null || !IsActiveTokenLocked(entry, server, token))
+                {
+                    return false;
+                }
+
+                var nextSiteName = account.SiteName ?? string.Empty;
+                var nextAvatarUrl = account.AvatarUri?.ToString() ?? string.Empty;
+                var changed = !string.Equals(entry.UserName, account.UserName, StringComparison.Ordinal)
+                    || !string.Equals(entry.SiteName, nextSiteName, StringComparison.Ordinal)
+                    || !string.Equals(entry.AvatarUrl, nextAvatarUrl, StringComparison.Ordinal);
+                if (changed)
+                {
+                    entry.UserName = account.UserName;
+                    entry.SiteName = nextSiteName;
+                    entry.AvatarUrl = nextAvatarUrl;
+                    PersistStoreLocked();
+                }
+
+                if (entry.AvatarCache is not null
+                    && (string.IsNullOrEmpty(nextAvatarUrl)
+                        || !string.Equals(entry.AvatarCache.AvatarUrl, nextAvatarUrl, StringComparison.Ordinal)
+                        || !string.Equals(entry.AvatarCache.ServerUrl, entry.ServerUrl, StringComparison.OrdinalIgnoreCase)))
+                {
+                    entry.AvatarCache = null;
+                    avatarKeyToDelete = GetAvatarCacheCredentialKey(entry.Id);
+                }
+
+                entry.Status = ListenBrainzConnectionStatus.Connected;
+                entry.Message = string.Empty;
+                entry.IsChecking = false;
+                entry.ServerUnavailableRaised = false;
+            }
+
+            if (avatarKeyToDelete is not null)
+            {
+                TryDeleteAvatarCache(avatarKeyToDelete);
+            }
+
+            RaiseStateChanged();
+            return true;
+        }
+        catch (ListenBrainzUnauthorizedException)
+        {
+            if (IsActiveToken(connectionId, server, token))
+            {
+                DisconnectEntryCore(connectionId, RefusedTokenMessage, notifyRevoked: true);
+            }
+
+            return false;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            lock (_lock)
+            {
+                var entry = FindEntryLocked(connectionId);
+                if (entry is not null && IsActiveTokenLocked(entry, server, token))
+                {
+                    entry.Status = previousStatus;
+                    entry.Message = previousMessage;
+                    entry.IsChecking = false;
+                }
+            }
+
+            RaiseStateChanged();
+            throw;
+        }
+        catch (Exception)
+        {
+            if (IsActiveToken(connectionId, server, token))
+            {
+                MarkEntryUnavailable(connectionId, notifyUser: true);
+            }
+
+            return false;
+        }
+    }
+
     private async Task MonitorAsync(CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(_options.StatusPollInterval);
@@ -650,170 +1053,298 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         }
     }
 
-    private void DisconnectCore(string message, bool notifyRevoked)
+    private void DisconnectEntryCore(string connectionId, string message, bool notifyRevoked)
     {
-        Uri? server;
         string host;
-        bool hadToken;
+        string tokenKey;
+        string avatarKey;
+        ListenBrainzQueueService? queue;
+        bool removed;
         lock (_lock)
         {
-            hadToken = _token is not null;
-            host = _state.Host;
-            _token = null;
-            _avatarCache = null;
-            _serverUnavailableRaised = false;
-            TryServer(out server);
-            if (string.IsNullOrWhiteSpace(host) && server is not null)
+            var index = _entries.FindIndex(entry =>
+                string.Equals(entry.Id, connectionId, StringComparison.Ordinal));
+            if (index < 0)
             {
-                host = server.IsDefaultPort ? server.Host : $"{server.Host}:{server.Port}";
+                return;
             }
 
-            _connection = new ConnectionFile { ServerUrl = _connection.ServerUrl };
-            WriteConnectionFile(_connection);
+            var entry = _entries[index];
+            removed = true;
+            host = entry.Host;
+            tokenKey = GetTokenCredentialKey(entry.Id);
+            avatarKey = GetAvatarCacheCredentialKey(entry.Id);
+            queue = entry.Queue;
+            _lastServerUrl = entry.ServerUrl;
+            _entries.RemoveAt(index);
+            if (_entries.Count == 0)
+            {
+                _disconnectedMessage = message;
+            }
+
+            PersistStoreLocked();
+        }
+
+        if (!removed)
+        {
+            return;
         }
 
         try
         {
-            _credentialStore.Delete(TokenCredentialKey);
+            _credentialStore.Delete(tokenKey);
         }
         catch
         {
-            // The token is already forgotten in memory; a stale protected copy
-            // is replaced on the next connect.
         }
 
-        TryDeleteAvatarCache();
-        _queue.Clear();
-        SetState(new ListenBrainzConnectionState(ListenBrainzConnectionStatus.Disconnected, server, Message: message));
+        TryDeleteAvatarCache(avatarKey);
+        queue?.Clear();
+        RaiseStateChanged();
 
-        if (notifyRevoked && hadToken)
+        if (notifyRevoked)
         {
             RaiseTokenRevoked(new ListenBrainzTokenRevokedEventArgs(
                 host,
-                string.IsNullOrWhiteSpace(message) ? RefusedTokenMessage : message));
+                string.IsNullOrWhiteSpace(message) ? RefusedTokenMessage : message,
+                connectionId));
         }
     }
 
-    private void MarkServerUnavailable(bool notifyUser)
+    private void MarkEntryUnavailable(string connectionId, bool notifyUser)
     {
-        ListenBrainzConnectionState offlineState;
         string host;
         string offlineMessage;
         var raiseUnavailable = false;
         lock (_lock)
         {
-            if (_token is null || !TryServer(out var server))
+            var entry = FindEntryLocked(connectionId);
+            if (entry is null)
             {
                 return;
             }
 
-            var siteName = NullIfEmpty(_connection.SiteName);
-            host = siteName is { Length: > 0 }
-                ? siteName
-                : server.IsDefaultPort ? server.Host : $"{server.Host}:{server.Port}";
+            host = entry.Host;
             offlineMessage = FormatOfflineMessage(host);
-            offlineState = new ListenBrainzConnectionState(
-                ListenBrainzConnectionStatus.Offline,
-                server,
-                _connection.UserName,
-                siteName,
-                AvatarOf(server),
-                Message: offlineMessage,
-                IsChecking: false);
+            entry.Status = ListenBrainzConnectionStatus.Offline;
+            entry.Message = offlineMessage;
+            entry.IsChecking = false;
 
-            if (notifyUser && !_serverUnavailableRaised)
+            if (notifyUser && !entry.ServerUnavailableRaised)
             {
-                _serverUnavailableRaised = true;
+                entry.ServerUnavailableRaised = true;
                 raiseUnavailable = true;
             }
         }
 
-        SetState(offlineState);
+        RaiseStateChanged();
         if (raiseUnavailable)
         {
-            RaiseServerUnavailable(new ListenBrainzServerUnavailableEventArgs(host, offlineMessage));
+            RaiseServerUnavailable(new ListenBrainzServerUnavailableEventArgs(host, offlineMessage, connectionId));
         }
     }
 
-    private bool TryConnection(out Uri server, out string token)
-    {
-        lock (_lock)
-        {
-            token = _token ?? string.Empty;
-            if (_token is null || !TryServer(out server))
-            {
-                server = null!;
-                return false;
-            }
-
-            return true;
-        }
-    }
-
-    private bool IsActiveToken(Uri server, string token)
-    {
-        lock (_lock)
-        {
-            return IsActiveTokenLocked(server, token);
-        }
-    }
-
-    private bool IsActiveTokenLocked(Uri server, string token)
-    {
-        return string.Equals(_token, token, StringComparison.Ordinal)
-               && TryServer(out var currentServer)
-               && string.Equals(currentServer.ToString(), server.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private void CountSent(int sent)
+    private void CountSent(string connectionId, int sent)
     {
         if (sent <= 0)
         {
             return;
         }
 
+        var updated = false;
         lock (_lock)
         {
-            if (_token is null)
+            var entry = FindEntryLocked(connectionId);
+            if (entry is null)
             {
                 return;
             }
 
-            _connection = _connection with { PlaysSent = _connection.PlaysSent + sent };
-            _serverUnavailableRaised = false;
-            WriteConnectionFile(_connection);
+            entry.PlaysSent += sent;
+            entry.ServerUnavailableRaised = false;
+            PersistStoreLocked();
+            updated = true;
         }
 
-        RaiseStateChanged();
-    }
-
-    private bool TryServer(out Uri server)
-    {
-        return ListenBrainzClient.TryNormalizeServer(_connection.ServerUrl, out server, out _)
-               && !string.IsNullOrWhiteSpace(_connection.ServerUrl);
-    }
-
-    private Uri? AvatarOf(Uri server)
-    {
-        return Uri.TryCreate(_connection.AvatarUrl, UriKind.Absolute, out var avatar)
-               && ListenBrainzClient.IsSafeAvatarUri(avatar, server)
-            ? avatar
-            : null;
-    }
-
-    private void SetState(ListenBrainzConnectionState state)
-    {
-        bool changed;
-        lock (_lock)
-        {
-            changed = _state != state;
-            _state = state;
-        }
-
-        if (changed)
+        if (updated)
         {
             RaiseStateChanged();
         }
+    }
+
+    private bool IsActiveToken(string connectionId, Uri server, string token)
+    {
+        lock (_lock)
+        {
+            var entry = FindEntryLocked(connectionId);
+            return entry is not null && IsActiveTokenLocked(entry, server, token);
+        }
+    }
+
+    private static bool IsActiveTokenLocked(ConnectionEntry entry, Uri server, string token)
+    {
+        return string.Equals(entry.Token, token, StringComparison.Ordinal)
+               && string.Equals(entry.ServerUrl, server.ToString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private ConnectionEntry? FindEntryLocked(string connectionId)
+    {
+        return _entries.FirstOrDefault(entry =>
+            string.Equals(entry.Id, connectionId, StringComparison.Ordinal));
+    }
+
+    private string AllocateConnectionIdLocked()
+    {
+        if (_entries.All(static entry => !string.Equals(entry.Id, LegacyConnectionId, StringComparison.Ordinal)))
+        {
+            return LegacyConnectionId;
+        }
+
+        while (true)
+        {
+            var candidate = Guid.NewGuid().ToString("N")[..12];
+            if (_entries.All(entry => !string.Equals(entry.Id, candidate, StringComparison.Ordinal)))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    private ListenBrainzQueueService CreateQueueForConnection(string connectionId)
+    {
+        if (string.Equals(connectionId, LegacyConnectionId, StringComparison.Ordinal))
+        {
+            return _defaultQueue;
+        }
+
+        return new ListenBrainzQueueService(
+            Path.Combine(_queueDirectory, $"listenbrainz-listens-{connectionId}.json"));
+    }
+
+    private static ListenBrainzConnectionState BuildStateLocked(ConnectionEntry entry)
+    {
+        return new ListenBrainzConnectionState(
+            entry.Status,
+            entry.Server,
+            entry.UserName,
+            NullIfEmpty(entry.SiteName),
+            entry.AvatarUri,
+            entry.Message,
+            entry.IsChecking,
+            entry.Id,
+            entry.PlaysSent,
+            entry.Queue.Count,
+            entry.SendPlays);
+    }
+
+    private void LoadStoredConnections(bool legacyInitialSendPlays)
+    {
+        var store = ReadStoreFile();
+        _lastServerUrl = store.LastServerUrl;
+
+        var recordsToLoad = new List<(StoredConnectionRecord Record, bool IsLegacy)>();
+        if (store.Version >= CurrentFileVersion && store.Connections is not null)
+        {
+            foreach (var record in store.Connections)
+            {
+                if (record is not null)
+                {
+                    recordsToLoad.Add((record, false));
+                }
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(store.ServerUrl))
+        {
+            recordsToLoad.Add((new StoredConnectionRecord
+            {
+                Id = LegacyConnectionId,
+                ServerUrl = store.ServerUrl,
+                UserName = store.UserName,
+                SiteName = store.SiteName,
+                AvatarUrl = store.AvatarUrl,
+                PlaysSent = store.PlaysSent,
+                SendPlays = legacyInitialSendPlays
+            }, true));
+            if (string.IsNullOrWhiteSpace(_lastServerUrl))
+            {
+                _lastServerUrl = store.ServerUrl;
+            }
+        }
+
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (record, _) in recordsToLoad)
+        {
+            var id = string.IsNullOrWhiteSpace(record.Id) ? LegacyConnectionId : record.Id.Trim();
+            if (!IsValidConnectionId(id) || !seenIds.Add(id))
+            {
+                continue;
+            }
+
+            if (!TryParseServer(record.ServerUrl, out var server))
+            {
+                continue;
+            }
+
+            string? token;
+            try
+            {
+                token = NormalizeToken(_credentialStore.Read(GetTokenCredentialKey(id)));
+            }
+            catch
+            {
+                token = null;
+            }
+
+            if (token is null)
+            {
+                continue;
+            }
+
+            CachedListenBrainzAvatar? avatarCache = null;
+            var avatarKey = GetAvatarCacheCredentialKey(id);
+            try
+            {
+                avatarCache = TryReadAvatarCache(avatarKey);
+            }
+            catch
+            {
+                TryDeleteAvatarCache(avatarKey);
+            }
+
+            var entry = new ConnectionEntry(
+                id,
+                server,
+                server.ToString(),
+                token,
+                record.UserName ?? string.Empty,
+                record.SiteName ?? string.Empty,
+                record.AvatarUrl ?? string.Empty,
+                Math.Max(0, record.PlaysSent),
+                record.SendPlays,
+                CreateQueueForConnection(id))
+            {
+                AvatarCache = avatarCache,
+                Status = ListenBrainzConnectionStatus.Validating,
+                IsChecking = true
+            };
+            _entries.Add(entry);
+            if (string.IsNullOrWhiteSpace(_lastServerUrl))
+            {
+                _lastServerUrl = entry.ServerUrl;
+            }
+        }
+    }
+
+    private static bool IsValidConnectionId(string id)
+    {
+        return id.Length is > 0 and <= 32
+               && id.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    }
+
+    private static bool TryParseServer(string? serverUrl, out Uri server)
+    {
+        return ListenBrainzClient.TryNormalizeServer(serverUrl, out server, out _)
+               && !string.IsNullOrWhiteSpace(serverUrl);
     }
 
     private void RaiseStateChanged()
@@ -861,9 +1392,9 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         }
     }
 
-    private CachedListenBrainzAvatar? TryReadAvatarCache()
+    private CachedListenBrainzAvatar? TryReadAvatarCache(string credentialKey)
     {
-        var json = _credentialStore.Read(AvatarCacheCredentialKey);
+        var json = _credentialStore.Read(credentialKey);
         if (string.IsNullOrWhiteSpace(json))
         {
             return null;
@@ -889,12 +1420,12 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
             value.AvatarBytes.ToArray());
     }
 
-    private void TryWriteAvatarCache(CachedListenBrainzAvatar cache)
+    private void TryWriteAvatarCache(string credentialKey, CachedListenBrainzAvatar cache)
     {
         try
         {
             _credentialStore.Write(
-                AvatarCacheCredentialKey,
+                credentialKey,
                 JsonSerializer.Serialize(new CachedAvatarData
                 {
                     ServerUrl = cache.ServerUrl,
@@ -908,11 +1439,11 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         }
     }
 
-    private void TryDeleteAvatarCache()
+    private void TryDeleteAvatarCache(string credentialKey)
     {
         try
         {
-            _credentialStore.Delete(AvatarCacheCredentialKey);
+            _credentialStore.Delete(credentialKey);
         }
         catch
         {
@@ -940,22 +1471,38 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
-    private ConnectionFile ReadConnectionFile()
+    private ConnectionStoreFile ReadStoreFile()
     {
         try
         {
             return File.Exists(_connectionPath)
-                ? JsonSerializer.Deserialize<ConnectionFile>(File.ReadAllText(_connectionPath), JsonOptions) ?? new ConnectionFile()
-                : new ConnectionFile();
+                ? JsonSerializer.Deserialize<ConnectionStoreFile>(File.ReadAllText(_connectionPath), JsonOptions) ?? new ConnectionStoreFile()
+                : new ConnectionStoreFile();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            return new ConnectionFile();
+            return new ConnectionStoreFile();
         }
     }
 
-    private void WriteConnectionFile(ConnectionFile connection)
+    private void PersistStoreLocked()
     {
+        var store = new ConnectionStoreFile
+        {
+            Version = CurrentFileVersion,
+            LastServerUrl = _lastServerUrl,
+            Connections = _entries.Select(static entry => new StoredConnectionRecord
+            {
+                Id = entry.Id,
+                ServerUrl = entry.ServerUrl,
+                UserName = entry.UserName,
+                SiteName = entry.SiteName,
+                AvatarUrl = entry.AvatarUrl,
+                PlaysSent = entry.PlaysSent,
+                SendPlays = entry.SendPlays
+            }).ToList()
+        };
+
         try
         {
             var directory = Path.GetDirectoryName(_connectionPath);
@@ -965,22 +1512,80 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
             }
 
             var temporaryPath = _connectionPath + ".tmp";
-            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(connection, JsonOptions));
+            File.WriteAllText(temporaryPath, JsonSerializer.Serialize(store, JsonOptions));
             File.Move(temporaryPath, _connectionPath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Only presentation and the sent count are lost; the token is safe.
+            // Only presentation and sent counts are lost; tokens are safe.
         }
     }
 
-    private sealed record ConnectionFile
+    private sealed class ConnectionEntry(
+        string id,
+        Uri server,
+        string serverUrl,
+        string token,
+        string userName,
+        string siteName,
+        string avatarUrl,
+        int playsSent,
+        bool sendPlays,
+        ListenBrainzQueueService queue)
     {
+        public string Id { get; } = id;
+        public Uri Server { get; set; } = server;
+        public string ServerUrl { get; set; } = serverUrl;
+        public string Token { get; set; } = token;
+        public string UserName { get; set; } = userName;
+        public string SiteName { get; set; } = siteName;
+        public string AvatarUrl { get; set; } = avatarUrl;
+        public int PlaysSent { get; set; } = playsSent;
+        public bool SendPlays { get; set; } = sendPlays;
+        public ListenBrainzQueueService Queue { get; } = queue;
+        public CachedListenBrainzAvatar? AvatarCache { get; set; }
+        public ListenBrainzConnectionStatus Status { get; set; } = ListenBrainzConnectionStatus.Connected;
+        public string Message { get; set; } = string.Empty;
+        public bool IsChecking { get; set; }
+        public bool ServerUnavailableRaised { get; set; }
+
+        public bool IsConnectedStatus => Status is ListenBrainzConnectionStatus.Connected
+            or ListenBrainzConnectionStatus.Offline
+            or ListenBrainzConnectionStatus.Validating;
+
+        public string Host => !string.IsNullOrWhiteSpace(SiteName)
+            ? SiteName
+            : Server.IsDefaultPort ? Server.Host : $"{Server.Host}:{Server.Port}";
+
+        public Uri? AvatarUri => Uri.TryCreate(AvatarUrl, UriKind.Absolute, out var avatar)
+                                 && ListenBrainzClient.IsSafeAvatarUri(avatar, Server)
+            ? avatar
+            : null;
+    }
+
+    private sealed record ConnectionStoreFile
+    {
+        public int Version { get; init; }
+        public string LastServerUrl { get; init; } = string.Empty;
+        public List<StoredConnectionRecord>? Connections { get; init; }
+
+        // Legacy v1 single-connection fields kept for automatic read migration.
         public string ServerUrl { get; init; } = string.Empty;
         public string UserName { get; init; } = string.Empty;
         public string SiteName { get; init; } = string.Empty;
         public string AvatarUrl { get; init; } = string.Empty;
         public int PlaysSent { get; init; }
+    }
+
+    private sealed record StoredConnectionRecord
+    {
+        public string Id { get; init; } = string.Empty;
+        public string ServerUrl { get; init; } = string.Empty;
+        public string UserName { get; init; } = string.Empty;
+        public string SiteName { get; init; } = string.Empty;
+        public string AvatarUrl { get; init; } = string.Empty;
+        public int PlaysSent { get; init; }
+        public bool SendPlays { get; init; } = true;
     }
 
     private sealed record CachedListenBrainzAvatar(string ServerUrl, string AvatarUrl, byte[] AvatarBytes);

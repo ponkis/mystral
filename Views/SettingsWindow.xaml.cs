@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -131,7 +132,26 @@ public partial class SettingsWindow : Window
             UpdateLastFmFieldStates();
         }
 
+        var storedGlobePlays = _settingsService.Settings.Social.SendPlaysToGlobe;
+        if (SendPlaysToGlobeCheckBox.IsChecked != storedGlobePlays)
+        {
+            SendPlaysToGlobeCheckBox.IsChecked = storedGlobePlays;
+            UpdateSocialProfileFrame(animate: true);
+        }
+
         RefreshDirtyState();
+    }
+
+    internal void ShowScrobblingSection()
+    {
+        CategoriesListBox.SelectedItem = ScrobblingCategoryItem;
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+        _ = Dispatcher.BeginInvoke(() => _ = RefreshScrobblingProfileAsync());
     }
 
     internal void ShowSocialSection(bool startLinking = false)
@@ -199,9 +219,8 @@ public partial class SettingsWindow : Window
         AutomaticallyShareBurnsCheckBox.IsChecked = settings.Social.AutomaticallyShareBurns;
         SendPlaysToGlobeCheckBox.IsChecked = settings.Social.SendPlaysToGlobe;
         UpdateSocialPanel(animate: false);
-        SendPlaysToServerCheckBox.IsChecked = settings.ListenBrainz.SendPlays;
         ScrobblingServerBox.Text = _listenBrainzService.LastServerText;
-        TryLoadCachedScrobblingAvatar(_listenBrainzService.State.AvatarUri);
+        TryLoadCachedScrobblingAvatars();
         UpdateScrobblingPanel(animate: false);
         EnableDiscordRichPresenceCheckBox.IsChecked = settings.DiscordRichPresence.Enabled;
         DiscordApplicationIdBox.Text = settings.DiscordRichPresence.ApplicationId;
@@ -222,10 +241,7 @@ public partial class SettingsWindow : Window
             _knownSourceRules[rule.CanonicalKey] = rule;
         }
         UpdateSelectedSourcesCount();
-        if (_listenBrainzService.State.CanSend && _listenBrainzService.State.AvatarUri is not null)
-        {
-            _ = RefreshScrobblingAvatarAsync(animate: false);
-        }
+        _ = RefreshScrobblingAvatarsAsync(animate: false);
         if (_socialProfile is not null)
         {
             _ = RefreshSocialAvatarAsync(_socialProfile, animate: false);
@@ -331,12 +347,6 @@ public partial class SettingsWindow : Window
     private void SendPlaysToGlobeCheckBox_Click(object sender, RoutedEventArgs e)
     {
         UpdateSocialProfileFrame(animate: true);
-        RefreshDirtyState();
-    }
-
-    private void SendPlaysToServerCheckBox_Click(object sender, RoutedEventArgs e)
-    {
-        UpdateScrobblingProfileFrame(animate: true);
         RefreshDirtyState();
     }
 
@@ -641,8 +651,9 @@ public partial class SettingsWindow : Window
             },
             ListenBrainz = new ListenBrainzSettings
             {
-                // Like globe's, a choice that outlasts the connection.
-                SendPlays = SendPlaysToServerCheckBox.IsChecked == true
+                SendPlays = _listenBrainzService.IsConnected
+                    ? _listenBrainzService.HasSendingConnection
+                    : _settingsService.Settings.ListenBrainz.SendPlays
             },
             DiscordRichPresence = new DiscordRichPresenceSettings
             {
@@ -924,16 +935,29 @@ public partial class SettingsWindow : Window
         public bool CanRemove { get; init; }
     }
 
-    // ───── Scrobbling: a ListenBrainz-compatible server ─────
+    // ───── Scrobbling: ListenBrainz-compatible servers ─────
 
     private const int ScrobblingPictureSourceLimit = 8192;
     private const long ScrobblingPicturePixelLimit = 32L * 1024 * 1024;
     private const int ScrobblingPictureDecodeSize = 256;
     private bool _isScrobblingConnecting;
-    private ImageSource? _scrobblingPicture;
-    private Uri? _scrobblingPictureFor;
-    private string? _scrobblingPictureHash;
+    private bool _isAddingScrobblingServer;
+    private readonly Dictionary<string, ScrobblingAvatarCacheEntry> _scrobblingPictures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ScrobblingServerRowVisual> _scrobblingRows = new(StringComparer.Ordinal);
     private int _scrobblingAvatarGeneration;
+
+    private sealed record ScrobblingAvatarCacheEntry(ImageSource Image, Uri AvatarUri, string Hash);
+
+    private sealed class ScrobblingServerRowVisual
+    {
+        public required Border Root { get; init; }
+        public required Controls.SocialProfileFrame ProfileFrame { get; init; }
+        public required TextBlock HostText { get; init; }
+        public required TextBlock UserText { get; init; }
+        public required TextBlock CountText { get; init; }
+        public required CheckBox SendPlaysCheckBox { get; init; }
+        public bool IsUpdatingCheckBox { get; set; }
+    }
 
     private void ListenBrainzService_StateChanged(object? sender, EventArgs e)
     {
@@ -948,29 +972,14 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        var state = _listenBrainzService.State;
-        if (!state.IsConnected || state.AvatarUri is null)
-        {
-            _scrobblingPicture = null;
-            _scrobblingPictureFor = null;
-            _scrobblingPictureHash = null;
-        }
-        else if (_scrobblingPicture is null || _scrobblingPictureFor != state.AvatarUri)
-        {
-            TryLoadCachedScrobblingAvatar(state.AvatarUri);
-        }
-
+        TryLoadCachedScrobblingAvatars();
         UpdateScrobblingPanel(animate: true);
-        if (state.CanSend && !state.IsChecking)
-        {
-            _ = RefreshScrobblingAvatarAsync(animate: _scrobblingPicture is not null);
-        }
+        _ = RefreshScrobblingAvatarsAsync(animate: true);
     }
 
     private async Task RefreshScrobblingProfileAsync()
     {
-        if (!_listenBrainzService.HasStoredToken
-            || _listenBrainzService.State.IsChecking)
+        if (!_listenBrainzService.HasStoredToken)
         {
             return;
         }
@@ -984,19 +993,26 @@ public partial class SettingsWindow : Window
         }
         catch
         {
-            // Validation publishes its connected/offline/disconnected state and
+            // Validation publishes per-server connected/offline/disconnected states and
             // MainWindow owns the once-per-outage warning dialog.
         }
     }
 
     private void UpdateScrobblingPanel(bool animate)
     {
-        var state = _listenBrainzService.State;
-        var connecting = _isScrobblingConnecting || state.Status == ListenBrainzConnectionStatus.Connecting;
-        var connected = state.IsConnected && !connecting;
+        var connections = _listenBrainzService.Connections;
+        var hasConnections = connections.Count > 0;
+        var connecting = _isScrobblingConnecting || (!hasConnections && _listenBrainzService.State.Status == ListenBrainzConnectionStatus.Connecting);
 
-        ScrobblingProfileContent.Visibility = connecting ? Visibility.Collapsed : Visibility.Visible;
+        if (!hasConnections)
+        {
+            _isAddingScrobblingServer = false;
+        }
+
+        ScrobblingEmptyState.Visibility = !hasConnections && !connecting ? Visibility.Visible : Visibility.Collapsed;
+        ScrobblingConnectionsList.Visibility = hasConnections ? Visibility.Visible : Visibility.Collapsed;
         ScrobblingConnectingPanel.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
+
         if (connecting)
         {
             StartScrobblingConnectingAnimation();
@@ -1006,64 +1022,223 @@ public partial class SettingsWindow : Window
             StopScrobblingConnectingAnimation();
         }
 
-        ConnectedScrobblingPanel.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
-        DisconnectedScrobblingPanel.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
-        ScrobblingConnectForm.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;
-        ScrobblingConnectedOptions.Visibility = connected ? Visibility.Visible : Visibility.Collapsed;
+        var showForm = !connecting && (!hasConnections || _isAddingScrobblingServer);
+        ScrobblingConnectForm.Visibility = showForm ? Visibility.Visible : Visibility.Collapsed;
+        CancelAddScrobblingServerButton.Visibility = hasConnections && showForm ? Visibility.Visible : Visibility.Collapsed;
+        AddScrobblingServerButton.Visibility = hasConnections
+            && !connecting
+            && !_isAddingScrobblingServer
+            && connections.Count < ListenBrainzConnectionService.MaximumConnections
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         ConnectScrobblingButton.IsEnabled = !connecting;
         ScrobblingServerBox.IsEnabled = !connecting;
         ScrobblingTokenBox.IsEnabled = !connecting;
 
-        if (connected)
+        var placeholder = IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png");
+        if (!hasConnections)
         {
-            ScrobblingHostText.Text = state.Host;
-            ScrobblingUserText.Text = state.UserName;
-            var sent = _listenBrainzService.PlaysSent;
-            var waiting = _listenBrainzService.WaitingCount;
-            if (state.IsOffline)
+            ScrobblingConnectionsList.Children.Clear();
+            _scrobblingRows.Clear();
+            ScrobblingEmptyProfileFrame.SetProfile(SocialProfilePresence.Offline, placeholder, animate: false);
+            var stateMessage = _listenBrainzService.State.Message;
+            ScrobblingMessageText.Text = string.IsNullOrWhiteSpace(stateMessage)
+                ? "No server connected"
+                : stateMessage;
+            return;
+        }
+
+        var activeIds = new HashSet<string>(connections.Select(static c => c.ConnectionId), StringComparer.Ordinal);
+        foreach (var staleId in _scrobblingRows.Keys.Where(id => !activeIds.Contains(id)).ToList())
+        {
+            if (_scrobblingRows.Remove(staleId, out var staleRow))
             {
-                ScrobblingCountText.Text = waiting > 0
-                    ? $"Offline \u2022 {waiting:N0} play{(waiting == 1 ? "" : "s")} waiting"
+                ScrobblingConnectionsList.Children.Remove(staleRow.Root);
+            }
+        }
+
+        for (var i = 0; i < connections.Count; i++)
+        {
+            var connection = connections[i];
+            if (!_scrobblingRows.TryGetValue(connection.ConnectionId, out var row))
+            {
+                row = CreateScrobblingServerRow(connection.ConnectionId);
+                _scrobblingRows[connection.ConnectionId] = row;
+                ScrobblingConnectionsList.Children.Add(row.Root);
+            }
+
+            row.HostText.Text = connection.Host;
+            row.UserText.Text = connection.UserName;
+            if (connection.IsOffline)
+            {
+                row.CountText.Text = connection.WaitingCount > 0
+                    ? $"Offline \u2022 {connection.WaitingCount:N0} play{(connection.WaitingCount == 1 ? "" : "s")} waiting"
                     : "Offline \u2022 checking automatically";
-                ScrobblingCountText.ToolTip = string.IsNullOrWhiteSpace(state.Message) ? null : state.Message;
+                row.CountText.ToolTip = string.IsNullOrWhiteSpace(connection.Message) ? null : connection.Message;
             }
             else
             {
-                ScrobblingCountText.Text = $"{sent:N0} play{(sent == 1 ? "" : "s")} sent"
-                    + (waiting > 0 ? $", {waiting:N0} waiting" : string.Empty);
-                ScrobblingCountText.ToolTip = null;
+                row.CountText.Text = $"{connection.PlaysSent:N0} play{(connection.PlaysSent == 1 ? "" : "s")} sent"
+                    + (connection.WaitingCount > 0 ? $", {connection.WaitingCount:N0} waiting" : string.Empty);
+                row.CountText.ToolTip = null;
             }
-        }
-        else
-        {
-            ScrobblingCountText.ToolTip = null;
-            ScrobblingMessageText.Text = string.IsNullOrWhiteSpace(state.Message) ? "No server connected" : state.Message;
-        }
 
-        UpdateScrobblingProfileFrame(animate);
+            row.IsUpdatingCheckBox = true;
+            try
+            {
+                if (row.SendPlaysCheckBox.IsChecked != connection.SendPlays)
+                {
+                    row.SendPlaysCheckBox.IsChecked = connection.SendPlays;
+                }
+            }
+            finally
+            {
+                row.IsUpdatingCheckBox = false;
+            }
+
+            var picture = connection.AvatarUri is not null
+                && _scrobblingPictures.TryGetValue(connection.ConnectionId, out var cached)
+                && cached.AvatarUri == connection.AvatarUri
+                    ? cached.Image
+                    : placeholder;
+            row.ProfileFrame.SetProfile(GetScrobblingFramePresence(connection), picture, animate);
+        }
     }
 
-    private SocialProfilePresence GetScrobblingFramePresence(ListenBrainzConnectionState state, bool connected)
+    private ScrobblingServerRowVisual CreateScrobblingServerRow(string connectionId)
     {
-        if (!connected || state.IsOffline)
+        var profileFrame = new Controls.SocialProfileFrame();
+        var avatarViewbox = new Viewbox
+        {
+            Width = 84,
+            Height = 84,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Stretch = Stretch.Uniform,
+            Child = profileFrame
+        };
+
+        var hostText = new TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var userText = new TextBlock
+        {
+            Margin = new Thickness(0, 0, 0, 1),
+            FontSize = 16,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var countText = new TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+
+        var sendPlaysCheckBox = new CheckBox
+        {
+            Content = "Send what I play",
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var disconnectLink = new Hyperlink(new Run("disconnect"));
+        disconnectLink.Click += (_, _) => DisconnectScrobblingServer(connectionId);
+        var disconnectBlock = new TextBlock(disconnectLink)
+        {
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var actionRow = new StackPanel
+        {
+            Margin = new Thickness(0, 6, 0, 0),
+            Orientation = Orientation.Horizontal
+        };
+        actionRow.Children.Add(sendPlaysCheckBox);
+        actionRow.Children.Add(disconnectBlock);
+
+        var detailsPanel = new StackPanel
+        {
+            Margin = new Thickness(12, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        detailsPanel.Children.Add(hostText);
+        detailsPanel.Children.Add(userText);
+        detailsPanel.Children.Add(countText);
+        detailsPanel.Children.Add(actionRow);
+
+        var rowGrid = new Grid();
+        rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+        rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(avatarViewbox, 0);
+        Grid.SetColumn(detailsPanel, 1);
+        rowGrid.Children.Add(avatarViewbox);
+        rowGrid.Children.Add(detailsPanel);
+
+        var root = new Border
+        {
+            Margin = new Thickness(0, 0, 0, 10),
+            Padding = new Thickness(0, 0, 0, 10),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0)),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Child = rowGrid
+        };
+
+        var visual = new ScrobblingServerRowVisual
+        {
+            Root = root,
+            ProfileFrame = profileFrame,
+            HostText = hostText,
+            UserText = userText,
+            CountText = countText,
+            SendPlaysCheckBox = sendPlaysCheckBox
+        };
+
+        sendPlaysCheckBox.Click += (_, _) =>
+        {
+            if (visual.IsUpdatingCheckBox)
+            {
+                return;
+            }
+
+            _listenBrainzService.SetSendPlays(connectionId, sendPlaysCheckBox.IsChecked == true);
+        };
+
+        return visual;
+    }
+
+    private static SocialProfilePresence GetScrobblingFramePresence(ListenBrainzConnectionState state)
+    {
+        if (!state.IsConnected || state.IsOffline)
         {
             return SocialProfilePresence.Offline;
         }
 
-        return SendPlaysToServerCheckBox.IsChecked == true
+        return state.SendPlays
             ? SocialProfilePresence.Online
             : SocialProfilePresence.DoNotDisturb;
     }
 
-    private void UpdateScrobblingProfileFrame(bool animate)
+    private void AddScrobblingServer_Click(object sender, RoutedEventArgs e)
     {
-        var state = _listenBrainzService.State;
-        var connecting = _isScrobblingConnecting || state.Status == ListenBrainzConnectionStatus.Connecting;
-        var connected = state.IsConnected && !connecting;
-        var picture = connected && _scrobblingPicture is not null && _scrobblingPictureFor == state.AvatarUri
-            ? _scrobblingPicture
-            : IconImageSource.LoadSiteImage("Resources/Images/placeholder_pfp.png");
-        ScrobblingProfileFrame.SetProfile(GetScrobblingFramePresence(state, connected), picture, animate);
+        _isAddingScrobblingServer = true;
+        ScrobblingTokenBox.Clear();
+        var hasListenBrainzOrg = _listenBrainzService.Connections.Any(static c =>
+            c.Server is not null && string.Equals(c.Server.Host, "api.listenbrainz.org", StringComparison.OrdinalIgnoreCase));
+        ScrobblingServerBox.Text = hasListenBrainzOrg ? string.Empty : "https://api.listenbrainz.org/";
+        UpdateScrobblingPanel(animate: false);
+        ScrobblingServerBox.Focus();
+    }
+
+    private void CancelAddScrobblingServer_Click(object sender, RoutedEventArgs e)
+    {
+        _isAddingScrobblingServer = false;
+        ScrobblingTokenBox.Clear();
+        UpdateScrobblingPanel(animate: false);
     }
 
     private async void ConnectScrobbling_Click(object sender, RoutedEventArgs e)
@@ -1092,6 +1267,7 @@ public partial class SettingsWindow : Window
             await _listenBrainzService.ConnectAsync(ScrobblingServerBox.Text, ScrobblingTokenBox.Password);
             ScrobblingTokenBox.Clear();
             ScrobblingServerBox.Text = _listenBrainzService.LastServerText;
+            _isAddingScrobblingServer = false;
         }
         catch (Exception ex) when (ex is ListenBrainzUnavailableException or ListenBrainzUnauthorizedException or ListenBrainzRefusedException)
         {
@@ -1108,114 +1284,132 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void DisconnectScrobbling_Click(object sender, RoutedEventArgs e)
+    private void DisconnectScrobblingServer(string connectionId)
     {
-        var state = _listenBrainzService.State;
-        var waiting = _listenBrainzService.WaitingCount;
-        var question = $"Stop sending your plays to {state.Host}?"
+        var state = _listenBrainzService.GetConnection(connectionId);
+        if (state is null)
+        {
+            return;
+        }
+
+        var waiting = state.WaitingCount;
+        var question = $"Stop sending your plays to {state.Host} ({state.UserName})?"
             + (waiting > 0 ? $" The {waiting:N0} play{(waiting == 1 ? "" : "s")} still waiting to be sent will be dropped." : string.Empty);
         if (AppDialogWindow.ShowQuestion(this, "Disconnect", question) != MessageBoxResult.Yes)
         {
             return;
         }
 
-        _listenBrainzService.Disconnect();
-        _scrobblingPicture = null;
-        _scrobblingPictureFor = null;
-        _scrobblingPictureHash = null;
+        _listenBrainzService.Disconnect(connectionId);
+        _scrobblingPictures.Remove(connectionId);
         UpdateScrobblingPanel(animate: true);
     }
 
-    private void TryLoadCachedScrobblingAvatar(Uri? avatarUri)
+    private void TryLoadCachedScrobblingAvatars()
     {
-        if (avatarUri is null)
+        var connections = _listenBrainzService.Connections;
+        var activeIds = new HashSet<string>(connections.Select(static c => c.ConnectionId), StringComparer.Ordinal);
+        foreach (var staleId in _scrobblingPictures.Keys.Where(id => !activeIds.Contains(id)).ToList())
         {
-            _scrobblingPicture = null;
-            _scrobblingPictureFor = null;
-            _scrobblingPictureHash = null;
-            return;
+            _scrobblingPictures.Remove(staleId);
         }
 
-        var cachedBytes = _listenBrainzService.GetCachedAvatar(avatarUri);
-        if (cachedBytes is null)
+        foreach (var connection in connections)
         {
-            _scrobblingPicture = null;
-            _scrobblingPictureFor = null;
-            _scrobblingPictureHash = null;
-            return;
-        }
+            if (connection.AvatarUri is null)
+            {
+                _scrobblingPictures.Remove(connection.ConnectionId);
+                continue;
+            }
 
-        try
-        {
-            var decoded = DecodeScrobblingPicture(cachedBytes);
-            _scrobblingPicture = decoded;
-            _scrobblingPictureFor = avatarUri;
-            _scrobblingPictureHash = ComputeAvatarHash(EncodeSocialAvatar(decoded));
-        }
-        catch
-        {
-            _scrobblingPicture = null;
-            _scrobblingPictureFor = null;
-            _scrobblingPictureHash = null;
+            if (_scrobblingPictures.TryGetValue(connection.ConnectionId, out var existing)
+                && existing.AvatarUri == connection.AvatarUri)
+            {
+                continue;
+            }
+
+            var cachedBytes = _listenBrainzService.GetCachedAvatar(connection.ConnectionId, connection.AvatarUri);
+            if (cachedBytes is null)
+            {
+                _scrobblingPictures.Remove(connection.ConnectionId);
+                continue;
+            }
+
+            try
+            {
+                var decoded = DecodeScrobblingPicture(cachedBytes);
+                _scrobblingPictures[connection.ConnectionId] = new ScrobblingAvatarCacheEntry(
+                    decoded,
+                    connection.AvatarUri,
+                    ComputeAvatarHash(EncodeSocialAvatar(decoded)));
+            }
+            catch
+            {
+                _scrobblingPictures.Remove(connection.ConnectionId);
+            }
         }
     }
 
-    /// <summary>Refreshes the account's picture from the server, updating the frame if it changed.</summary>
-    private async Task RefreshScrobblingAvatarAsync(bool animate)
+    /// <summary>Refreshes every connected server's account picture, updating frames if any changed.</summary>
+    private async Task RefreshScrobblingAvatarsAsync(bool animate)
     {
         var generation = ++_scrobblingAvatarGeneration;
-        var state = _listenBrainzService.State;
-        if (!state.CanSend || state.AvatarUri is null)
+        var connections = _listenBrainzService.Connections;
+        foreach (var connection in connections)
         {
-            if (state.AvatarUri is null && _scrobblingPicture is not null)
+            if (!connection.CanSend || connection.AvatarUri is null)
             {
-                _scrobblingPicture = null;
-                _scrobblingPictureFor = null;
-                _scrobblingPictureHash = null;
-                UpdateScrobblingPanel(animate);
+                if (connection.AvatarUri is null && _scrobblingPictures.Remove(connection.ConnectionId))
+                {
+                    UpdateScrobblingPanel(animate);
+                }
+
+                continue;
             }
 
-            return;
-        }
-
-        var avatar = state.AvatarUri;
-        var bytes = await _listenBrainzService.DownloadAvatarAsync();
-        if (generation != _scrobblingAvatarGeneration
-            || _isWindowClosed
-            || bytes is null
-            || _listenBrainzService.State.AvatarUri != avatar)
-        {
-            return;
-        }
-
-        try
-        {
-            var decoded = DecodeScrobblingPicture(bytes);
-            var encoded = EncodeSocialAvatar(decoded);
-            var nextHash = ComputeAvatarHash(encoded);
+            var avatar = connection.AvatarUri;
+            var connectionId = connection.ConnectionId;
+            var bytes = await _listenBrainzService.DownloadAvatarAsync(connectionId);
             if (generation != _scrobblingAvatarGeneration
                 || _isWindowClosed
-                || _listenBrainzService.State.AvatarUri != avatar)
+                || bytes is null)
             {
-                return;
+                continue;
             }
 
-            if (_scrobblingPicture is not null
-                && _scrobblingPictureFor == avatar
-                && string.Equals(_scrobblingPictureHash, nextHash, StringComparison.Ordinal))
+            var latest = _listenBrainzService.GetConnection(connectionId);
+            if (latest is null || latest.AvatarUri != avatar)
             {
-                return;
+                continue;
             }
 
-            _scrobblingPicture = decoded;
-            _scrobblingPictureFor = avatar;
-            _scrobblingPictureHash = nextHash;
-            _listenBrainzService.CacheAvatar(avatar, encoded);
-            UpdateScrobblingPanel(animate);
-        }
-        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException or ArgumentException or System.Runtime.InteropServices.COMException or FileFormatException)
-        {
-            // A picture that can't be shown keeps the cached image or placeholder.
+            try
+            {
+                var decoded = DecodeScrobblingPicture(bytes);
+                var encoded = EncodeSocialAvatar(decoded);
+                var nextHash = ComputeAvatarHash(encoded);
+                if (generation != _scrobblingAvatarGeneration
+                    || _isWindowClosed
+                    || _listenBrainzService.GetConnection(connectionId)?.AvatarUri != avatar)
+                {
+                    continue;
+                }
+
+                if (_scrobblingPictures.TryGetValue(connectionId, out var existing)
+                    && existing.AvatarUri == avatar
+                    && string.Equals(existing.Hash, nextHash, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                _scrobblingPictures[connectionId] = new ScrobblingAvatarCacheEntry(decoded, avatar, nextHash);
+                _listenBrainzService.CacheAvatar(connectionId, avatar, encoded);
+                UpdateScrobblingPanel(animate);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException or ArgumentException or System.Runtime.InteropServices.COMException or FileFormatException)
+            {
+                // A picture that can't be shown keeps the cached image or placeholder.
+            }
         }
     }
 

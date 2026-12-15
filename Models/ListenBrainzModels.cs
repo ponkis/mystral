@@ -36,7 +36,7 @@ public enum ListenBrainzConnectionStatus
     Connected
 }
 
-/// <summary>A token-free view of the connection, for the UI.</summary>
+/// <summary>A token-free view of one scrobbling server connection, for the UI.</summary>
 public sealed record ListenBrainzConnectionState(
     ListenBrainzConnectionStatus Status,
     Uri? Server = null,
@@ -44,7 +44,11 @@ public sealed record ListenBrainzConnectionState(
     string? SiteName = null,
     Uri? AvatarUri = null,
     string Message = "",
-    bool IsChecking = false)
+    bool IsChecking = false,
+    string ConnectionId = "",
+    int PlaysSent = 0,
+    int WaitingCount = 0,
+    bool SendPlays = true)
 {
     /// <summary>
     /// True when Mystral has a stored connection. An offline server stays
@@ -68,6 +72,29 @@ public sealed record ListenBrainzConnectionState(
         : Server is null
             ? string.Empty
             : Server.IsDefaultPort ? Server.Host : $"{Server.Host}:{Server.Port}";
+
+    /// <summary>
+    /// A profile page URL when the server uses a standard ListenBrainz web
+    /// address (listenbrainz.org); null for arbitrary custom servers.
+    /// </summary>
+    public Uri? ProfileUri
+    {
+        get
+        {
+            if (Server is null || string.IsNullOrWhiteSpace(UserName))
+            {
+                return null;
+            }
+
+            if (string.Equals(Server.Host, "api.listenbrainz.org", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Server.Host, "listenbrainz.org", StringComparison.OrdinalIgnoreCase))
+            {
+                return new Uri($"https://listenbrainz.org/user/{Uri.EscapeDataString(UserName.Trim())}/");
+            }
+
+            return null;
+        }
+    }
 }
 
 public sealed record class ListenBrainzConnectionOptions
@@ -75,16 +102,20 @@ public sealed record class ListenBrainzConnectionOptions
     public TimeSpan StatusPollInterval { get; init; } = TimeSpan.FromMinutes(5);
 }
 
-public sealed class ListenBrainzTokenRevokedEventArgs(string host, string message) : EventArgs
+public sealed class ListenBrainzTokenRevokedEventArgs(string host, string message, string connectionId = "") : EventArgs
 {
     public string Host { get; } = host;
 
     public string Message { get; } = message;
+
+    public string ConnectionId { get; } = connectionId;
 }
 
-public sealed class ListenBrainzServerUnavailableEventArgs(string host, string message) : EventArgs
+public sealed class ListenBrainzServerUnavailableEventArgs(string host, string message, string connectionId = "") : EventArgs
 {
     public string Host { get; } = host;
 
     public string Message { get; } = message;
+
+    public string ConnectionId { get; } = connectionId;
 }
