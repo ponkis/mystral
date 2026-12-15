@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -55,7 +56,6 @@ public partial class MusicInfoPanel
         new Point(0, 1),
         (Color.FromArgb(150, 255, 255, 255), 0.0),
         (Color.FromArgb(120, 0, 0, 0), 1.0));
-    private static readonly RectangleGeometry GalleryThumbnailClip = CreateFrozenRoundedClip(88, 68, 5, 1, 1);
     private static readonly Dictionary<string, BitmapSource> FlagBitmapCache = new(StringComparer.OrdinalIgnoreCase);
 
     private static DropShadowEffect CreateFrozenDropShadow(
@@ -578,9 +578,12 @@ public partial class MusicInfoPanel
         string artistName,
         IReadOnlyList<ArtistPreviewPhotoItem> photos)
     {
-        var wrap = new WrapPanel
+        const int photoGalleryColumns = 6;
+        var grid = new UniformGrid
         {
-            Margin = new Thickness(0, 2, 0, 6)
+            Columns = photoGalleryColumns,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(-4, 2, -4, 6)
         };
 
         for (var i = 0; i < photos.Count; i++)
@@ -591,11 +594,17 @@ public partial class MusicInfoPanel
             {
                 Source = photo.Preview,
                 Stretch = Stretch.UniformToFill,
-                Width = 90,
-                Height = 70,
-                Clip = GalleryThumbnailClip
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
             };
             RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            image.SizeChanged += (_, _) =>
+            {
+                if (image.ActualWidth > 2 && image.ActualHeight > 2)
+                {
+                    image.Clip = CreateFrozenRoundedClip(image.ActualWidth - 2, image.ActualHeight - 2, 5, 1, 1);
+                }
+            };
 
             var borderOverlay = new Border
             {
@@ -607,9 +616,9 @@ public partial class MusicInfoPanel
 
             var tile = new Grid
             {
-                Width = 90,
-                Height = 70,
-                Margin = new Thickness(0, 0, 8, 8),
+                Height = 72,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(4, 0, 4, 8),
                 Background = Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 ToolTip = string.IsNullOrWhiteSpace(photo.Attribution)
@@ -633,10 +642,10 @@ public partial class MusicInfoPanel
                 e.Handled = true;
                 OpenArtistPhotoPreview(artistName, photos, index);
             };
-            wrap.Children.Add(tile);
+            grid.Children.Add(tile);
         }
 
-        panel.Children.Add(wrap);
+        panel.Children.Add(grid);
     }
 
     private void OpenArtistPhotoPreview(

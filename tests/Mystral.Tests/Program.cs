@@ -1908,7 +1908,12 @@ static class GlobeConnectionServiceTests
                         Content = new StringContent(
                             "{\"type\":\"artist\",\"artist\":\"Avril Lavigne\",\"name\":\"Avril Lavigne\",\"rating_key\":\"Avril Lavigne\",\"can_rate\":true,"
                             + "\"rating\":{\"average\":4.5,\"count\":2,\"mine\":5,\"distribution\":[0,0,0,1,1]},"
-                            + "\"stats\":{\"plays\":55,\"listeners\":3,\"user_plays\":12},\"fans\":[],\"posts\":[]}",
+                            + "\"stats\":{\"plays\":55,\"listeners\":3,\"user_plays\":12},"
+                            + "\"fans\":["
+                            + "{\"username\":\"alice\",\"name\":\"Alice\",\"avatar_url\":\"/uploads/alice.png\",\"plays\":18,\"is_online\":true,\"status\":\"dnd\"},"
+                            + "{\"username\":\"bob\",\"name\":\"Bob\",\"avatar_url\":\"https://evil.example/bad.png\",\"plays\":9,\"is_online\":false,\"status\":\"offline\"},"
+                            + "{\"username\":\"carol\",\"name\":\"Carol\",\"avatar_url\":\"http://localhost:3000/uploads/carol.png\",\"plays\":4,\"is_online\":true,\"status\":\"idle\"}"
+                            + "],\"posts\":[]}",
                             Encoding.UTF8,
                             "application/json")
                     };
@@ -1957,6 +1962,16 @@ static class GlobeConnectionServiceTests
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
             }
 
+            if (request.RequestUri.AbsolutePath == "/uploads/alice.png")
+            {
+                Check.Equal(HttpMethod.Get, request.Method);
+                Check.Null(request.Headers.Authorization);
+                var bytes = Png(2, 2, new byte[16]);
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            }
+
             throw new InvalidOperationException($"Unexpected path: {request.RequestUri.AbsolutePath}");
         }));
 
@@ -1973,6 +1988,21 @@ static class GlobeConnectionServiceTests
         Check.Equal(4.5, artistInfo.Rating.Average);
         Check.Equal(5, artistInfo.Rating.Mine);
         Check.Equal(55L, artistInfo.Stats.Plays);
+        Check.Equal(3, artistInfo.Fans.Count);
+        Check.True(artistInfo.Fans[0].IsOnline);
+        Check.Equal("dnd", artistInfo.Fans[0].Status);
+        Check.Equal("http://localhost:3000/uploads/alice.png", artistInfo.Fans[0].AvatarUrl);
+        Check.False(artistInfo.Fans[1].IsOnline);
+        Check.Equal("offline", artistInfo.Fans[1].Status);
+        Check.Equal(string.Empty, artistInfo.Fans[1].AvatarUrl);
+        Check.True(artistInfo.Fans[2].IsOnline);
+        Check.Equal("idle", artistInfo.Fans[2].Status);
+
+        var downloadedAvatar = connection.DownloadAvatarBytesAsync(artistInfo.Fans[0].AvatarUrl).GetAwaiter().GetResult();
+        Check.NotNull(downloadedAvatar);
+        Check.True(downloadedAvatar!.Length > 0);
+        var rejectedAvatar = connection.DownloadAvatarBytesAsync("https://evil.example/bad.png").GetAwaiter().GetResult();
+        Check.Null(rejectedAvatar);
 
         var albumInfo = connection.GetMusicInfoAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go").GetAwaiter().GetResult();
         Check.Equal("?type=album&artist=Avril%20Lavigne&name=Let%20Go", capturedGetQueries[1]);
@@ -2108,12 +2138,24 @@ static class WmpStarRatingTests
         Check.Sequence([5], cardSubmissions);
         card.Update(
             new GlobeRatingSummary(4.4, 5, 5, [0, 0, 1, 1, 3]),
+            canRate: true,
+            isBusy: true,
+            animateBars: false);
+        card.Update(
+            new GlobeRatingSummary(4.4, 5, 5, [0, 0, 1, 1, 3]),
             canRate: false,
             isBusy: false,
             restrictionMessage: "Your globe account can't rate tracks right now.",
             animateBars: false);
         card.StarRatingControl.SimulateClick(2);
         Check.Sequence([5], cardSubmissions);
+
+        // Shared animated busy wheel and lyrics-style loading card reuse LoadingVeilAssets frames.
+        Check.True(LoadingVeilAssets.BusyWheelFrames.Count > 0);
+        var busyWheel = new BusyWheelImage();
+        Check.NotNull(busyWheel.Source);
+        var loadingCard = BusyWheelImage.CreateLoadingCard("Loading globe ratings...");
+        Check.NotNull(loadingCard.Child);
 
         // Safe globe URL builder enforces exact origin match and rejects userinfo / cross-host paths.
         var prodBase = new Uri("https://chat.ponkis.xyz/");

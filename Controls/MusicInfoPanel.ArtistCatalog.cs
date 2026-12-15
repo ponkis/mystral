@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -16,17 +17,14 @@ public partial class MusicInfoPanel
     private const int MaxAlbumThumbnailCacheEntries = 80;
     private const int AlbumThumbnailDecodeSize = 200;
     private const int ArtistGalleryMaxItems = 10;
+    private const int ArtistAlbumGalleryColumns = 5;
 
     private static readonly SolidColorBrush SongRowHoverBrush = CreateFrozenBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush SortActiveBackgroundBrush = CreateFrozenBrush(Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF));
-    private static readonly SolidColorBrush SortActiveBorderBrush = CreateFrozenBrush(Color.FromArgb(0x78, 0xDD, 0xEB, 0xF0));
-    private static readonly SolidColorBrush SortHoverBackgroundBrush = CreateFrozenBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
     private static readonly LinearGradientBrush AlbumTileSheenBrush = CreateFrozenLinearGradient(
         new Point(0, 0),
         new Point(0, 1),
         (Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF), 0.0),
         (Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0));
-    private static readonly RectangleGeometry AlbumCoverClip = CreateFrozenRoundedClip(108, 108, 5, 0, 0);
     private static readonly ImageSource? AlbumPlaceholderSource = TryLoadAlbumPlaceholderImage();
 
     private readonly Dictionary<string, ArtistCatalogInfo?> _artistCatalogCache = new(StringComparer.OrdinalIgnoreCase);
@@ -323,9 +321,11 @@ public partial class MusicInfoPanel
 
         AddAlbumsHeaderWithSortSwitcher(_artistAlbumsSlot, cacheKey, artistInfo);
 
-        var gallery = new WrapPanel
+        var gallery = new UniformGrid
         {
-            Margin = new Thickness(0, 4, 0, 4)
+            Columns = ArtistAlbumGalleryColumns,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(-4, 4, -4, 4)
         };
         var pendingDownloads = new List<(string Url, Image TargetImage)>();
 
@@ -372,9 +372,9 @@ public partial class MusicInfoPanel
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
-        switcher.Children.Add(CreateAlbumSortButton("Most popular", ArtistAlbumSortOrder.Popular, cacheKey, artistInfo));
-        switcher.Children.Add(CreateAlbumSortButton("Most recent", ArtistAlbumSortOrder.Recent, cacheKey, artistInfo));
-        switcher.Children.Add(CreateAlbumSortButton("Oldest", ArtistAlbumSortOrder.Oldest, cacheKey, artistInfo));
+        switcher.Children.Add(CreateAlbumSortLink("Most popular", ArtistAlbumSortOrder.Popular, cacheKey, artistInfo, isFirst: true));
+        switcher.Children.Add(CreateAlbumSortLink("Most recent", ArtistAlbumSortOrder.Recent, cacheKey, artistInfo, isFirst: false));
+        switcher.Children.Add(CreateAlbumSortLink("Oldest", ArtistAlbumSortOrder.Oldest, cacheKey, artistInfo, isFirst: false));
 
         Grid.SetColumn(switcher, 1);
         headerRow.Children.Add(switcher);
@@ -390,46 +390,45 @@ public partial class MusicInfoPanel
         panel.Children.Add(container);
     }
 
-    private Border CreateAlbumSortButton(
+    private Border CreateAlbumSortLink(
         string label,
         ArtistAlbumSortOrder order,
         string cacheKey,
-        MusicBrainzArtistInfo? artistInfo)
+        MusicBrainzArtistInfo? artistInfo,
+        bool isFirst)
     {
         var isSelected = _artistAlbumSortOrder == order;
         var text = new TextBlock
         {
-            FontSize = 11,
+            FontSize = 11.5,
             FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = isSelected ? Brushes.White : SecondaryTextBrush,
             Text = label
         };
-        var button = new Border
+        var linkHost = new Border
         {
-            Margin = new Thickness(4, 0, 0, 0),
-            Padding = new Thickness(8, 2, 8, 3),
-            CornerRadius = new CornerRadius(5),
-            Background = isSelected ? SortActiveBackgroundBrush : Brushes.Transparent,
-            BorderBrush = isSelected ? SortActiveBorderBrush : Brushes.Transparent,
-            BorderThickness = new Thickness(1),
+            Margin = new Thickness(isFirst ? 0 : 12, 0, 0, 0),
+            Padding = new Thickness(0, 2, 0, 2),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
             Cursor = isSelected ? Cursors.Arrow : Cursors.Hand,
             Child = text
         };
 
         if (!isSelected)
         {
-            button.MouseEnter += (_, _) =>
+            linkHost.MouseEnter += (_, _) =>
             {
-                button.Background = SortHoverBackgroundBrush;
                 text.Foreground = Brushes.White;
+                text.TextDecorations = TextDecorations.Underline;
             };
-            button.MouseLeave += (_, _) =>
+            linkHost.MouseLeave += (_, _) =>
             {
-                button.Background = Brushes.Transparent;
                 text.Foreground = SecondaryTextBrush;
+                text.TextDecorations = null;
             };
-            button.MouseLeftButtonDown += (_, e) => e.Handled = true;
-            button.MouseLeftButtonUp += (_, e) =>
+            linkHost.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            linkHost.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
                 if (_artistAlbumSortOrder == order)
@@ -444,39 +443,51 @@ public partial class MusicInfoPanel
         }
         else
         {
-            button.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            linkHost.MouseLeftButtonDown += (_, e) => e.Handled = true;
         }
 
-        return button;
+        return linkHost;
     }
 
     private FrameworkElement CreateArtistAlbumTile(
         ArtistAlbumGalleryItem album,
         List<(string Url, Image TargetImage)> pendingDownloads)
     {
-        const double tileWidth = 110;
         var tile = new StackPanel
         {
-            Width = tileWidth,
-            Margin = new Thickness(0, 0, 10, 12),
+            Margin = new Thickness(4, 0, 4, 12),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Background = Brushes.Transparent
         };
 
         var coverFrame = new Border
         {
-            Width = tileWidth,
-            Height = tileWidth,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Height = 112,
             CornerRadius = new CornerRadius(6),
             Background = StatCardBackgroundBrush,
             BorderBrush = ChipBorderBrush,
             BorderThickness = new Thickness(1)
         };
+        coverFrame.SizeChanged += (_, _) =>
+        {
+            if (coverFrame.ActualWidth > 0 && Math.Abs(coverFrame.Height - coverFrame.ActualWidth) > 0.5)
+            {
+                coverFrame.Height = coverFrame.ActualWidth;
+            }
+        };
 
         var coverGrid = new Grid
         {
-            Width = tileWidth - 2,
-            Height = tileWidth - 2,
-            Clip = AlbumCoverClip
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        coverGrid.SizeChanged += (_, _) =>
+        {
+            if (coverGrid.ActualWidth > 0 && coverGrid.ActualHeight > 0)
+            {
+                coverGrid.Clip = CreateFrozenRoundedClip(coverGrid.ActualWidth, coverGrid.ActualHeight, 5);
+            }
         };
 
         if (AlbumPlaceholderSource is not null)

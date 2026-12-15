@@ -1232,6 +1232,38 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         }
     }
 
+    public Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDisposed();
+        if (string.IsNullOrWhiteSpace(avatarUrl))
+        {
+            return Task.FromResult<byte[]?>(null);
+        }
+
+        return DownloadAvatarBytesCoreAsync(avatarUrl, cancellationToken);
+    }
+
+    private async Task<byte[]?> DownloadAvatarBytesCoreAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _apiClient.DownloadAvatarBytesAsync(avatarUrl, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // A broken or unreachable peer avatar must never affect link state.
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)

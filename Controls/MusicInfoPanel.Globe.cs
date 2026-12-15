@@ -1,23 +1,40 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using Mystral.Models;
 using Mystral.Services;
+using Mystral.Views;
 
 namespace Mystral.Controls;
 
 public partial class MusicInfoPanel
 {
     private const int MaxGlobeMusicCacheEntries = 64;
+    private const int MaxGlobeFanAvatarCacheEntries = 64;
+    private const int GlobeFanAvatarDecodeDimension = 128;
+    private const int MaxDisplayedGlobeFans = 8;
+    private static readonly SolidColorBrush GlobeFanTileHoverBrush = CreateFrozenBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+    private static readonly SolidColorBrush GlobeStatusCardBackgroundBrush = CreateFrozenBrush(Color.FromArgb(0x26, 0x00, 0x00, 0x00));
+    private static readonly SolidColorBrush GlobeStatusCardBorderBrush = CreateFrozenBrush(Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF));
     private static readonly ImageSource? GlobeSectionIconSource = TryLoadGlobeSectionIcon();
+    private static readonly ImageSource? GlobeOnlineFrameSource = TryLoadBundledGlobeImage("XLFrameActive.png");
+    private static readonly ImageSource? GlobeOfflineFrameSource = TryLoadBundledGlobeImage("XLFrameOffline.png");
+    private static readonly ImageSource? GlobePlaceholderAvatarSource = TryLoadBundledGlobeImage("placeholder_pfp.png");
+    private static readonly ImageSource? GlobeWarningIconSource = TryLoadBundledGlobeImage("WarningIcon.png");
 
     private readonly Dictionary<string, GlobeMusicInfo> _globeMusicCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _globeMusicCacheOrder = new();
+    private readonly Dictionary<string, BitmapSource> _globeFanAvatarCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _globeFanAvatarCacheOrder = new();
     private readonly GlobePageState _globeTrackPage = new(GlobeMusicEntityType.Track, "track");
     private readonly GlobePageState _globeArtistPage = new(GlobeMusicEntityType.Artist, "artist");
     private readonly GlobePageState _globeAlbumPage = new(GlobeMusicEntityType.Album, "album");
@@ -98,6 +115,8 @@ public partial class MusicInfoPanel
 
         _globeMusicCache.Clear();
         _globeMusicCacheOrder.Clear();
+        _globeFanAvatarCache.Clear();
+        _globeFanAvatarCacheOrder.Clear();
     }
 
     private void ResetGlobeMusicState()
@@ -712,6 +731,7 @@ public partial class MusicInfoPanel
             return;
         }
 
+        page.CancelAvatarDownloads();
         page.Slot.Children.Clear();
         page.RatingCard = null;
 
@@ -747,13 +767,13 @@ public partial class MusicInfoPanel
             page.RatingCard = card;
             page.Slot.Children.Add(card);
 
-            AddGlobeCommunityDetails(page.Slot, info);
+            AddGlobeCommunityDetails(page, page.Slot, info);
             return;
         }
 
         if (page.IsLoading)
         {
-            AddGlobeStatusCard(page, page.Slot, "Loading globe ratings...", showRetry: false);
+            page.Slot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading globe ratings..."));
             return;
         }
 
@@ -810,17 +830,37 @@ public partial class MusicInfoPanel
     private void AddGlobeStatusCard(GlobePageState page, Panel panel, string message, bool showRetry)
     {
         var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        row.Children.Add(new TextBlock
+        if (GlobeWarningIconSource is not null)
+        {
+            var warningIcon = new Image
+            {
+                Width = 16,
+                Height = 16,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Stretch = Stretch.None,
+                Source = GlobeWarningIconSource,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(warningIcon, BitmapScalingMode.NearestNeighbor);
+            Grid.SetColumn(warningIcon, 0);
+            row.Children.Add(warningIcon);
+        }
+
+        var messageBlock = new TextBlock
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = SecondaryTextBrush,
+            Foreground = PrimaryTextBrush,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Text = message
-        });
+        };
+        Grid.SetColumn(messageBlock, 1);
+        row.Children.Add(messageBlock);
 
         if (showRetry)
         {
@@ -861,23 +901,23 @@ public partial class MusicInfoPanel
             };
             retryLinkHost.MouseLeftButtonDown += (_, e) => e.Handled = true;
             retryLinkHost.Inlines.Add(retryLink);
-            Grid.SetColumn(retryLinkHost, 1);
+            Grid.SetColumn(retryLinkHost, 2);
             row.Children.Add(retryLinkHost);
         }
 
         panel.Children.Add(new Border
         {
-            Margin = new Thickness(0, 1, 0, 6),
-            Padding = new Thickness(12, 9, 12, 9),
+            Margin = new Thickness(0, 1, 0, 8),
+            Padding = new Thickness(12, 11, 12, 11),
             CornerRadius = new CornerRadius(7),
-            Background = StatCardBackgroundBrush,
-            BorderBrush = SectionDividerBrush,
+            Background = GlobeStatusCardBackgroundBrush,
+            BorderBrush = GlobeStatusCardBorderBrush,
             BorderThickness = new Thickness(1),
             Child = row
         });
     }
 
-    private void AddGlobeCommunityDetails(Panel panel, GlobeMusicInfo info)
+    private void AddGlobeCommunityDetails(GlobePageState page, Panel panel, GlobeMusicInfo info)
     {
         var stats = info.Stats;
         if (stats.Plays > 0 || stats.Listeners > 0 || stats.UserPlays > 0)
@@ -896,16 +936,24 @@ public partial class MusicInfoPanel
                 Text = "Top listeners on globe"
             });
 
-            var wrap = new WrapPanel
+            var fansGrid = new UniformGrid
             {
-                Margin = new Thickness(0, 0, 0, 4)
+                Columns = MaxDisplayedGlobeFans,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(-3, 2, -3, 4)
             };
-            foreach (var fan in info.Fans.Take(6))
+            var pendingAvatars = new List<(string Url, Image TargetImage)>();
+            foreach (var fan in info.Fans.Take(MaxDisplayedGlobeFans))
             {
-                wrap.Children.Add(CreateGlobeFanChip(fan));
+                fansGrid.Children.Add(CreateGlobeFanTile(fan, pendingAvatars));
             }
 
-            panel.Children.Add(wrap);
+            panel.Children.Add(fansGrid);
+
+            if (pendingAvatars.Count > 0)
+            {
+                _ = LoadGlobeFanAvatarsAsync(page, pendingAvatars, _trackLookupGeneration);
+            }
         }
 
         if (info.Posts.Count > 0)
@@ -1018,53 +1066,379 @@ public partial class MusicInfoPanel
         panel.Children.Add(grid);
     }
 
-    private Border CreateGlobeFanChip(GlobeTrackFan fan)
+    private Border CreateGlobeFanTile(
+        GlobeTrackFan fan,
+        List<(string Url, Image TargetImage)> pendingAvatars)
     {
         var playLabel = fan.Plays == 1
             ? "1 play"
             : $"{FormatCompactNumber(fan.Plays)} plays";
-        var content = new TextBlock
-        {
-            FontSize = 11.5,
-            Foreground = PrimaryTextBrush
-        };
-        content.Inlines.Add(new Run($"@{fan.UsernameWithoutAt}") { FontWeight = FontWeights.SemiBold });
-        content.Inlines.Add(new Run($" · {playLabel}") { Foreground = SecondaryTextBrush });
 
-        var chip = new Border
+        // Matches SocialProfileFrame.xaml geometry: 139x139 XL frame with the
+        // 96x96 avatar window placed at (24, 19), scaled cleanly inside a Viewbox.
+        var frameCanvas = new Grid
         {
-            Margin = new Thickness(0, 0, 6, 6),
-            Padding = new Thickness(9, 3, 9, 3),
-            CornerRadius = new CornerRadius(10),
-            Background = ChipBackgroundBrush,
-            BorderBrush = SectionDividerBrush,
-            BorderThickness = new Thickness(1),
+            Width = 139,
+            Height = 139
+        };
+
+        var avatarWindow = new Grid
+        {
+            Width = 96,
+            Height = 96,
+            Margin = new Thickness(24, 19, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            ClipToBounds = true
+        };
+
+        if (GlobePlaceholderAvatarSource is not null)
+        {
+            var placeholderImage = new Image
+            {
+                Width = 96,
+                Height = 96,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Stretch = Stretch.UniformToFill,
+                Source = GlobePlaceholderAvatarSource,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(placeholderImage, BitmapScalingMode.HighQuality);
+            avatarWindow.Children.Add(placeholderImage);
+        }
+
+        var avatarImage = new Image
+        {
+            Width = 96,
+            Height = 96,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Stretch = Stretch.UniformToFill,
+            IsHitTestVisible = false
+        };
+        RenderOptions.SetBitmapScalingMode(avatarImage, BitmapScalingMode.HighQuality);
+
+        if (!string.IsNullOrWhiteSpace(fan.AvatarUrl))
+        {
+            if (_globeFanAvatarCache.TryGetValue(fan.AvatarUrl, out var cachedAvatar))
+            {
+                avatarImage.Source = cachedAvatar;
+                avatarImage.Opacity = 1;
+            }
+            else if (TryDecodeOwnCachedAvatar(fan.AvatarUrl) is { } ownAvatar)
+            {
+                CacheGlobeFanAvatar(fan.AvatarUrl, ownAvatar);
+                avatarImage.Source = ownAvatar;
+                avatarImage.Opacity = 1;
+            }
+            else
+            {
+                avatarImage.Opacity = 0;
+                pendingAvatars.Add((fan.AvatarUrl, avatarImage));
+            }
+        }
+        else
+        {
+            avatarImage.Opacity = 0;
+        }
+
+        avatarWindow.Children.Add(avatarImage);
+        frameCanvas.Children.Add(avatarWindow);
+
+        var frameSource = fan.IsOnline ? GlobeOnlineFrameSource : GlobeOfflineFrameSource;
+        if (frameSource is not null)
+        {
+            var frameImage = new Image
+            {
+                Width = 139,
+                Height = 139,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Stretch = Stretch.Uniform,
+                Source = frameSource,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(frameImage, BitmapScalingMode.HighQuality);
+            frameCanvas.Children.Add(frameImage);
+        }
+
+        var framedAvatar = new Viewbox
+        {
+            Width = 58,
+            Height = 58,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false,
+            Child = frameCanvas
+        };
+
+        var usernameText = new MarqueeText
+        {
+            Margin = new Thickness(1, 2, 1, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            TextAlignment = TextAlignment.Center,
+            Foreground = PrimaryTextBrush,
+            FontSize = 10.5,
+            FontWeight = FontWeights.SemiBold,
+            Text = $"@{fan.UsernameWithoutAt}"
+        };
+
+        var playsText = new TextBlock
+        {
+            Margin = new Thickness(1, 0, 1, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = SecondaryTextBrush,
+            FontSize = 9.5,
+            Text = playLabel
+        };
+
+        var content = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Children =
+            {
+                framedAvatar,
+                usernameText,
+                playsText
+            }
+        };
+
+        var presenceLabel = FormatGlobePresenceLabel(fan);
+        var tile = new Border
+        {
+            Margin = new Thickness(3, 0, 3, 6),
+            Padding = new Thickness(2, 4, 2, 4),
+            CornerRadius = new CornerRadius(6),
+            Background = Brushes.Transparent,
+            ToolTip = $"@{fan.UsernameWithoutAt} · {presenceLabel} · {playLabel}",
             Child = content
         };
 
         if (TryBuildGlobeProfileUri(fan.UsernameWithoutAt, out var profileUri))
         {
-            chip.Cursor = Cursors.Hand;
-            chip.ToolTip = $"Open @{fan.UsernameWithoutAt} on globe";
-            chip.MouseEnter += (_, _) =>
+            tile.Cursor = Cursors.Hand;
+            tile.ToolTip = $"@{fan.UsernameWithoutAt} · {presenceLabel} · {playLabel}\nOpen on globe";
+            tile.MouseEnter += (_, _) =>
             {
-                chip.Background = ChipHoverBrush;
-                chip.BorderBrush = ChipBorderBrush;
+                tile.Background = GlobeFanTileHoverBrush;
+                usernameText.Foreground = LinkBrush;
             };
-            chip.MouseLeave += (_, _) =>
+            tile.MouseLeave += (_, _) =>
             {
-                chip.Background = ChipBackgroundBrush;
-                chip.BorderBrush = SectionDividerBrush;
+                tile.Background = Brushes.Transparent;
+                usernameText.Foreground = PrimaryTextBrush;
             };
-            chip.MouseLeftButtonDown += (_, e) => e.Handled = true;
-            chip.MouseLeftButtonUp += (_, e) =>
+            tile.MouseLeftButtonDown += (_, e) => e.Handled = true;
+            tile.MouseLeftButtonUp += (_, e) =>
             {
                 e.Handled = true;
                 TryOpenGlobeUri(profileUri);
             };
         }
 
-        return chip;
+        return tile;
+    }
+
+    private async Task LoadGlobeFanAvatarsAsync(
+        GlobePageState page,
+        IReadOnlyList<(string Url, Image TargetImage)> items,
+        int trackGeneration)
+    {
+        var globeService = _globeConnectionService;
+        if (!_isActive || globeService is null || items.Count == 0)
+        {
+            return;
+        }
+
+        page.CancelAvatarDownloads();
+        var cts = new CancellationTokenSource();
+        page.AvatarCts = cts;
+        var generation = page.AvatarGeneration;
+
+        bool IsStillCurrent() =>
+            _isActive
+            && !cts.IsCancellationRequested
+            && ReferenceEquals(page.AvatarCts, cts)
+            && generation == page.AvatarGeneration
+            && trackGeneration == _trackLookupGeneration;
+
+        using var concurrency = new SemaphoreSlim(4, 4);
+        var tasks = items.Select(async item =>
+        {
+            await concurrency.WaitAsync(cts.Token);
+            try
+            {
+                if (!IsStillCurrent())
+                {
+                    return;
+                }
+
+                var bytes = await globeService.DownloadAvatarBytesAsync(item.Url, cts.Token);
+                if (bytes is not { Length: > 0 } || !IsStillCurrent())
+                {
+                    return;
+                }
+
+                var decoded = await Task.Run(() => DecodeGlobeFanAvatar(bytes), cts.Token);
+                if (decoded is null || !IsStillCurrent())
+                {
+                    return;
+                }
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!IsStillCurrent())
+                    {
+                        return;
+                    }
+
+                    CacheGlobeFanAvatar(item.Url, decoded);
+                    item.TargetImage.Source = decoded;
+                    item.TargetImage.BeginAnimation(
+                        OpacityProperty,
+                        new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
+                        {
+                            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                        },
+                        HandoffBehavior.SnapshotAndReplace);
+                });
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested)
+            {
+            }
+            catch (ObjectDisposedException) when (cts.IsCancellationRequested)
+            {
+            }
+            catch (Exception)
+            {
+            }
+            finally
+            {
+                concurrency.Release();
+            }
+        });
+
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+    }
+
+    private BitmapSource? TryDecodeOwnCachedAvatar(string avatarUrl)
+    {
+        var bytes = _globeConnectionService?.GetCachedAvatar(avatarUrl);
+        return bytes is { Length: > 0 } ? DecodeGlobeFanAvatar(bytes) : null;
+    }
+
+    private static BitmapSource? DecodeGlobeFanAvatar(byte[] bytes)
+    {
+        try
+        {
+            using var metadataStream = new MemoryStream(bytes, writable: false);
+            var decoder = BitmapDecoder.Create(
+                metadataStream,
+                BitmapCreateOptions.DelayCreation,
+                BitmapCacheOption.None);
+            if (decoder.Frames.Count == 0)
+            {
+                return null;
+            }
+
+            var sourceWidth = decoder.Frames[0].PixelWidth;
+            var sourceHeight = decoder.Frames[0].PixelHeight;
+            if (!SettingsWindow.AreSocialAvatarDimensionsSafe(sourceWidth, sourceHeight))
+            {
+                return null;
+            }
+
+            using var stream = new MemoryStream(bytes, writable: false);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            if (sourceWidth >= sourceHeight)
+            {
+                bitmap.DecodePixelWidth = GlobeFanAvatarDecodeDimension;
+            }
+            else
+            {
+                bitmap.DecodePixelHeight = GlobeFanAvatarDecodeDimension;
+            }
+
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            if (bitmap.PixelWidth <= 0
+                || bitmap.PixelHeight <= 0
+                || bitmap.PixelWidth > GlobeFanAvatarDecodeDimension
+                || bitmap.PixelHeight > GlobeFanAvatarDecodeDimension)
+            {
+                return null;
+            }
+
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void CacheGlobeFanAvatar(string url, BitmapSource bitmap)
+    {
+        if (!_globeFanAvatarCache.ContainsKey(url))
+        {
+            _globeFanAvatarCacheOrder.Enqueue(url);
+        }
+
+        _globeFanAvatarCache[url] = bitmap;
+        while (_globeFanAvatarCache.Count > MaxGlobeFanAvatarCacheEntries
+               && _globeFanAvatarCacheOrder.TryDequeue(out var oldest))
+        {
+            _globeFanAvatarCache.Remove(oldest);
+        }
+    }
+
+    private static string FormatGlobePresenceLabel(GlobeTrackFan fan)
+    {
+        if (!fan.IsOnline)
+        {
+            return "Offline";
+        }
+
+        return (fan.Status ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "dnd" => "Do not disturb",
+            "idle" => "Idle",
+            _ => "Online"
+        };
+    }
+
+    private static ImageSource? TryLoadBundledGlobeImage(string fileName)
+    {
+        try
+        {
+            var fullPath = Path.Combine(AppContext.BaseDirectory, "Resources", "Images", fileName);
+            if (!File.Exists(fullPath))
+            {
+                return null;
+            }
+
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.UriSource = new Uri(fullPath, UriKind.Absolute);
+            bitmap.EndInit();
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static void AddGlobeSectionHeader(Panel panel, string title)
@@ -1245,8 +1619,10 @@ public partial class MusicInfoPanel
         public string EntityLabel { get; } = entityLabel;
         public CancellationTokenSource? FetchCts { get; set; }
         public CancellationTokenSource? RateCts { get; set; }
+        public CancellationTokenSource? AvatarCts { get; set; }
         public int FetchGeneration { get; set; }
         public int RateGeneration { get; set; }
+        public int AvatarGeneration { get; set; }
         public string TargetKey { get; set; } = string.Empty;
         public string TargetArtist { get; set; } = string.Empty;
         public string TargetName { get; set; } = string.Empty;
@@ -1259,10 +1635,19 @@ public partial class MusicInfoPanel
         public StackPanel? Slot { get; set; }
         public GlobeTrackRatingCard? RatingCard { get; set; }
 
+        public void CancelAvatarDownloads()
+        {
+            AvatarCts?.Cancel();
+            AvatarCts?.Dispose();
+            AvatarCts = null;
+            AvatarGeneration++;
+        }
+
         public void CancelOperations()
         {
             FetchCts?.Cancel();
             RateCts?.Cancel();
+            CancelAvatarDownloads();
             FetchGeneration++;
             RateGeneration++;
             IsLoading = false;

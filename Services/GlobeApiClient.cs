@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -18,6 +19,7 @@ namespace Mystral.Services;
 public sealed class GlobeApiClient : IDisposable
 {
     private const int MaximumCoverBytes = 5 * 1024 * 1024;
+    private const int MaximumAvatarDownloadBytes = 5 * 1024 * 1024;
     internal const int MaximumListensPerRequest = 500;
     private const int MaximumUsernameLength = 80;
     private const int MaximumDisplayNameLength = 160;
@@ -31,6 +33,7 @@ public sealed class GlobeApiClient : IDisposable
     };
 
     private readonly HttpClient _httpClient;
+    private readonly HttpClient? _avatarHttpClient;
     private readonly bool _ownsHttpClient;
 
     public GlobeApiClient()
@@ -61,6 +64,15 @@ public sealed class GlobeApiClient : IDisposable
         if (!_httpClient.DefaultRequestHeaders.UserAgent.Any())
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
+        }
+
+        if (_ownsHttpClient)
+        {
+            _avatarHttpClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+            {
+                Timeout = TimeSpan.FromSeconds(15)
+            };
+            _avatarHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
         }
     }
 
@@ -679,11 +691,89 @@ public sealed class GlobeApiClient : IDisposable
         }
     }
 
+    /// <summary>
+    /// Downloads an avatar image from a trusted globe origin or avatar CDN
+    /// without attaching bearer credentials or following cross-origin redirects.
+    /// Returns null for untrusted URLs, non-success responses, or oversized payloads.
+    /// </summary>
+    internal async Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(avatarUrl) || avatarUrl.Length > MaximumAvatarUrlLength)
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(avatarUrl.Trim(), UriKind.RelativeOrAbsolute, out var avatarUri))
+        {
+            return null;
+        }
+
+        avatarUri = avatarUri.IsAbsoluteUri
+            ? avatarUri
+            : new Uri(BaseUri, avatarUri);
+        if (!AppMetadata.IsTrustedGlobeAvatarUri(avatarUri, BaseUri))
+        {
+            return null;
+        }
+
+        var client = _avatarHttpClient ?? _httpClient;
+        using var request = new HttpRequestMessage(HttpMethod.Get, avatarUri);
+        using var response = await client.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        if (response.RequestMessage?.RequestUri is { } finalUri
+            && !AppMetadata.IsTrustedGlobeAvatarUri(finalUri, BaseUri))
+        {
+            return null;
+        }
+
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (!string.IsNullOrWhiteSpace(mediaType)
+            && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            && !mediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (response.Content.Headers.ContentLength is > MaximumAvatarDownloadBytes)
+        {
+            return null;
+        }
+
+        await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var output = new MemoryStream();
+        var buffer = new byte[81920];
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken);
+            if (read == 0)
+            {
+                return output.Length > 0 ? output.ToArray() : null;
+            }
+
+            if (output.Length + read > MaximumAvatarDownloadBytes)
+            {
+                return null;
+            }
+
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+    }
+
     public void Dispose()
     {
         if (_ownsHttpClient)
         {
             _httpClient.Dispose();
+            _avatarHttpClient?.Dispose();
         }
     }
 
@@ -882,7 +972,20 @@ public sealed class GlobeApiClient : IDisposable
 
                 var avatarUrl = SanitizeAvatarUrl(ReadString(item, "avatar_url", "avatarUrl", "picture"));
                 var plays = ReadLong(item, "plays", "playcount");
-                fans.Add(new GlobeTrackFan(username, displayName, avatarUrl, plays));
+                var status = ReadString(item, "status").Trim().ToLowerInvariant();
+                var hasOnlineFlag = TryReadBoolean(item, "is_online", out var isOnline)
+                    || TryReadBoolean(item, "isOnline", out isOnline);
+                if (!hasOnlineFlag)
+                {
+                    isOnline = status is not ("" or "offline" or "invisible");
+                }
+
+                if (string.IsNullOrWhiteSpace(status))
+                {
+                    status = isOnline ? "online" : "offline";
+                }
+
+                fans.Add(new GlobeTrackFan(username, displayName, avatarUrl, plays, isOnline, status));
             }
         }
 

@@ -310,7 +310,9 @@ public sealed record GlobeTrackFan(
     string Username,
     string Name,
     string AvatarUrl,
-    long Plays)
+    long Plays,
+    bool IsOnline = false,
+    string Status = "offline")
 {
     public string UsernameWithoutAt => Username.Trim().TrimStart('@');
 

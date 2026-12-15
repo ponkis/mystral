@@ -41,6 +41,7 @@ public sealed class GlobeTrackRatingCard : Border
     private readonly TextBlock _scaleSuffixText;
     private readonly TextBlock _countText;
     private readonly WmpStarRating _starRating;
+    private readonly BusyWheelImage _savingWheel;
     private readonly TextBlock _hintText;
     private readonly TextBlock _clearLinkHost;
     private readonly TextBlock _errorText;
@@ -125,8 +126,20 @@ public sealed class GlobeTrackRatingCard : Border
         {
             Margin = new Thickness(0, 3, 0, 0)
         };
+        _savingWheel = new BusyWheelImage
+        {
+            Width = 15,
+            Height = 15,
+            Margin = new Thickness(0, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+            IsAnimating = false
+        };
+        hintRow.Children.Add(_savingWheel);
+
         _hintText = new TextBlock
         {
+            VerticalAlignment = VerticalAlignment.Center,
             FontSize = 11,
             Foreground = MutedTextBrush,
             TextWrapping = TextWrapping.Wrap
@@ -446,11 +459,18 @@ public sealed class GlobeTrackRatingCard : Border
     {
         if (_isBusy)
         {
+            _savingWheel.IsAnimating = LoadingVeilAssets.BusyWheelFrames.Count > 0;
+            _savingWheel.Visibility = LoadingVeilAssets.BusyWheelFrames.Count > 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
             _hintText.Text = "Saving rating...";
             _hintText.Foreground = SecondaryTextBrush;
             _clearLinkHost.Visibility = Visibility.Collapsed;
             return;
         }
+
+        _savingWheel.IsAnimating = false;
+        _savingWheel.Visibility = Visibility.Collapsed;
 
         if (!_canRate)
         {
