@@ -702,24 +702,36 @@ public sealed class GlobeApiClient : IDisposable
     /// without attaching bearer credentials or following cross-origin redirects.
     /// Returns null for untrusted URLs, non-success responses, or oversized payloads.
     /// </summary>
-    internal async Task<byte[]?> DownloadAvatarBytesAsync(
-        string avatarUrl,
-        CancellationToken cancellationToken = default)
+    internal bool TryNormalizeTrustedAvatarUri(string avatarUrl, out Uri normalizedUri)
     {
+        normalizedUri = null!;
         if (string.IsNullOrWhiteSpace(avatarUrl) || avatarUrl.Length > MaximumAvatarUrlLength)
         {
-            return null;
+            return false;
         }
 
         if (!Uri.TryCreate(avatarUrl.Trim(), UriKind.RelativeOrAbsolute, out var avatarUri))
         {
-            return null;
+            return false;
         }
 
         avatarUri = avatarUri.IsAbsoluteUri
             ? avatarUri
             : new Uri(BaseUri, avatarUri);
         if (!AppMetadata.IsTrustedGlobeAvatarUri(avatarUri, BaseUri))
+        {
+            return false;
+        }
+
+        normalizedUri = avatarUri;
+        return true;
+    }
+
+    internal async Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryNormalizeTrustedAvatarUri(avatarUrl, out var avatarUri))
         {
             return null;
         }

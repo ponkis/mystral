@@ -26,6 +26,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     private readonly ISecureCredentialStore _credentialStore;
     private readonly AppSettingsService _settingsService;
     private readonly GlobeConnectionOptions _options;
+    private readonly AssetCacheService? _assetCache;
     private readonly bool _ownsApiClient;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _linkGate = new(1, 1);
@@ -44,26 +45,30 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
 
     public GlobeConnectionService(
         AppSettingsService settingsService,
-        GlobeConnectionOptions? options = null)
+        GlobeConnectionOptions? options = null,
+        AssetCacheService? assetCache = null)
         : this(
             new GlobeApiClient(),
             settingsService?.CredentialStore ?? throw new ArgumentNullException(nameof(settingsService)),
             settingsService,
             options,
-            ownsApiClient: true)
+            ownsApiClient: true,
+            assetCache: assetCache)
     {
     }
 
     public GlobeConnectionService(
         GlobeApiClient apiClient,
         AppSettingsService settingsService,
-        GlobeConnectionOptions? options = null)
+        GlobeConnectionOptions? options = null,
+        AssetCacheService? assetCache = null)
         : this(
             apiClient,
             settingsService?.CredentialStore ?? throw new ArgumentNullException(nameof(settingsService)),
             settingsService,
             options,
-            ownsApiClient: false)
+            ownsApiClient: false,
+            assetCache: assetCache)
     {
     }
 
@@ -72,7 +77,8 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         ISecureCredentialStore credentialStore,
         AppSettingsService settingsService,
         GlobeConnectionOptions? options = null,
-        bool ownsApiClient = false)
+        bool ownsApiClient = false,
+        AssetCacheService? assetCache = null)
     {
         ArgumentNullException.ThrowIfNull(apiClient);
         ArgumentNullException.ThrowIfNull(credentialStore);
@@ -81,6 +87,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         _credentialStore = credentialStore;
         _settingsService = settingsService;
         _options = options ?? new GlobeConnectionOptions();
+        _assetCache = assetCache;
         ValidateOptions(_options);
         _ownsApiClient = ownsApiClient;
 
@@ -1251,7 +1258,32 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     {
         try
         {
-            return await _apiClient.DownloadAvatarBytesAsync(avatarUrl, cancellationToken);
+            if (!_apiClient.TryNormalizeTrustedAvatarUri(avatarUrl, out var normalizedUri))
+            {
+                return null;
+            }
+
+            var diskKey = $"globe-avatar:{normalizedUri.AbsoluteUri}";
+            var cached = _assetCache?.TryGetBytes(
+                AssetCacheCategory.ProfileAvatars,
+                diskKey,
+                MaximumCachedAvatarBytes);
+            if (cached is { Length: > 0 })
+            {
+                return cached;
+            }
+
+            var downloaded = await _apiClient.DownloadAvatarBytesAsync(avatarUrl, cancellationToken);
+            if (downloaded is { Length: > 0 } && downloaded.Length <= MaximumCachedAvatarBytes)
+            {
+                _assetCache?.SetBytes(
+                    AssetCacheCategory.ProfileAvatars,
+                    diskKey,
+                    downloaded,
+                    AssetCacheService.ProfileAvatarTtl);
+            }
+
+            return downloaded;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -49,6 +49,7 @@ public sealed class ArtistArtworkService : IDisposable
 
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
+    private readonly AssetCacheService? _assetCache;
     private readonly object _cacheSync = new();
     private readonly Dictionary<string, ArtistArtworkInfo> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _cacheOrder = new();
@@ -61,18 +62,51 @@ public sealed class ArtistArtworkService : IDisposable
     private long _cachedLargePreviewBytes;
     private bool _disposed;
 
-    public ArtistArtworkService()
-        : this(CreateHttpClient(), ownsHttpClient: true)
+    public ArtistArtworkService(AssetCacheService? assetCache = null)
+        : this(CreateHttpClient(), ownsHttpClient: true, assetCache: assetCache)
     {
     }
 
-    internal ArtistArtworkService(HttpClient httpClient, bool ownsHttpClient = false)
+    internal ArtistArtworkService(
+        HttpClient httpClient,
+        bool ownsHttpClient = false,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _ownsHttpClient = ownsHttpClient;
+        _assetCache = assetCache;
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
+        }
+
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared += AssetCache_CacheCleared;
+        }
+    }
+
+    public void ClearMemoryCache()
+    {
+        lock (_cacheSync)
+        {
+            _cache.Clear();
+            _cacheOrder.Clear();
+            _cachedArtworkBytes = 0;
+            _galleryCache.Clear();
+            _galleryCacheOrder.Clear();
+            _cachedGalleryBytes = 0;
+            _largePreviewCache.Clear();
+            _largePreviewCacheOrder.Clear();
+            _cachedLargePreviewBytes = 0;
+        }
+    }
+
+    private void AssetCache_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        if (e.Contains(AssetCacheCategory.ArtistPhotos))
+        {
+            ClearMemoryCache();
         }
     }
 
@@ -112,6 +146,39 @@ public sealed class ArtistArtworkService : IDisposable
             if (_cache.TryGetValue(normalizedArtistId, out var cached))
             {
                 return cached;
+            }
+        }
+
+        if (_assetCache is { IsEnabled: true })
+        {
+            ArtistArtworkInfo? diskPhoto = null;
+            if (hasCommonsPage)
+            {
+                diskPhoto = TryReadCachedCommonsPhoto(
+                    normalizedArtistId,
+                    sourcePage.AbsoluteUri,
+                    DefaultPreviewWidth,
+                    cancellationToken);
+            }
+            else
+            {
+                var primaryIndex = _assetCache.TryGetIndexJson<CachedArtistPrimaryIndex>(
+                    AssetCacheCategory.ArtistPhotos,
+                    BuildPrimaryIndexKey(normalizedArtistId, wikidataEntityId));
+                if (primaryIndex is not null && !string.IsNullOrWhiteSpace(primaryIndex.SourcePageUrl))
+                {
+                    diskPhoto = TryReadCachedCommonsPhoto(
+                        normalizedArtistId,
+                        primaryIndex.SourcePageUrl,
+                        DefaultPreviewWidth,
+                        cancellationToken);
+                }
+            }
+
+            if (diskPhoto is not null)
+            {
+                CachePrimaryPhoto(normalizedArtistId, diskPhoto);
+                return diskPhoto;
             }
         }
 
@@ -203,28 +270,15 @@ public sealed class ArtistArtworkService : IDisposable
                 decoded.PixelWidth,
                 decoded.PixelHeight);
 
-            lock (_cacheSync)
+            CachePrimaryPhoto(normalizedArtistId, result);
+            WriteCachedCommonsPhoto(result, DefaultPreviewWidth);
+            if (!hasCommonsPage && wikidataEntityId.Length > 0)
             {
-                if (_cache.TryGetValue(normalizedArtistId, out var previous))
-                {
-                    _cachedArtworkBytes -= previous.Data.LongLength;
-                }
-                else
-                {
-                    _cacheOrder.Enqueue(normalizedArtistId);
-                }
-
-                _cache[normalizedArtistId] = result;
-                _cachedArtworkBytes += result.Data.LongLength;
-                while ((_cache.Count > MaxCachedArtworkEntries
-                        || _cachedArtworkBytes > MaxCachedArtworkBytes)
-                       && _cacheOrder.TryDequeue(out var oldestArtistId))
-                {
-                    if (_cache.Remove(oldestArtistId, out var evicted))
-                    {
-                        _cachedArtworkBytes -= evicted.Data.LongLength;
-                    }
-                }
+                _assetCache?.SetIndexJson(
+                    AssetCacheCategory.ArtistPhotos,
+                    BuildPrimaryIndexKey(normalizedArtistId, wikidataEntityId),
+                    new CachedArtistPrimaryIndex(result.SourcePageUrl),
+                    AssetCacheService.ArtistPhotoTtl);
             }
 
             return result;
@@ -268,6 +322,40 @@ public sealed class ArtistArtworkService : IDisposable
             if (_galleryCache.TryGetValue(normalizedArtistId, out var cached))
             {
                 return cached;
+            }
+        }
+
+        if (_assetCache is { IsEnabled: true })
+        {
+            var galleryIndex = _assetCache.TryGetIndexJson<CachedArtistGalleryIndex>(
+                AssetCacheCategory.ArtistPhotos,
+                BuildGalleryIndexKey(normalizedArtistId, limit));
+            if (galleryIndex is { SourcePageUrls.Count: > 0 })
+            {
+                var hydrated = new List<ArtistArtworkInfo>(galleryIndex.SourcePageUrls.Count);
+                var allFound = true;
+                foreach (var url in galleryIndex.SourcePageUrls)
+                {
+                    var photo = TryReadCachedCommonsPhoto(
+                        normalizedArtistId,
+                        url,
+                        DefaultPreviewWidth,
+                        cancellationToken);
+                    if (photo is null)
+                    {
+                        allFound = false;
+                        break;
+                    }
+
+                    hydrated.Add(photo);
+                }
+
+                if (allFound && hydrated.Count > 0)
+                {
+                    var frozenCached = hydrated.ToArray();
+                    CacheGallery(normalizedArtistId, frozenCached);
+                    return frozenCached;
+                }
             }
         }
 
@@ -379,6 +467,11 @@ public sealed class ArtistArtworkService : IDisposable
             if (frozen.Length > 0)
             {
                 CacheGallery(normalizedArtistId, frozen);
+                _assetCache?.SetIndexJson(
+                    AssetCacheCategory.ArtistPhotos,
+                    BuildGalleryIndexKey(normalizedArtistId, limit),
+                    new CachedArtistGalleryIndex(frozen.Select(static p => p.SourcePageUrl).ToArray()),
+                    AssetCacheService.ArtistPhotoTtl);
             }
 
             return frozen;
@@ -620,6 +713,12 @@ public sealed class ArtistArtworkService : IDisposable
         int width,
         CancellationToken cancellationToken)
     {
+        var cached = TryReadCachedCommonsPhoto(artistId, sourcePage.AbsoluteUri, width, cancellationToken);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
         var metadataUri = BuildMetadataUri(fileTitle, width);
         using var metadataResponse = await SendWithRetriesAsync(
             metadataUri,
@@ -645,7 +744,13 @@ public sealed class ArtistArtworkService : IDisposable
             return null;
         }
 
-        return await DownloadCommonsImageAsync(artistId, sourcePage, imageInfo, cancellationToken);
+        var downloaded = await DownloadCommonsImageAsync(artistId, sourcePage, imageInfo, cancellationToken);
+        if (downloaded is not null)
+        {
+            WriteCachedCommonsPhoto(downloaded, width);
+        }
+
+        return downloaded;
     }
 
     private async Task<IReadOnlyList<ArtistArtworkInfo>> FetchCommonsCategoryPhotosAsync(
@@ -717,7 +822,16 @@ public sealed class ArtistArtworkService : IDisposable
                 continue;
             }
 
-            var downloaded = await DownloadCommonsImageAsync(artistId, sourcePage, imageInfo, cancellationToken);
+            var downloaded = TryReadCachedCommonsPhoto(artistId, sourcePage.AbsoluteUri, DefaultPreviewWidth, cancellationToken);
+            if (downloaded is null)
+            {
+                downloaded = await DownloadCommonsImageAsync(artistId, sourcePage, imageInfo, cancellationToken);
+                if (downloaded is not null)
+                {
+                    WriteCachedCommonsPhoto(downloaded, DefaultPreviewWidth);
+                }
+            }
+
             if (downloaded is not null)
             {
                 photos.Add(downloaded);
@@ -818,6 +932,129 @@ public sealed class ArtistArtworkService : IDisposable
         }
     }
 
+    private void CachePrimaryPhoto(string artistId, ArtistArtworkInfo result)
+    {
+        lock (_cacheSync)
+        {
+            if (_cache.TryGetValue(artistId, out var previous))
+            {
+                _cachedArtworkBytes -= previous.Data.LongLength;
+            }
+            else
+            {
+                _cacheOrder.Enqueue(artistId);
+            }
+
+            _cache[artistId] = result;
+            _cachedArtworkBytes += result.Data.LongLength;
+            while ((_cache.Count > MaxCachedArtworkEntries
+                    || _cachedArtworkBytes > MaxCachedArtworkBytes)
+                   && _cacheOrder.TryDequeue(out var oldestArtistId))
+            {
+                if (_cache.Remove(oldestArtistId, out var evicted))
+                {
+                    _cachedArtworkBytes -= evicted.Data.LongLength;
+                }
+            }
+        }
+    }
+
+    private ArtistArtworkInfo? TryReadCachedCommonsPhoto(
+        string artistId,
+        string sourcePageUrl,
+        int width,
+        CancellationToken cancellationToken)
+    {
+        if (_assetCache is not { IsEnabled: true }
+            || !TryParseCommonsFilePage(sourcePageUrl, out var canonicalPage, out _))
+        {
+            return null;
+        }
+
+        var entry = _assetCache.TryGetBinary<CachedArtistPhotoMetadata>(
+            AssetCacheCategory.ArtistPhotos,
+            BuildPhotoDiskKey(canonicalPage.AbsoluteUri, width),
+            MaxArtworkBytes);
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var meta = entry.Metadata;
+        if (!TryParseCommonsFilePage(meta.SourcePageUrl, out var verifiedPage, out _))
+        {
+            return null;
+        }
+
+        var licenseUrl = !string.IsNullOrWhiteSpace(meta.LicenseUrl)
+            && MusicInfoLinks.TryNormalizeExternalUri(meta.LicenseUrl, out var validLicense)
+            ? validLicense.AbsoluteUri
+            : string.Empty;
+
+        try
+        {
+            var decoded = ImageArtworkLoader.Load(entry.Data, cancellationToken).Preview;
+            if (decoded.PixelWidth > MaxArtworkDimension
+                || decoded.PixelHeight > MaxArtworkDimension
+                || (long)decoded.PixelWidth * decoded.PixelHeight > MaxArtworkPixels)
+            {
+                return null;
+            }
+
+            return new ArtistArtworkInfo(
+                artistId,
+                entry.Data,
+                verifiedPage.AbsoluteUri,
+                meta.Attribution ?? string.Empty,
+                meta.LicenseName ?? string.Empty,
+                licenseUrl,
+                string.Empty,
+                decoded.PixelWidth,
+                decoded.PixelHeight);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void WriteCachedCommonsPhoto(ArtistArtworkInfo photo, int width)
+    {
+        if (_assetCache is not { IsEnabled: true }
+            || photo.Data is not { Length: > 0 }
+            || !TryParseCommonsFilePage(photo.SourcePageUrl, out var canonicalPage, out _))
+        {
+            return;
+        }
+
+        var metadata = new CachedArtistPhotoMetadata(
+            canonicalPage.AbsoluteUri,
+            photo.Attribution,
+            photo.LicenseName,
+            photo.LicenseUrl,
+            photo.PixelWidth,
+            photo.PixelHeight);
+        _assetCache.SetBinary(
+            AssetCacheCategory.ArtistPhotos,
+            BuildPhotoDiskKey(canonicalPage.AbsoluteUri, width),
+            photo.Data,
+            metadata,
+            AssetCacheService.ArtistPhotoTtl);
+    }
+
+    private static string BuildPhotoDiskKey(string sourcePageUrl, int width) =>
+        $"commons-photo:{sourcePageUrl}|{width}";
+
+    private static string BuildPrimaryIndexKey(string artistId, string wikidataEntityId) =>
+        $"artist-primary:{artistId.ToLowerInvariant()}|{wikidataEntityId}";
+
+    private static string BuildGalleryIndexKey(string artistId, int limit) =>
+        $"artist-gallery:{artistId.ToLowerInvariant()}|{limit}";
+
     private static string NormalizeFileTitleKey(string fileTitle) =>
         fileTitle.Trim().Replace('_', ' ');
 
@@ -829,18 +1066,12 @@ public sealed class ArtistArtworkService : IDisposable
         }
 
         _disposed = true;
-        lock (_cacheSync)
+        if (_assetCache is not null)
         {
-            _cache.Clear();
-            _cacheOrder.Clear();
-            _cachedArtworkBytes = 0;
-            _galleryCache.Clear();
-            _galleryCacheOrder.Clear();
-            _cachedGalleryBytes = 0;
-            _largePreviewCache.Clear();
-            _largePreviewCacheOrder.Clear();
-            _cachedLargePreviewBytes = 0;
+            _assetCache.CacheCleared -= AssetCache_CacheCleared;
         }
+
+        ClearMemoryCache();
 
         if (_ownsHttpClient)
         {
@@ -1310,6 +1541,18 @@ public sealed class ArtistArtworkService : IDisposable
         public Dictionary<string, CommonsMetadataValue>? ExtMetadata { get; init; }
             = new(StringComparer.OrdinalIgnoreCase);
     }
+
+    private sealed record CachedArtistPhotoMetadata(
+        string SourcePageUrl,
+        string Attribution,
+        string LicenseName,
+        string LicenseUrl,
+        int PixelWidth,
+        int PixelHeight);
+
+    private sealed record CachedArtistPrimaryIndex(string SourcePageUrl);
+
+    private sealed record CachedArtistGalleryIndex(IReadOnlyList<string> SourcePageUrls);
 
     private sealed class CommonsMetadataValue
     {

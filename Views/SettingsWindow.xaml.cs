@@ -31,9 +31,16 @@ public partial class SettingsWindow : Window
     private readonly ListenBrainzConnectionService _listenBrainzService;
     private readonly DiscordRichPresenceService _discordRichPresenceService;
     private readonly MediaSessionService _mediaSessionService;
+    private readonly AssetCacheService _assetCacheService;
     private readonly MediaAppDiscoveryService _mediaAppDiscoveryService = new();
     private readonly Dictionary<string, MediaAppRule> _selectedSourceRules = new(StringComparer.Ordinal);
     private readonly Dictionary<string, MediaAppRule> _knownSourceRules = new(StringComparer.Ordinal);
+    private readonly List<CacheCategoryDisplayItem> _cacheCategoryItems = [];
+    private AssetCacheStats? _latestCacheStats;
+    private int _cacheStatsRefreshGeneration;
+    private bool _isClearingCache;
+    private string _cacheActionFeedback = string.Empty;
+    private bool _cacheActionFeedbackIsWarning;
     private bool _isLoadingSettings;
     private bool _isUpdatingThemeControls;
     private bool _isUpdatingDefaultLyricOffset;
@@ -67,7 +74,8 @@ public partial class SettingsWindow : Window
         GlobeConnectionService globeConnectionService,
         ListenBrainzConnectionService listenBrainzService,
         DiscordRichPresenceService discordRichPresenceService,
-        MediaSessionService mediaSessionService)
+        MediaSessionService mediaSessionService,
+        AssetCacheService assetCacheService)
     {
         _settingsService = settingsService;
         _lastFmService = lastFmService;
@@ -75,6 +83,7 @@ public partial class SettingsWindow : Window
         _listenBrainzService = listenBrainzService;
         _discordRichPresenceService = discordRichPresenceService;
         _mediaSessionService = mediaSessionService;
+        _assetCacheService = assetCacheService;
 
         InitializeComponent();
 #if DEBUG
@@ -86,6 +95,8 @@ public partial class SettingsWindow : Window
         StatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         SourcesStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         DiscordStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        CacheStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        InitializeCacheCategoryRows();
         _globeConnectionService.StateChanged += GlobeConnectionService_StateChanged;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
         _discordRichPresenceService.StateChanged += DiscordRichPresenceService_StateChanged;
@@ -98,6 +109,7 @@ public partial class SettingsWindow : Window
         {
             _isWindowClosed = true;
             _mediaSourcesRefreshGeneration++;
+            _cacheStatsRefreshGeneration++;
             _scrobblingAvatarGeneration++;
             CancelSocialSignIn(restoreProfile: false);
             _pendingThemePreviewColor = null;
@@ -255,6 +267,9 @@ public partial class SettingsWindow : Window
             _knownSourceRules[rule.CanonicalKey] = rule;
         }
         UpdateSelectedSourcesCount();
+        EnableCacheCheckBox.IsChecked = settings.Cache.Enabled;
+        PopulateCacheLimitComboBox(settings.Cache.MaxSizeMegabytes);
+        UpdateCacheStatusMessage();
         _ = RefreshScrobblingAvatarsAsync(animate: false);
         if (_socialProfile is not null)
         {
@@ -291,6 +306,7 @@ public partial class SettingsWindow : Window
         BehaviorPanel.Visibility = selectedItem == BehaviorCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         AppearancePanel.Visibility = selectedItem == AppearanceCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         SocialPanel.Visibility = selectedItem == SocialCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        CachePanel.Visibility = selectedItem == CacheCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = selectedItem == HistoryCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         // Each section starts at its top, whatever the last one was scrolled to.
         SectionScrollViewer.ScrollToTop();
@@ -343,6 +359,12 @@ public partial class SettingsWindow : Window
             {
                 _ = RefreshSocialProfileAsync();
             }
+        }
+        else if (selectedItem == CacheCategoryItem)
+        {
+            SettingsTitleText.Text = "Cache";
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/save.ico", 16);
+            _ = RefreshCacheStatsAsync();
         }
         else if (selectedItem == HistoryCategoryItem)
         {
@@ -663,6 +685,10 @@ public partial class SettingsWindow : Window
             {
                 _ = RefreshMediaSourcesListAsync();
             }
+            if (CategoriesListBox.SelectedItem == CacheCategoryItem)
+            {
+                _ = PruneAndRefreshCacheStatsAsync();
+            }
             UpdateDirtyStatus();
             if (showSuccess)
             {
@@ -771,6 +797,11 @@ public partial class SettingsWindow : Window
                 AllowedApps = _selectedSourceRules.Values
                     .Select(MediaAppRule.Normalize)
                     .ToList()
+            },
+            Cache = new AssetCacheSettings
+            {
+                Enabled = EnableCacheCheckBox.IsChecked == true,
+                MaxSizeMegabytes = GetSelectedCacheLimitMegabytes()
             }
         };
     }
@@ -2943,6 +2974,436 @@ public partial class SettingsWindow : Window
             return $"\"{val.Replace("\"", "\"\"")}\"";
         }
         return val;
+    }
+
+    private void InitializeCacheCategoryRows()
+    {
+        _cacheCategoryItems.Clear();
+        foreach (var category in AssetCacheService.Categories)
+        {
+            _cacheCategoryItems.Add(new CacheCategoryDisplayItem(
+                category,
+                AssetCacheService.GetCategoryDisplayName(category)));
+        }
+
+        CacheCategoriesItemsControl.ItemsSource = _cacheCategoryItems;
+    }
+
+    private void PopulateCacheLimitComboBox(int selectedMegabytes)
+    {
+        var normalized = AssetCacheSettings.NormalizeMaxSizeMegabytes(selectedMegabytes);
+        CacheLimitComboBox.Items.Clear();
+
+        var presets = new List<int>(AssetCacheSettings.SizePresetsMegabytes);
+        if (!presets.Contains(normalized))
+        {
+            presets.Add(normalized);
+            presets.Sort(static (a, b) =>
+            {
+                if (a == 0) return 1;
+                if (b == 0) return -1;
+                return a.CompareTo(b);
+            });
+        }
+
+        ComboBoxItem? match = null;
+        foreach (var preset in presets)
+        {
+            var label = preset switch
+            {
+                AssetCacheSettings.UnlimitedMaxSizeMegabytes => "Unlimited",
+                AssetCacheSettings.DefaultMaxSizeMegabytes => "250 MB (default)",
+                1024 => "1 GB",
+                >= 1024 when preset % 1024 == 0 => $"{preset / 1024} GB",
+                _ => $"{preset} MB"
+            };
+            var item = new ComboBoxItem
+            {
+                Content = label,
+                Tag = preset
+            };
+            CacheLimitComboBox.Items.Add(item);
+            if (preset == normalized)
+            {
+                match = item;
+            }
+        }
+
+        CacheLimitComboBox.SelectedItem = match ?? CacheLimitComboBox.Items[0];
+    }
+
+    private int GetSelectedCacheLimitMegabytes()
+    {
+        if (CacheLimitComboBox.SelectedItem is ComboBoxItem { Tag: int value })
+        {
+            return AssetCacheSettings.NormalizeMaxSizeMegabytes(value);
+        }
+
+        return AssetCacheSettings.DefaultMaxSizeMegabytes;
+    }
+
+    private void CacheSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isLoadingSettings)
+        {
+            return;
+        }
+
+        _cacheActionFeedback = string.Empty;
+        _cacheActionFeedbackIsWarning = false;
+        UpdateCacheUsagePreview();
+        UpdateCacheStatusMessage();
+        RefreshDirtyState();
+    }
+
+    private void CacheCategoryCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateClearCacheButtonState();
+    }
+
+    private async void RefreshCacheButton_Click(object sender, RoutedEventArgs e)
+    {
+        _cacheActionFeedback = string.Empty;
+        _cacheActionFeedbackIsWarning = false;
+        await RefreshCacheStatsAsync();
+    }
+
+    private void OpenCacheFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var directory = _assetCacheService.CacheDirectory;
+            Directory.CreateDirectory(directory);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = directory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            AppDialogWindow.ShowWarning(
+                this,
+                "Could not open folder",
+                $"Could not open the cache folder: {ex.Message}");
+        }
+    }
+
+    private async void ClearCacheButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClearingCache)
+        {
+            return;
+        }
+
+        var selectedCategories = _cacheCategoryItems
+            .Where(static item => item.IsSelected)
+            .Select(static item => item.Category)
+            .ToArray();
+        if (selectedCategories.Length == 0)
+        {
+            return;
+        }
+
+        var clearingAll = selectedCategories.Length == _cacheCategoryItems.Count;
+        var selectedBytes = _cacheCategoryItems
+            .Where(static item => item.IsSelected)
+            .Sum(static item => item.TotalBytes);
+        var selectedItems = _cacheCategoryItems
+            .Where(static item => item.IsSelected)
+            .Sum(static item => item.ItemCount);
+
+        var prompt = clearingAll
+            ? $"Remove all cached assets ({AssetCacheService.FormatByteSize(selectedBytes)})? Mystral will download them again as needed."
+            : selectedItems > 0
+                ? $"Remove {selectedItems} cached {(selectedItems == 1 ? "item" : "items")} ({AssetCacheService.FormatByteSize(selectedBytes)}) from the selected categories? Mystral will download them again as needed."
+                : $"Remove cached data ({AssetCacheService.FormatByteSize(selectedBytes)}) from the selected categories? Mystral will download it again as needed.";
+
+        var confirmation = AppDialogWindow.ShowQuestion(
+            this,
+            clearingAll ? "Clear cache" : "Clear selected cache",
+            prompt);
+        if (confirmation != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _isClearingCache = true;
+        RefreshCacheButton.IsEnabled = false;
+        ClearCacheButton.IsEnabled = false;
+        SetCacheStatus("Clearing cache...", isWarning: false);
+        try
+        {
+            var result = await _assetCacheService.ClearAsync(selectedCategories);
+            if (_isWindowClosed)
+            {
+                return;
+            }
+
+            if (result.SkippedLockedCount > 0)
+            {
+                _cacheActionFeedback = result.FreedBytes > 0
+                    ? $"Freed {AssetCacheService.FormatByteSize(result.FreedBytes)}. {result.SkippedLockedCount} {(result.SkippedLockedCount == 1 ? "file was" : "files were")} in use and skipped."
+                    : $"{result.SkippedLockedCount} {(result.SkippedLockedCount == 1 ? "file was" : "files were")} in use and could not be removed.";
+                _cacheActionFeedbackIsWarning = true;
+            }
+            else if (result.DeletedItemCount > 0)
+            {
+                _cacheActionFeedback = $"Cleared {result.DeletedItemCount} {(result.DeletedItemCount == 1 ? "item" : "items")} ({AssetCacheService.FormatByteSize(result.FreedBytes)} freed).";
+                _cacheActionFeedbackIsWarning = false;
+            }
+            else if (result.FreedBytes > 0)
+            {
+                _cacheActionFeedback = $"Cleared cache ({AssetCacheService.FormatByteSize(result.FreedBytes)} freed).";
+                _cacheActionFeedbackIsWarning = false;
+            }
+            else
+            {
+                _cacheActionFeedback = "Cache is already empty.";
+                _cacheActionFeedbackIsWarning = false;
+            }
+
+            await RefreshCacheStatsAsync();
+        }
+        catch (Exception ex)
+        {
+            if (!_isWindowClosed)
+            {
+                _cacheActionFeedback = $"Could not clear cache: {ex.Message}";
+                _cacheActionFeedbackIsWarning = true;
+                UpdateCacheStatusMessage();
+            }
+        }
+        finally
+        {
+            _isClearingCache = false;
+            if (!_isWindowClosed)
+            {
+                RefreshCacheButton.IsEnabled = true;
+                UpdateClearCacheButtonState();
+            }
+        }
+    }
+
+    private async Task PruneAndRefreshCacheStatsAsync()
+    {
+        try
+        {
+            await _assetCacheService.PruneAsync();
+        }
+        catch
+        {
+        }
+
+        await RefreshCacheStatsAsync();
+    }
+
+    private async Task RefreshCacheStatsAsync()
+    {
+        var generation = ++_cacheStatsRefreshGeneration;
+        if (_latestCacheStats is null)
+        {
+            CacheUsageText.Text = "Checking cache...";
+            CacheTotalCountText.Text = string.Empty;
+        }
+
+        try
+        {
+            var stats = await _assetCacheService.GetStatsAsync();
+            if (_isWindowClosed || generation != _cacheStatsRefreshGeneration)
+            {
+                return;
+            }
+
+            _latestCacheStats = stats;
+            var byCategory = stats.Categories.ToDictionary(static c => c.Category);
+            foreach (var row in _cacheCategoryItems)
+            {
+                if (byCategory.TryGetValue(row.Category, out var categoryStats))
+                {
+                    row.Update(categoryStats.ItemCount, categoryStats.TotalBytes);
+                }
+                else
+                {
+                    row.Update(0, 0);
+                }
+            }
+
+            UpdateCacheUsagePreview();
+            UpdateClearCacheButtonState();
+            UpdateCacheStatusMessage();
+        }
+        catch
+        {
+            if (_isWindowClosed || generation != _cacheStatsRefreshGeneration)
+            {
+                return;
+            }
+
+            CacheUsageText.Text = "Cache information unavailable";
+            CacheTotalCountText.Text = string.Empty;
+        }
+    }
+
+    private void UpdateCacheUsagePreview()
+    {
+        var stats = _latestCacheStats;
+        if (stats is null)
+        {
+            return;
+        }
+
+        var selectedLimitMb = GetSelectedCacheLimitMegabytes();
+        var limitBytes = selectedLimitMb <= 0 ? 0L : (long)selectedLimitMb * 1024L * 1024L;
+        var usedText = AssetCacheService.FormatByteSize(stats.TotalBytes);
+
+        if (limitBytes > 0)
+        {
+            var limitText = AssetCacheService.FormatByteSize(limitBytes);
+            CacheUsageText.Text = $"{usedText} of {limitText} used";
+            var percent = Math.Clamp((stats.TotalBytes * 100.0) / limitBytes, 0.0, 100.0);
+            CacheUsageProgressBar.Visibility = Visibility.Visible;
+            CacheUsageProgressBar.Value = percent;
+            CacheUsageProgressBar.ToolTip = $"{percent:0.#}% of storage limit used";
+        }
+        else
+        {
+            CacheUsageText.Text = $"{usedText} used";
+            CacheUsageProgressBar.Visibility = Visibility.Collapsed;
+            CacheUsageProgressBar.ToolTip = null;
+        }
+
+        CacheTotalCountText.Text = stats.TotalItemCount == 0
+            ? "Empty"
+            : $"{stats.TotalItemCount} {(stats.TotalItemCount == 1 ? "item" : "items")}";
+
+        if (stats.SessionHitCount > 0)
+        {
+            CacheSessionSummaryText.Text = $"Reused {stats.SessionHitCount} cached {(stats.SessionHitCount == 1 ? "asset" : "assets")} this session.";
+        }
+        else if (stats.TotalItemCount == 0)
+        {
+            CacheSessionSummaryText.Text = "No cached assets stored yet.";
+        }
+        else if (limitBytes > 0)
+        {
+            CacheSessionSummaryText.Text = "Oldest items are removed automatically when full.";
+        }
+        else
+        {
+            CacheSessionSummaryText.Text = "Cached items expire automatically over time.";
+        }
+    }
+
+    private void UpdateClearCacheButtonState()
+    {
+        if (_isClearingCache)
+        {
+            ClearCacheButton.IsEnabled = false;
+            return;
+        }
+
+        var selectedNonEmpty = _cacheCategoryItems
+            .Where(static item => item.IsSelected && (item.TotalBytes > 0 || item.ItemCount > 0))
+            .ToList();
+        var allNonEmpty = _cacheCategoryItems
+            .Where(static item => item.TotalBytes > 0 || item.ItemCount > 0)
+            .ToList();
+        var allSelected = _cacheCategoryItems.All(static item => item.IsSelected);
+
+        ClearCacheButton.Content = allSelected || selectedNonEmpty.Count == allNonEmpty.Count
+            ? "Clear cache"
+            : "Clear selected";
+        ClearCacheButton.IsEnabled = selectedNonEmpty.Count > 0;
+    }
+
+    private void UpdateCacheStatusMessage()
+    {
+        if (!string.IsNullOrWhiteSpace(_cacheActionFeedback))
+        {
+            SetCacheStatus(_cacheActionFeedback, _cacheActionFeedbackIsWarning);
+            return;
+        }
+
+        if (EnableCacheCheckBox.IsChecked != true)
+        {
+            SetCacheStatus(
+                "Disk caching is turned off. Existing cached files stay on disk until you clear them.",
+                isWarning: false);
+            return;
+        }
+
+        SetCacheStatus(
+            "Playback history, accounts, and lyric timing offsets are never removed when clearing the cache.",
+            isWarning: false);
+    }
+
+    private void SetCacheStatus(string message, bool isWarning)
+    {
+        CacheStatusText.Text = message;
+        CacheStatusText.Foreground = isWarning
+            ? System.Windows.Media.Brushes.DarkRed
+            : System.Windows.Media.Brushes.DimGray;
+        CacheStatusIcon.Source = isWarning
+            ? IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png")
+            : IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+    }
+
+    private sealed class CacheCategoryDisplayItem : INotifyPropertyChanged
+    {
+        private bool _isSelected = true;
+        private int _itemCount;
+        private long _totalBytes;
+
+        public CacheCategoryDisplayItem(AssetCacheCategory category, string displayName)
+        {
+            Category = category;
+            DisplayName = displayName;
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public AssetCacheCategory Category { get; }
+
+        public string DisplayName { get; }
+
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set
+            {
+                if (_isSelected == value)
+                {
+                    return;
+                }
+
+                _isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
+
+        public int ItemCount => _itemCount;
+
+        public long TotalBytes => _totalBytes;
+
+        public string CountText =>
+            _itemCount > 0
+                ? $"{_itemCount} {(_itemCount == 1 ? "item" : "items")}"
+                : _totalBytes > 0
+                    ? "Cached"
+                    : "Empty";
+
+        public string SizeText => AssetCacheService.FormatByteSize(_totalBytes);
+
+        public void Update(int itemCount, long totalBytes)
+        {
+            _itemCount = itemCount;
+            _totalBytes = totalBytes;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ItemCount)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TotalBytes)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CountText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeText)));
+        }
     }
 
     internal static bool IsNewerRelease(string latestTag, string currentVersion)

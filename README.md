@@ -174,8 +174,17 @@ Windows is still returning the previous thumbnail. As soon as the new track's
 regular cover is ready it replaces that frame directly; a new animation can
 then take over once loaded. This keeps intermediate media-session thumbnails
 from flashing without leaving the old cover behind. Animated covers are
-resolved through the `artwork.m8tec.top` lookup service and cached in the user's
-temp directory, where Windows disk cleanup can reclaim them.
+resolved through the `artwork.m8tec.top` lookup service and stored in Mystral's
+asset cache.
+
+Under `Cache`, Mystral caches downloaded album covers, animated covers, artist
+photos and galleries, lyrics, music information, and profile pictures on disk
+so revisiting tracks, albums, and artists loads faster across sessions. You can
+turn disk caching on or off, choose a storage limit (`100 MB`, `250 MB` default,
+`500 MB`, `1 GB`, or `Unlimited`), inspect total storage usage, item counts,
+and per-category sizes, open the cache folder, or clear all or selected cache
+categories at any time. Clearing the cache never removes playback history,
+accounts, settings, or saved lyric timing offsets.
 
 Synchronized lyric lines become seek targets when the active media session
 allows seeking; plain lyrics remain read-only text. For playback, Mystral first
@@ -332,7 +341,8 @@ The test suite covers the vital headless app logic:
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
 - ListenBrainz-compatible scrobbling: server addresses, API requests and answers, multi-server connections, legacy migration, per-server queues/toggles, periodic health checks, isolated offline recovery, avatar caching/refresh, and per-server revocation handling
 - LRCLIB exact lookup, Apple Music metadata normalization, fallback search ranking, parsing, and caching
-- settings persistence, player-theme and burn-lyrics defaults, and corrupt JSON fallback
+- settings persistence, player-theme, asset-cache, and burn-lyrics defaults, and corrupt JSON fallback
+- unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - model defaults and artwork tint edge cases
@@ -358,6 +368,8 @@ Release builds store settings in:
 %LOCALAPPDATA%\Mystral\settings.json
 ```
 
+Downloaded asset caches live alongside settings in `cache\` (`%LOCALAPPDATA%\Mystral Development\cache` in Debug, `%LOCALAPPDATA%\Mystral\cache` in Release).
+
 Last.fm credentials, the globe bearer token and the scrobbling server's token
 are never written to `settings.json`. They are stored in the environment-specific `credentials`
 directory and encrypted for the current Windows user with DPAPI. Existing
@@ -369,7 +381,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.12</VersionPrefix>
+<VersionPrefix>2.5.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

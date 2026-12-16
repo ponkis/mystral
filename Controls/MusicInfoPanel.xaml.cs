@@ -2397,6 +2397,44 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         element.Clip = geometry;
     }
 
+    internal void ClearMemoryCaches(IReadOnlySet<AssetCacheCategory> categories)
+    {
+        ArgumentNullException.ThrowIfNull(categories);
+
+        if (categories.Contains(AssetCacheCategory.ArtistPhotos))
+        {
+            _artistPhotoCache.Clear();
+            _artistPhotoCacheOrder.Clear();
+            _artistGalleryCache.Clear();
+            _artistGalleryCacheOrder.Clear();
+            _artistPhotoRetryNotBefore.Clear();
+            _artistPhotoCachedPixels = 0;
+            _artistGalleryCachedPixels = 0;
+        }
+
+        if (categories.Contains(AssetCacheCategory.MusicInfo))
+        {
+            _artistCache.Clear();
+            _artistLookupErrors.Clear();
+            _artistSummaryCache.Clear();
+            _artistSummaryCacheOrder.Clear();
+            _artistCatalogCache.Clear();
+            _artistCatalogCacheOrder.Clear();
+        }
+
+        if (categories.Contains(AssetCacheCategory.AlbumCovers))
+        {
+            _albumThumbCache.Clear();
+            _albumThumbCacheOrder.Clear();
+        }
+
+        if (categories.Contains(AssetCacheCategory.ProfileAvatars))
+        {
+            _globeFanAvatarCache.Clear();
+            _globeFanAvatarCacheOrder.Clear();
+        }
+    }
+
     public void Dispose()
     {
         _isActive = false;

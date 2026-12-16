@@ -48,9 +48,14 @@ public sealed class MusicBrainzService : IDisposable
     private readonly bool _ownsHttpClient;
     private readonly bool _enforceTrustedArtworkHosts;
     private readonly IArtworkDiagnostics _diagnostics;
+    private readonly AssetCacheService? _assetCache;
 
-    public MusicBrainzService()
-        : this(CreateHttpClient(), ownsHttpClient: true, diagnostics: new FileArtworkDiagnostics())
+    public MusicBrainzService(AssetCacheService? assetCache = null)
+        : this(
+            CreateHttpClient(),
+            ownsHttpClient: true,
+            diagnostics: new FileArtworkDiagnostics(),
+            assetCache: assetCache)
     {
     }
 
@@ -58,7 +63,8 @@ public sealed class MusicBrainzService : IDisposable
         HttpClient httpClient,
         bool ownsHttpClient = false,
         IArtworkDiagnostics? diagnostics = null,
-        bool enforceTrustedArtworkHosts = false)
+        bool enforceTrustedArtworkHosts = false,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient;
         _ownsHttpClient = ownsHttpClient;
@@ -66,6 +72,7 @@ public sealed class MusicBrainzService : IDisposable
         // Internet Archive; isolated boundary tests can opt into the same policy.
         _enforceTrustedArtworkHosts = ownsHttpClient || enforceTrustedArtworkHosts;
         _diagnostics = diagnostics ?? NullArtworkDiagnostics.Instance;
+        _assetCache = assetCache;
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
@@ -220,6 +227,25 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var trackCoverIndexKey = BuildTrackCoverCacheKey(title, artist, album);
+        if (_assetCache is { IsEnabled: true } && trackCoverIndexKey.Length > 0)
+        {
+            var cachedRef = _assetCache.TryGetIndexJson<CachedTrackCoverRef>(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey);
+            if (cachedRef is not null)
+            {
+                var cachedBytes = TryReadCachedReleaseCoverBytes(cachedRef.ReleaseId, cachedRef.ImageUrl);
+                if (cachedBytes is { Length: > 0 })
+                {
+                    return new OnlineCoverArtLookupResult(
+                        cachedBytes,
+                        cachedRef.ImageUrl ?? string.Empty,
+                        "MusicBrainz");
+                }
+            }
+        }
+
         var match = await FindRecordingAsync(
             title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
         if (match?.Release is null)
@@ -231,6 +257,15 @@ public sealed class MusicBrainzService : IDisposable
         if (artwork.Cover.Outcome != ArtworkFetchOutcome.Retrieved || artwork.Cover.Data is not { Length: > 0 })
         {
             return null;
+        }
+
+        if (_assetCache is { IsEnabled: true } && trackCoverIndexKey.Length > 0)
+        {
+            _assetCache.SetIndexJson(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey,
+                new CachedTrackCoverRef(match.Release.Id ?? string.Empty, artwork.Cover.ResolvedUrl),
+                AssetCacheService.AlbumCoverTtl);
         }
 
         return new OnlineCoverArtLookupResult(
@@ -252,6 +287,18 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var trackCoverIndexKey = BuildTrackCoverCacheKey(title, artist, album);
+        if (_assetCache is { IsEnabled: true } && trackCoverIndexKey.Length > 0)
+        {
+            var cachedRef = _assetCache.TryGetIndexJson<CachedTrackCoverRef>(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey);
+            if (cachedRef is not null && IsValidCachedCoverUrl(cachedRef.ImageUrl))
+            {
+                return cachedRef.ImageUrl;
+            }
+        }
+
         var match = await FindRecordingAsync(
             title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
         if (match?.Release is null)
@@ -259,7 +306,19 @@ public sealed class MusicBrainzService : IDisposable
             return null;
         }
 
-        return await ResolveReleaseCoverArtworkUrlAsync(match.Release, cancellationToken);
+        var resolvedUrl = await ResolveReleaseCoverArtworkUrlAsync(match.Release, cancellationToken);
+        if (_assetCache is { IsEnabled: true }
+            && trackCoverIndexKey.Length > 0
+            && !string.IsNullOrWhiteSpace(resolvedUrl))
+        {
+            _assetCache.SetIndexJson(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey,
+                new CachedTrackCoverRef(match.Release.Id ?? string.Empty, resolvedUrl),
+                AssetCacheService.AlbumCoverTtl);
+        }
+
+        return resolvedUrl;
     }
 
     public static string BuildRecordingUrl(string? recordingId) =>
@@ -295,6 +354,16 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var cacheKey = BuildTrackInfoCacheKey(title, artist, album, duration);
+        if (_assetCache is { IsEnabled: true } && cacheKey.Length > 0)
+        {
+            var cached = _assetCache.TryGetJson<MusicBrainzTrackInfo>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cached is not null && !string.IsNullOrWhiteSpace(cached.RecordingId))
+            {
+                return cached;
+            }
+        }
+
         var match = await FindRecordingAsync(title, artist, album, string.Empty, duration, cancellationToken);
         if (match is null)
         {
@@ -304,7 +373,7 @@ public sealed class MusicBrainzService : IDisposable
         var recording = match.Recording;
         var release = match.Release;
         var trackLocation = FindRecordingTrack(release, recording.Id);
-        return new MusicBrainzTrackInfo(
+        var result = new MusicBrainzTrackInfo(
             Clean(recording.Id),
             Clean(recording.Title),
             JoinArtistCredit(recording.ArtistCredit),
@@ -322,6 +391,15 @@ public sealed class MusicBrainzService : IDisposable
                 ? trackLocation.Medium.TrackCount.Value.ToString(CultureInfo.InvariantCulture)
                 : string.Empty,
             MapReleaseReferences(recording.Releases));
+
+        if (_assetCache is { IsEnabled: true }
+            && cacheKey.Length > 0
+            && !string.IsNullOrWhiteSpace(result.RecordingId))
+        {
+            _assetCache.SetJson(AssetCacheCategory.MusicInfo, cacheKey, result, AssetCacheService.MusicInfoTtl);
+        }
+
+        return result;
     }
 
     public async Task<MusicBrainzTrackDetails> FetchTrackDetailsAsync(
@@ -333,8 +411,19 @@ public sealed class MusicBrainzService : IDisposable
             throw new ArgumentException("A MusicBrainz recording ID is required.", nameof(recordingId));
         }
 
+        var normalizedId = recordingId.Trim();
+        var cacheKey = $"mb-track-details:{normalizedId.ToLowerInvariant()}";
+        if (_assetCache is { IsEnabled: true })
+        {
+            var cached = _assetCache.TryGetJson<MusicBrainzTrackDetails>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cached is not null && !string.IsNullOrWhiteSpace(cached.RecordingId))
+            {
+                return cached;
+            }
+        }
+
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/recording/{Uri.EscapeDataString(recordingId.Trim())}?inc=artist-credits+releases+isrcs+annotation+genres+tags+ratings+artist-rels+url-rels+work-rels+work-level-rels&fmt=json");
+            $"https://musicbrainz.org/ws/2/recording/{Uri.EscapeDataString(normalizedId)}?inc=artist-credits+releases+isrcs+annotation+genres+tags+ratings+artist-rels+url-rels+work-rels+work-level-rels&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var payload = await ReadMusicBrainzPayloadAsync<RecordingResult>(response, cancellationToken);
@@ -357,7 +446,7 @@ public sealed class MusicBrainzService : IDisposable
                 .Where(relation => relation.Work is not null)
                 .SelectMany(relation => relation.Work!.Relations));
 
-        return new MusicBrainzTrackDetails(
+        var result = new MusicBrainzTrackDetails(
             Clean(payload.Id),
             Clean(payload.Annotation),
             MapRating(payload.Rating),
@@ -367,6 +456,9 @@ public sealed class MusicBrainzService : IDisposable
             MapExternalLinks(allUrlRelations),
             wikipediaUrl,
             wikidataUrl);
+
+        _assetCache?.SetJson(AssetCacheCategory.MusicInfo, cacheKey, result, AssetCacheService.MusicInfoTtl);
+        return result;
     }
 
     public async Task<MusicBrainzArtistInfo> FetchArtistInfoAsync(
@@ -378,8 +470,19 @@ public sealed class MusicBrainzService : IDisposable
             throw new ArgumentException("A MusicBrainz artist ID is required.", nameof(artistId));
         }
 
+        var normalizedId = artistId.Trim();
+        var cacheKey = $"mb-artist:{normalizedId.ToLowerInvariant()}";
+        if (_assetCache is { IsEnabled: true })
+        {
+            var cached = _assetCache.TryGetJson<MusicBrainzArtistInfo>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cached is not null && !string.IsNullOrWhiteSpace(cached.ArtistId))
+            {
+                return cached;
+            }
+        }
+
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/artist/{Uri.EscapeDataString(artistId.Trim())}?inc=aliases+annotation+genres+tags+url-rels+artist-rels+release-groups+ratings&fmt=json");
+            $"https://musicbrainz.org/ws/2/artist/{Uri.EscapeDataString(normalizedId)}?inc=aliases+annotation+genres+tags+url-rels+artist-rels+release-groups+ratings&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var payload = await ReadMusicBrainzPayloadAsync<ArtistResult>(response, cancellationToken);
@@ -389,7 +492,7 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         var imagePageUrls = FindArtistImagePageUrls(payload.Relations);
-        return new MusicBrainzArtistInfo(
+        var result = new MusicBrainzArtistInfo(
             Clean(payload.Id),
             Clean(payload.Name),
             Clean(payload.SortName),
@@ -414,6 +517,9 @@ public sealed class MusicBrainzService : IDisposable
             MapArtistRelations(payload.Relations),
             MapReleaseGroups(payload.ReleaseGroups),
             MapExternalLinks(payload.Relations));
+
+        _assetCache?.SetJson(AssetCacheCategory.MusicInfo, cacheKey, result, AssetCacheService.MusicInfoTtl);
+        return result;
     }
 
     public async Task<MusicBrainzAlbumInfo> FetchAlbumInfoAsync(
@@ -427,8 +533,32 @@ public sealed class MusicBrainzService : IDisposable
             throw new ArgumentException("A MusicBrainz release ID is required.", nameof(releaseId));
         }
 
+        var normalizedId = releaseId.Trim();
+        var cacheKey = $"mb-album:{normalizedId.ToLowerInvariant()}";
+        if (_assetCache is { IsEnabled: true })
+        {
+            var cachedAlbum = _assetCache.TryGetJson<MusicBrainzAlbumInfo>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cachedAlbum is not null && !string.IsNullOrWhiteSpace(cachedAlbum.ReleaseId))
+            {
+                if (!includeArtwork)
+                {
+                    return cachedAlbum;
+                }
+
+                var cachedCover = TryReadCachedReleaseCover(normalizedId);
+                if (cachedCover.Outcome == ArtworkFetchOutcome.Retrieved)
+                {
+                    return cachedAlbum with
+                    {
+                        CoverArtwork = cachedCover.Data,
+                        CoverOutcome = ArtworkFetchOutcome.Retrieved
+                    };
+                }
+            }
+        }
+
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(releaseId.Trim())}?inc=artist-credits+labels+recordings+release-groups+genres+tags+annotation+url-rels&fmt=json");
+            $"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(normalizedId)}?inc=artist-credits+labels+recordings+release-groups+genres+tags+annotation+url-rels&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var release = await ReadMusicBrainzPayloadAsync<ReleaseResult>(response, cancellationToken);
@@ -453,7 +583,7 @@ public sealed class MusicBrainzService : IDisposable
             ? medium.TrackCount.Value
             : GetMediumTracks(medium).Count);
 
-        return new MusicBrainzAlbumInfo(
+        var result = new MusicBrainzAlbumInfo(
             Clean(release.Id),
             Clean(release.ReleaseGroup?.Id),
             Clean(release.Title),
@@ -483,6 +613,20 @@ public sealed class MusicBrainzService : IDisposable
             FindWikidataUrl(release.Relations),
             MapArtistCredits(release.ArtistCredit),
             MapExternalLinks(release.Relations));
+
+        if (_assetCache is { IsEnabled: true })
+        {
+            // Store metadata without embedded cover bytes; cover artwork lives
+            // deduplicated in the AlbumCovers category.
+            var metadataOnly = result with
+            {
+                CoverArtwork = null,
+                CoverOutcome = ArtworkFetchOutcome.NotAvailable
+            };
+            _assetCache.SetJson(AssetCacheCategory.MusicInfo, cacheKey, metadataOnly, AssetCacheService.MusicInfoTtl);
+        }
+
+        return result;
     }
 
     private Task<MatchedRecording?> FindRecordingAsync(
@@ -649,6 +793,31 @@ public sealed class MusicBrainzService : IDisposable
         CancellationToken cancellationToken,
         bool includeDisc = true)
     {
+        var releaseId = Clean(release.Id);
+        ArtworkFetch? cachedCover = null;
+        ArtworkFetch? cachedDisc = null;
+        if (_assetCache is { IsEnabled: true } && releaseId.Length > 0)
+        {
+            var foundCover = TryReadCachedReleaseCover(releaseId);
+            if (foundCover.Outcome == ArtworkFetchOutcome.Retrieved)
+            {
+                cachedCover = foundCover;
+                if (!includeDisc)
+                {
+                    return (foundCover, ArtworkFetch.NotAvailable);
+                }
+
+                var discBytes = _assetCache.TryGetBytes(
+                    AssetCacheCategory.AlbumCovers,
+                    BuildReleaseDiscBlobKey(releaseId),
+                    MaxArtworkBytes);
+                if (discBytes is { Length: > 0 })
+                {
+                    return (foundCover, ArtworkFetch.Retrieved(discBytes));
+                }
+            }
+        }
+
         CoverArtResponse? payload = null;
         var metadataFailed = false;
         try
@@ -683,12 +852,39 @@ public sealed class MusicBrainzService : IDisposable
             ?? payload?.Images.FirstOrDefault(image => image.Approved && image.Types.Contains("Front", StringComparer.OrdinalIgnoreCase));
         var medium = payload?.Images.FirstOrDefault(image => image.Approved && image.Types.Contains("Medium", StringComparer.OrdinalIgnoreCase));
 
-        var coverTask = FetchCoverArtworkAsync(release, front, metadataFailed, cancellationToken);
+        var coverTask = cachedCover.HasValue
+            ? Task.FromResult(cachedCover.Value)
+            : FetchCoverArtworkAsync(release, front, metadataFailed, cancellationToken);
         var discTask = !includeDisc || medium is null
             ? Task.FromResult(metadataFailed ? ArtworkFetch.Failed : ArtworkFetch.NotAvailable)
             : DownloadArtworkAsync(medium, "disc", release.Id, cancellationToken);
         await Task.WhenAll(coverTask, discTask);
-        return (await coverTask, await discTask);
+        var coverResult = await coverTask;
+        var discResult = await discTask;
+
+        if (_assetCache is { IsEnabled: true } && releaseId.Length > 0)
+        {
+            if (!cachedCover.HasValue
+                && coverResult.Outcome == ArtworkFetchOutcome.Retrieved
+                && coverResult.Data is { Length: > 0 })
+            {
+                WriteCachedReleaseCover(releaseId, coverResult.Data, coverResult.ResolvedUrl);
+            }
+
+            if (includeDisc
+                && !cachedDisc.HasValue
+                && discResult.Outcome == ArtworkFetchOutcome.Retrieved
+                && discResult.Data is { Length: > 0 })
+            {
+                _assetCache.SetBytes(
+                    AssetCacheCategory.AlbumCovers,
+                    BuildReleaseDiscBlobKey(releaseId),
+                    discResult.Data,
+                    AssetCacheService.AlbumCoverTtl);
+            }
+        }
+
+        return (coverResult, discResult);
     }
 
     private static HttpStatusCode? ExtractStatusCode(Exception exception)
@@ -767,6 +963,18 @@ public sealed class MusicBrainzService : IDisposable
         ReleaseResult release,
         CancellationToken cancellationToken)
     {
+        var releaseId = Clean(release.Id);
+        if (_assetCache is { IsEnabled: true } && releaseId.Length > 0)
+        {
+            var cachedRef = _assetCache.TryGetIndexJson<CachedReleaseCoverRef>(
+                AssetCacheCategory.AlbumCovers,
+                BuildReleaseCoverRefKey(releaseId));
+            if (cachedRef is not null && IsValidCachedCoverUrl(cachedRef.ImageUrl))
+            {
+                return cachedRef.ImageUrl;
+            }
+        }
+
         CoverArtResponse? payload = null;
         try
         {
@@ -816,6 +1024,7 @@ public sealed class MusicBrainzService : IDisposable
                 var resolved = await TryResolveArtworkImageUrlAsync(uri, "cover-indexed-url", release.Id, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(resolved))
                 {
+                    CacheReleaseCoverUrl(releaseId, resolved);
                     return resolved;
                 }
             }
@@ -828,6 +1037,7 @@ public sealed class MusicBrainzService : IDisposable
             cancellationToken);
         if (!string.IsNullOrWhiteSpace(releaseFrontUrl))
         {
+            CacheReleaseCoverUrl(releaseId, releaseFrontUrl);
             return releaseFrontUrl;
         }
 
@@ -837,12 +1047,163 @@ public sealed class MusicBrainzService : IDisposable
             return null;
         }
 
-        return await TryResolveArtworkImageUrlAsync(
+        var groupFrontUrl = await TryResolveArtworkImageUrlAsync(
             new Uri($"https://coverartarchive.org/release-group/{releaseGroupId}/front-500"),
             "cover-release-group-front-url",
             release.Id,
             cancellationToken);
+        if (!string.IsNullOrWhiteSpace(groupFrontUrl))
+        {
+            CacheReleaseCoverUrl(releaseId, groupFrontUrl);
+        }
+
+        return groupFrontUrl;
     }
+
+    private ArtworkFetch TryReadCachedReleaseCover(string releaseId)
+    {
+        if (_assetCache is not { IsEnabled: true } || string.IsNullOrWhiteSpace(releaseId))
+        {
+            return ArtworkFetch.NotAvailable;
+        }
+
+        var coverRef = _assetCache.TryGetIndexJson<CachedReleaseCoverRef>(
+            AssetCacheCategory.AlbumCovers,
+            BuildReleaseCoverRefKey(releaseId));
+        var resolvedUrl = coverRef is not null && IsValidCachedCoverUrl(coverRef.ImageUrl)
+            ? coverRef.ImageUrl
+            : string.Empty;
+        var bytes = TryReadCachedReleaseCoverBytes(releaseId, resolvedUrl);
+        return bytes is { Length: > 0 }
+            ? ArtworkFetch.Retrieved(bytes, resolvedUrl)
+            : ArtworkFetch.NotAvailable;
+    }
+
+    private byte[]? TryReadCachedReleaseCoverBytes(string? releaseId, string? imageUrl)
+    {
+        if (_assetCache is not { IsEnabled: true })
+        {
+            return null;
+        }
+
+        if (IsValidCachedCoverUrl(imageUrl))
+        {
+            var byUrl = _assetCache.TryGetBytes(
+                AssetCacheCategory.AlbumCovers,
+                $"cover-blob:{imageUrl}",
+                MaxArtworkBytes);
+            if (byUrl is { Length: > 0 })
+            {
+                return byUrl;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(releaseId))
+        {
+            return _assetCache.TryGetBytes(
+                AssetCacheCategory.AlbumCovers,
+                BuildReleaseCoverFallbackBlobKey(releaseId),
+                MaxArtworkBytes);
+        }
+
+        return null;
+    }
+
+    private void WriteCachedReleaseCover(string releaseId, byte[] data, string resolvedUrl)
+    {
+        if (_assetCache is not { IsEnabled: true } || data is not { Length: > 0 })
+        {
+            return;
+        }
+
+        if (IsValidCachedCoverUrl(resolvedUrl))
+        {
+            _assetCache.SetBytes(
+                AssetCacheCategory.AlbumCovers,
+                $"cover-blob:{resolvedUrl}",
+                data,
+                AssetCacheService.AlbumCoverTtl);
+            CacheReleaseCoverUrl(releaseId, resolvedUrl);
+        }
+        else if (!string.IsNullOrWhiteSpace(releaseId))
+        {
+            _assetCache.SetBytes(
+                AssetCacheCategory.AlbumCovers,
+                BuildReleaseCoverFallbackBlobKey(releaseId),
+                data,
+                AssetCacheService.AlbumCoverTtl);
+        }
+    }
+
+    private void CacheReleaseCoverUrl(string releaseId, string resolvedUrl)
+    {
+        if (_assetCache is not { IsEnabled: true }
+            || string.IsNullOrWhiteSpace(releaseId)
+            || !IsValidCachedCoverUrl(resolvedUrl))
+        {
+            return;
+        }
+
+        _assetCache.SetIndexJson(
+            AssetCacheCategory.AlbumCovers,
+            BuildReleaseCoverRefKey(releaseId),
+            new CachedReleaseCoverRef(resolvedUrl),
+            AssetCacheService.AlbumCoverTtl);
+    }
+
+    private bool IsValidCachedCoverUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)
+            || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        return !_enforceTrustedArtworkHosts || IsTrustedArtworkHost(uri.IdnHost);
+    }
+
+    private static string BuildTrackInfoCacheKey(string title, string artist, string album, TimeSpan duration)
+    {
+        var cleanTitle = Clean(title).ToLowerInvariant();
+        var cleanArtist = Clean(artist).ToLowerInvariant();
+        if (cleanTitle.Length == 0 || cleanArtist.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var cleanAlbum = Clean(album).ToLowerInvariant();
+        var durationBucket = duration > TimeSpan.Zero
+            ? (int)(Math.Round(duration.TotalSeconds / 5.0) * 5)
+            : 0;
+        return $"mb-track:{cleanTitle}|{cleanArtist}|{cleanAlbum}|{durationBucket}";
+    }
+
+    private static string BuildTrackCoverCacheKey(string title, string artist, string album)
+    {
+        var cleanTitle = Clean(title).ToLowerInvariant();
+        var cleanArtist = Clean(artist).ToLowerInvariant();
+        if (cleanTitle.Length == 0 || cleanArtist.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return $"mb-track-cover:{cleanTitle}|{cleanArtist}|{Clean(album).ToLowerInvariant()}";
+    }
+
+    private static string BuildReleaseCoverRefKey(string releaseId) =>
+        $"mb-release-cover-ref:{releaseId.Trim().ToLowerInvariant()}";
+
+    private static string BuildReleaseCoverFallbackBlobKey(string releaseId) =>
+        $"mb-release-cover:{releaseId.Trim().ToLowerInvariant()}";
+
+    private static string BuildReleaseDiscBlobKey(string releaseId) =>
+        $"mb-release-disc:{releaseId.Trim().ToLowerInvariant()}";
+
+    private sealed record CachedReleaseCoverRef(string ImageUrl);
+
+    private sealed record CachedTrackCoverRef(string ReleaseId, string ImageUrl);
 
     private async Task<string?> TryResolveArtworkImageUrlAsync(
         Uri uri,

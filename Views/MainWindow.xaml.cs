@@ -51,6 +51,7 @@ public partial class MainWindow : Window
         Image BottomEdgeLayer,
         KaraokeRow? Karaoke = null);
 
+    private readonly AssetCacheService _assetCacheService;
     private readonly MediaSessionService _mediaService;
     private readonly LyricsService _lyricsService;
     private readonly AnimatedArtworkService _animatedArtworkService;
@@ -326,19 +327,22 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         _settingsService = new AppSettingsService();
-        _mediaService = new MediaSessionService();
-        _lyricsService = new LyricsService
+        _assetCacheService = new AssetCacheService(_settingsService);
+        _assetCacheService.PrepareForClearAsync = PrepareForAssetCacheClearAsync;
+        _assetCacheService.CacheCleared += AssetCacheService_CacheCleared;
+        _mediaService = new MediaSessionService(_assetCacheService);
+        _lyricsService = new LyricsService(_assetCacheService)
         {
             Provider = _settingsService.Settings.Behavior.PlayerLyricsProvider
         };
-        _animatedArtworkService = new AnimatedArtworkService();
+        _animatedArtworkService = new AnimatedArtworkService(_assetCacheService);
         _volumeService = new VolumeService();
         _lastFmService = new LastFmService(_settingsService);
-        _musicBrainzService = new MusicBrainzService();
-        _itunesCoverArtService = new ItunesCoverArtService();
-        _artistArtworkService = new ArtistArtworkService();
-        _wikimediaSummaryService = new WikimediaSummaryService();
-        _globeConnectionService = new GlobeConnectionService(_settingsService);
+        _musicBrainzService = new MusicBrainzService(_assetCacheService);
+        _itunesCoverArtService = new ItunesCoverArtService(_assetCacheService);
+        _artistArtworkService = new ArtistArtworkService(_assetCacheService);
+        _wikimediaSummaryService = new WikimediaSummaryService(_assetCacheService);
+        _globeConnectionService = new GlobeConnectionService(_settingsService, assetCache: _assetCacheService);
         _listenBrainzService = new ListenBrainzConnectionService(_settingsService);
         _classicalComposerResolver = new ClassicalComposerResolver(_musicBrainzService);
         _discordRichPresenceService = new DiscordRichPresenceService(
@@ -491,6 +495,7 @@ public partial class MainWindow : Window
         SetStartup(
             _settingsService.Settings.Behavior.StartWithWindows,
             _settingsService.Settings.Behavior.StartWithWindowsInTray);
+        _assetCacheService.StartBackgroundMaintenance();
         _mediaPollTimer.Start();
         _ = StartGlobeConnectionAsync();
         _ = StartListenBrainzConnectionAsync();
@@ -8762,7 +8767,8 @@ public partial class MainWindow : Window
             _globeConnectionService,
             _listenBrainzService,
             _discordRichPresenceService,
-            _mediaService)
+            _mediaService,
+            _assetCacheService)
         {
             WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
         };
@@ -9831,8 +9837,53 @@ public partial class MainWindow : Window
         _lyricsService.Dispose();
         _animatedArtworkService.Dispose();
         _mediaService.Dispose();
+        _assetCacheService.CacheCleared -= AssetCacheService_CacheCleared;
+        _assetCacheService.PrepareForClearAsync = null;
+        _assetCacheService.Dispose();
         base.OnClosed(e);
         Application.Current?.Shutdown();
+    }
+
+    private Task PrepareForAssetCacheClearAsync(IReadOnlySet<AssetCacheCategory> categories)
+    {
+        if (!categories.Contains(AssetCacheCategory.AnimatedCovers))
+        {
+            return Task.CompletedTask;
+        }
+
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+        {
+            return Task.CompletedTask;
+        }
+
+        return Dispatcher.InvokeAsync(() =>
+        {
+            _animatedArtworkCts?.Cancel();
+            _animatedArtworkCts?.Dispose();
+            _animatedArtworkCts = null;
+            _animatedArtworkGeneration++;
+            StopAnimatedArtwork();
+            _animatedArtworkKey = string.Empty;
+            _animatedArtworkFile = null;
+        }).Task;
+    }
+
+    private void AssetCacheService_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        if (e.Contains(AssetCacheCategory.AlbumCovers) || e.Contains(AssetCacheCategory.MusicInfo))
+        {
+            _discordRichPresenceService.ClearMemoryCache();
+        }
+
+        if (e.Contains(AssetCacheCategory.MusicInfo))
+        {
+            _classicalComposerResolver.ClearMemoryCache();
+        }
+
+        if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+        {
+            _ = Dispatcher.BeginInvoke(() => MusicInfoPanel.ClearMemoryCaches(e.Categories));
+        }
     }
 
     private async Task<OnlineCoverArtLookupResult?> ResolveOnlineCoverArtAsync(
@@ -9862,6 +9913,12 @@ public partial class MainWindow : Window
         MediaSnapshot snapshot,
         CancellationToken cancellationToken)
     {
+        var cachedUrl = _mediaService.TryGetCachedOnlineCoverArtUrl(snapshot);
+        if (!string.IsNullOrWhiteSpace(cachedUrl))
+        {
+            return cachedUrl;
+        }
+
         var musicBrainzUrl = await _musicBrainzService.FetchTrackCoverArtworkUrlAsync(
             snapshot.Title,
             snapshot.Artist,

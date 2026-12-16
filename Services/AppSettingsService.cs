@@ -328,6 +328,9 @@ public sealed class AppSettingsService
         {
             settings.MediaSource.LockToSelectedApps = false;
         }
+        settings.Cache ??= new AssetCacheSettings();
+        settings.Cache.MaxSizeMegabytes = AssetCacheSettings.NormalizeMaxSizeMegabytes(
+            settings.Cache.MaxSizeMegabytes);
         settings.LastFm.ApiKey = settings.LastFm.ApiKey.Trim();
         settings.LastFm.ApiSecret = settings.LastFm.ApiSecret.Trim();
         settings.LastFm.Username = settings.LastFm.Username.Trim();

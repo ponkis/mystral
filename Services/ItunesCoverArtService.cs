@@ -30,28 +30,65 @@ public sealed partial class ItunesCoverArtService : IDisposable
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
     private readonly bool _enforceTrustedHosts;
+    private readonly AssetCacheService? _assetCache;
     private readonly object _cacheSync = new();
     private readonly Dictionary<string, string?> _urlCache = new(StringComparer.Ordinal);
     private readonly Queue<string> _urlCacheOrder = new();
     private readonly Dictionary<string, ArtistCatalogInfo?> _artistCatalogCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _artistCatalogCacheOrder = new();
 
-    public ItunesCoverArtService()
-        : this(CreateHttpClient(), ownsHttpClient: true, enforceTrustedHosts: true)
+    public ItunesCoverArtService(AssetCacheService? assetCache = null)
+        : this(CreateHttpClient(), ownsHttpClient: true, enforceTrustedHosts: true, assetCache: assetCache)
     {
     }
 
     internal ItunesCoverArtService(
         HttpClient httpClient,
         bool ownsHttpClient = false,
-        bool enforceTrustedHosts = false)
+        bool enforceTrustedHosts = false,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient;
         _ownsHttpClient = ownsHttpClient;
         _enforceTrustedHosts = ownsHttpClient || enforceTrustedHosts;
+        _assetCache = assetCache;
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
+        }
+
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared += AssetCache_CacheCleared;
+        }
+    }
+
+    public void ClearMemoryCache()
+    {
+        lock (_cacheSync)
+        {
+            _urlCache.Clear();
+            _urlCacheOrder.Clear();
+            _artistCatalogCache.Clear();
+            _artistCatalogCacheOrder.Clear();
+        }
+    }
+
+    private void AssetCache_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        lock (_cacheSync)
+        {
+            if (e.Contains(AssetCacheCategory.AlbumCovers))
+            {
+                _urlCache.Clear();
+                _urlCacheOrder.Clear();
+            }
+
+            if (e.Contains(AssetCacheCategory.MusicInfo))
+            {
+                _artistCatalogCache.Clear();
+                _artistCatalogCacheOrder.Clear();
+            }
         }
     }
 
@@ -98,6 +135,15 @@ public sealed partial class ItunesCoverArtService : IDisposable
             }
         }
 
+        var diskUrlKey = $"itunes-url:{cacheKey}";
+        var diskCached = _assetCache?.TryGetIndexJson<CachedItunesUrl>(AssetCacheCategory.AlbumCovers, diskUrlKey);
+        if (diskCached is not null
+            && TryBuildArtworkUrl(diskCached.Url, 600, _enforceTrustedHosts, out var validatedDiskUrl))
+        {
+            CacheUrl(cacheKey, validatedDiskUrl);
+            return validatedDiskUrl;
+        }
+
         string? resolvedUrl = null;
         try
         {
@@ -119,6 +165,15 @@ public sealed partial class ItunesCoverArtService : IDisposable
         }
 
         CacheUrl(cacheKey, resolvedUrl);
+        if (!string.IsNullOrWhiteSpace(resolvedUrl))
+        {
+            _assetCache?.SetIndexJson(
+                AssetCacheCategory.AlbumCovers,
+                diskUrlKey,
+                new CachedItunesUrl(resolvedUrl),
+                AssetCacheService.AlbumCoverTtl);
+        }
+
         return resolvedUrl;
     }
 
@@ -185,6 +240,14 @@ public sealed partial class ItunesCoverArtService : IDisposable
             }
         }
 
+        var diskCatalogKey = $"itunes-catalog:{cleanArtist.ToUpperInvariant()}";
+        var diskCatalog = _assetCache?.TryGetJson<ArtistCatalogInfo>(AssetCacheCategory.MusicInfo, diskCatalogKey);
+        if (diskCatalog is not null && IsValidCachedArtistCatalog(diskCatalog))
+        {
+            CacheArtistCatalog(cleanArtist, diskCatalog);
+            return diskCatalog;
+        }
+
         ArtistCatalogInfo? resolved;
         try
         {
@@ -217,6 +280,15 @@ public sealed partial class ItunesCoverArtService : IDisposable
         }
 
         CacheArtistCatalog(cleanArtist, resolved);
+        if (resolved is not null)
+        {
+            _assetCache?.SetJson(
+                AssetCacheCategory.MusicInfo,
+                diskCatalogKey,
+                resolved,
+                AssetCacheService.ArtistCatalogTtl);
+        }
+
         return resolved;
     }
 
@@ -233,6 +305,18 @@ public sealed partial class ItunesCoverArtService : IDisposable
             return null;
         }
 
+        if (_enforceTrustedHosts && !IsTrustedArtworkUri(uri))
+        {
+            return null;
+        }
+
+        var diskThumbKey = $"itunes-thumb:{uri.AbsoluteUri}";
+        var diskBytes = _assetCache?.TryGetBytes(AssetCacheCategory.AlbumCovers, diskThumbKey, MaxThumbnailBytes);
+        if (diskBytes is { Length: > 0 })
+        {
+            return diskBytes;
+        }
+
         try
         {
             using var response = await SendWithRetryAsync(uri, "image/*", isArtworkDownload: true, cancellationToken);
@@ -246,7 +330,17 @@ public sealed partial class ItunesCoverArtService : IDisposable
                 MaxThumbnailBytes,
                 requireImageContentType: true,
                 cancellationToken);
-            return bytes.Length > 0 ? bytes : null;
+            if (bytes.Length > 0)
+            {
+                _assetCache?.SetBytes(
+                    AssetCacheCategory.AlbumCovers,
+                    diskThumbKey,
+                    bytes,
+                    AssetCacheService.AlbumCoverTtl);
+                return bytes;
+            }
+
+            return null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -842,13 +936,67 @@ public sealed partial class ItunesCoverArtService : IDisposable
 
     private async Task<byte[]?> DownloadArtworkBytesAsync(Uri uri, CancellationToken cancellationToken)
     {
+        if (_enforceTrustedHosts && !IsTrustedArtworkUri(uri))
+        {
+            return null;
+        }
+
+        var blobKey = $"cover-blob:{uri.AbsoluteUri}";
+        var cachedBytes = _assetCache?.TryGetBytes(AssetCacheCategory.AlbumCovers, blobKey, MaxArtworkBytes);
+        if (cachedBytes is { Length: > 0 })
+        {
+            return cachedBytes;
+        }
+
         using var response = await SendWithRetryAsync(uri, "image/*", isArtworkDownload: true, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             return null;
         }
 
-        return await ReadBoundedBytesAsync(response, MaxArtworkBytes, requireImageContentType: true, cancellationToken);
+        var bytes = await ReadBoundedBytesAsync(response, MaxArtworkBytes, requireImageContentType: true, cancellationToken);
+        if (bytes.Length > 0)
+        {
+            _assetCache?.SetBytes(AssetCacheCategory.AlbumCovers, blobKey, bytes, AssetCacheService.AlbumCoverTtl);
+        }
+
+        return bytes;
+    }
+
+    private static bool IsTrustedArtworkUri(Uri uri)
+    {
+        return uri.IsAbsoluteUri
+            && uri.Scheme == Uri.UriSchemeHttps
+            && uri.IsDefaultPort
+            && string.IsNullOrEmpty(uri.UserInfo)
+            && string.IsNullOrEmpty(uri.Query)
+            && string.IsNullOrEmpty(uri.Fragment)
+            && IsTrustedArtworkHost(uri.IdnHost);
+    }
+
+    private bool IsValidCachedArtistCatalog(ArtistCatalogInfo catalog)
+    {
+        if (catalog.TopSongs is null || catalog.Albums is null)
+        {
+            return false;
+        }
+
+        if (catalog.TopSongs.Count == 0 && catalog.Albums.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var album in catalog.Albums)
+        {
+            if (!string.IsNullOrWhiteSpace(album.ArtworkUrl)
+                && _enforceTrustedHosts
+                && (!Uri.TryCreate(album.ArtworkUrl, UriKind.Absolute, out var uri) || !IsTrustedArtworkUri(uri)))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private async Task<HttpResponseMessage> SendWithRetryAsync(
@@ -1179,11 +1327,19 @@ public sealed partial class ItunesCoverArtService : IDisposable
 
     public void Dispose()
     {
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared -= AssetCache_CacheCleared;
+        }
+
+        ClearMemoryCache();
         if (_ownsHttpClient)
         {
             _httpClient.Dispose();
         }
     }
+
+    private sealed record CachedItunesUrl(string Url);
 
     [GeneratedRegex(@"/\d+x\d+bb\.(?:jpg|jpeg|png|webp)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ArtworkSizeSegmentPattern();
