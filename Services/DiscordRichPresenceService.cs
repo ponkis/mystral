@@ -103,6 +103,17 @@ public sealed class DiscordRichPresenceService : IDisposable
 
     private DiscordPresenceState _state = DiscordPresenceState.Disabled;
 
+    public void ClearMemoryCache()
+    {
+        lock (_stateLock)
+        {
+            _coverUrlCache.Clear();
+            _coverUrlCacheOrder.Clear();
+            _composerCache.Clear();
+            _composerCacheOrder.Clear();
+        }
+    }
+
     public DiscordRichPresenceService(
         DiscordRichPresenceSettings initialSettings,
         Func<MediaSnapshot, CancellationToken, Task<string?>>? onlineCoverArtUrlProvider = null,

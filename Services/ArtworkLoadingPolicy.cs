@@ -1,4 +1,10 @@
+using Mystral.Models;
+
 namespace Mystral.Services;
+
+public readonly record struct ArtworkLoadingDecision(
+    bool ShouldAccept,
+    LoadingStatusIcon FailureIcon = LoadingStatusIcon.None);
 
 /// <summary>
 /// Decides when a track change's incoming cover may replace the outgoing one.
@@ -41,33 +47,93 @@ public static class ArtworkLoadingPolicy
         string outgoingSessionFingerprint,
         bool isSameAlbum)
     {
+        return Evaluate(
+            elapsed,
+            hasIncomingArtwork,
+            incomingFingerprint,
+            isOnlineCover,
+            incomingStableFor,
+            isOnlineLookupPending,
+            outgoingFingerprint,
+            outgoingSessionFingerprint,
+            isSameAlbum,
+            LoadingStatusIcon.None).ShouldAccept;
+    }
+
+    public static ArtworkLoadingDecision Evaluate(
+        TimeSpan elapsed,
+        bool hasIncomingArtwork,
+        string incomingFingerprint,
+        bool isOnlineCover,
+        TimeSpan incomingStableFor,
+        bool isOnlineLookupPending,
+        string outgoingFingerprint,
+        string outgoingSessionFingerprint,
+        bool isSameAlbum,
+        LoadingStatusIcon onlineFailureIcon = LoadingStatusIcon.None)
+    {
+        var isStale = !string.IsNullOrEmpty(incomingFingerprint)
+            && (string.Equals(incomingFingerprint, outgoingFingerprint, StringComparison.Ordinal)
+                || string.Equals(incomingFingerprint, outgoingSessionFingerprint, StringComparison.Ordinal));
+
         if (elapsed >= MaximumWait)
         {
-            return true;
+            if (isOnlineLookupPending)
+            {
+                return new ArtworkLoadingDecision(true, LoadingStatusIcon.Warning);
+            }
+
+            if (!isOnlineCover && onlineFailureIcon != LoadingStatusIcon.None)
+            {
+                return new ArtworkLoadingDecision(true, onlineFailureIcon);
+            }
+
+            if (hasIncomingArtwork && isStale && !isSameAlbum)
+            {
+                return new ArtworkLoadingDecision(true, LoadingStatusIcon.Warning);
+            }
+
+            return new ArtworkLoadingDecision(true, LoadingStatusIcon.None);
         }
 
         // An online cover replaces the session's thumbnail once it resolves, so
         // showing the thumbnail first would swap the cover twice.
         if (isOnlineLookupPending && elapsed < OnlineLookupWait)
         {
-            return false;
+            return new ArtworkLoadingDecision(false, LoadingStatusIcon.None);
         }
 
+        bool accept;
         if (!hasIncomingArtwork)
         {
-            return elapsed >= MissingArtworkSettle;
+            accept = elapsed >= MissingArtworkSettle;
         }
-
-        var isStale = !string.IsNullOrEmpty(incomingFingerprint)
-            && (string.Equals(incomingFingerprint, outgoingFingerprint, StringComparison.Ordinal)
-                || string.Equals(incomingFingerprint, outgoingSessionFingerprint, StringComparison.Ordinal));
-
-        // The next track of the same album repeats its cover; nothing to wait for.
-        if (isStale)
+        else if (isStale)
         {
-            return isSameAlbum || elapsed >= StaleThumbnailSettle;
+            // The next track of the same album repeats its cover; nothing to wait for.
+            accept = isSameAlbum || elapsed >= StaleThumbnailSettle;
+        }
+        else
+        {
+            accept = isOnlineCover || incomingStableFor >= ThumbnailStableTime;
         }
 
-        return isOnlineCover || incomingStableFor >= ThumbnailStableTime;
+        if (!accept)
+        {
+            return new ArtworkLoadingDecision(false, LoadingStatusIcon.None);
+        }
+
+        if (isOnlineLookupPending)
+        {
+            // Settled because the online cover lookup exceeded OnlineLookupWait.
+            return new ArtworkLoadingDecision(true, LoadingStatusIcon.Warning);
+        }
+
+        if (!isOnlineCover && onlineFailureIcon != LoadingStatusIcon.None)
+        {
+            return new ArtworkLoadingDecision(true, onlineFailureIcon);
+        }
+
+        return new ArtworkLoadingDecision(true, LoadingStatusIcon.None);
     }
 }

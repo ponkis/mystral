@@ -157,6 +157,15 @@ public sealed partial class ClassicalComposerResolver
         _fetchTrackDetails = fetchTrackDetails ?? throw new ArgumentNullException(nameof(fetchTrackDetails));
     }
 
+    public void ClearMemoryCache()
+    {
+        lock (_cacheSync)
+        {
+            _cache.Clear();
+            _cacheOrder.Clear();
+        }
+    }
+
     /// <summary>
     /// Resolves the composer name(s) for a classical track, or null when the
     /// track is not classical or has no composer credit on MusicBrainz.

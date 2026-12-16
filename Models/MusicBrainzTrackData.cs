@@ -12,6 +12,38 @@ public enum ArtworkFetchOutcome
     Failed
 }
 
+/// <summary>
+/// Structured track lookup criteria used by the Burn Editor. Supplying more fields
+/// narrows MusicBrainz recording queries, scores candidate releases more accurately,
+/// and enables titleless lookups when strong clues (such as Album + Track #) exist.
+/// </summary>
+public sealed record MusicBrainzTrackQuery(
+    string Title = "",
+    string Artist = "",
+    string Album = "",
+    string Genre = "",
+    string Year = "",
+    string TrackNumber = "",
+    string TrackTotal = "",
+    string Isrc = "",
+    TimeSpan Duration = default)
+{
+    public static MusicBrainzTrackQuery FromDraft(BurnTrackDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        return new MusicBrainzTrackQuery(
+            draft.Title,
+            draft.Artist,
+            draft.Album,
+            draft.Genre,
+            draft.Year,
+            draft.TrackNumber,
+            draft.TrackTotal,
+            draft.Isrc,
+            draft.Duration);
+    }
+}
+
 public sealed record MusicBrainzTrackData(
     string Title,
     string Artist,

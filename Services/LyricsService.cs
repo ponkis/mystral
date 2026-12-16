@@ -40,11 +40,13 @@ public sealed partial class LyricsService : IDisposable
 
     private readonly HttpClient _httpClient;
     private readonly HttpClient? _lyricsPlusHttpClient;
+    private readonly AssetCacheService? _assetCache;
+    private readonly object _cacheSync = new();
     private readonly Dictionary<string, LyricsResult> _cache = new(StringComparer.OrdinalIgnoreCase);
 
     public PlayerLyricsProvider Provider { get; set; } = PlayerLyricsProvider.Auto;
 
-    public LyricsService()
+    public LyricsService(AssetCacheService? assetCache = null)
         : this(
             new HttpClient
             {
@@ -55,11 +57,12 @@ public sealed partial class LyricsService : IDisposable
             {
                 BaseAddress = DefaultLyricsPlusBaseAddress,
                 Timeout = LyricsPlusTimeout
-            })
+            },
+            assetCache)
     {
     }
 
-    public static LyricsService CreateLrclibOnly()
+    public static LyricsService CreateLrclibOnly(AssetCacheService? assetCache = null)
     {
         return new LyricsService(
             new HttpClient
@@ -67,15 +70,19 @@ public sealed partial class LyricsService : IDisposable
                 BaseAddress = DefaultLrclibBaseAddress,
                 Timeout = TimeSpan.FromSeconds(28)
             },
-            lyricsPlusHttpClient: null);
+            lyricsPlusHttpClient: null,
+            assetCache: assetCache);
     }
 
-    internal LyricsService(HttpClient httpClient)
-        : this(httpClient, lyricsPlusHttpClient: null)
+    internal LyricsService(HttpClient httpClient, AssetCacheService? assetCache = null)
+        : this(httpClient, lyricsPlusHttpClient: null, assetCache: assetCache)
     {
     }
 
-    internal LyricsService(HttpClient httpClient, HttpClient? lyricsPlusHttpClient)
+    internal LyricsService(
+        HttpClient httpClient,
+        HttpClient? lyricsPlusHttpClient,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient;
         _httpClient.BaseAddress ??= DefaultLrclibBaseAddress;
@@ -86,6 +93,28 @@ public sealed partial class LyricsService : IDisposable
         {
             _lyricsPlusHttpClient.BaseAddress ??= DefaultLyricsPlusBaseAddress;
             _lyricsPlusHttpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
+        }
+
+        _assetCache = assetCache;
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared += AssetCache_CacheCleared;
+        }
+    }
+
+    public void ClearMemoryCache()
+    {
+        lock (_cacheSync)
+        {
+            _cache.Clear();
+        }
+    }
+
+    private void AssetCache_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        if (e.Contains(AssetCacheCategory.Lyrics))
+        {
+            ClearMemoryCache();
         }
     }
 
@@ -123,15 +152,42 @@ public sealed partial class LyricsService : IDisposable
         }
 
         var cacheKey = $"{provider}|{key}";
-        if (_cache.TryGetValue(cacheKey, out var cached))
+        lock (_cacheSync)
         {
-            return cached;
+            if (_cache.TryGetValue(cacheKey, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        var diskKey = $"lyrics:{cacheKey}";
+        var diskCached = _assetCache?.TryGetJson<LyricsResult>(AssetCacheCategory.Lyrics, diskKey);
+        if (diskCached is not null && IsPersistableLyricsResult(diskCached))
+        {
+            lock (_cacheSync)
+            {
+                _cache[cacheKey] = diskCached;
+            }
+
+            return diskCached;
         }
 
         var result = await FetchLyricsAsync(snapshot, provider, cancellationToken);
-        _cache[cacheKey] = result;
+        lock (_cacheSync)
+        {
+            _cache[cacheKey] = result;
+        }
+
+        if (IsPersistableLyricsResult(result))
+        {
+            _assetCache?.SetJson(AssetCacheCategory.Lyrics, diskKey, result, AssetCacheService.LyricsTtl);
+        }
+
         return result;
     }
+
+    private static bool IsPersistableLyricsResult(LyricsResult result) =>
+        result.Status is LyricsStatus.Synced or LyricsStatus.Plain or LyricsStatus.Instrumental;
 
     public Task<LyricsResult> GetLyricsAsync(
         string title,
@@ -727,6 +783,12 @@ public sealed partial class LyricsService : IDisposable
 
     public void Dispose()
     {
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared -= AssetCache_CacheCleared;
+        }
+
+        ClearMemoryCache();
         _httpClient.Dispose();
         _lyricsPlusHttpClient?.Dispose();
     }

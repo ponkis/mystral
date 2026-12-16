@@ -19,6 +19,7 @@ public sealed partial class AnimatedArtworkService : IDisposable
     private const int PreferredVideoDimension = 768;
     private const long MaximumDownloadBytes = 40 * 1024 * 1024;
     private const int MaximumCachedFiles = 24;
+    private const int MaximumEphemeralFiles = 2;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -26,31 +27,65 @@ public sealed partial class AnimatedArtworkService : IDisposable
     };
 
     private readonly HttpClient _httpClient;
+    private readonly AssetCacheService? _assetCache;
+    private readonly object _cacheSync = new();
     private readonly Dictionary<string, string?> _cache = new(StringComparer.Ordinal);
     private readonly string _cacheDirectory;
+    private readonly string _ephemeralSessionDirectory;
 
-    public AnimatedArtworkService()
-        : this(new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(75)
-        })
+    public AnimatedArtworkService(AssetCacheService? assetCache = null)
+        : this(
+            new HttpClient
+            {
+                Timeout = TimeSpan.FromSeconds(75)
+            },
+            cacheDirectory: null,
+            assetCache: assetCache)
     {
     }
 
-    internal AnimatedArtworkService(HttpClient httpClient, string? cacheDirectory = null)
+    internal AnimatedArtworkService(
+        HttpClient httpClient,
+        string? cacheDirectory = null,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient;
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
-        if (cacheDirectory is null)
+        _assetCache = assetCache;
+        _ephemeralSessionDirectory = Path.Combine(
+            AppMetadata.TemporaryDirectory,
+            "animated-artwork-session");
+
+        if (_assetCache is not null)
         {
-            // Remuxed covers are regenerable, so they live in temp where Windows
-            // disk cleanup can reclaim them instead of growing LocalAppData.
+            _cacheDirectory = _assetCache.GetCategoryDirectory(AssetCacheCategory.AnimatedCovers);
+            _assetCache.CacheCleared += AssetCache_CacheCleared;
+        }
+        else if (cacheDirectory is null)
+        {
+            // Standalone fallback when no unified AssetCacheService is attached.
             _cacheDirectory = Path.Combine(AppMetadata.TemporaryDirectory, "animated-artwork");
             CleanUpLegacyCacheDirectory();
         }
         else
         {
             _cacheDirectory = cacheDirectory;
+        }
+    }
+
+    public void ClearMemoryCache()
+    {
+        lock (_cacheSync)
+        {
+            _cache.Clear();
+        }
+    }
+
+    private void AssetCache_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        if (e.Contains(AssetCacheCategory.AnimatedCovers))
+        {
+            ClearMemoryCache();
         }
     }
 
@@ -100,23 +135,80 @@ public sealed partial class AnimatedArtworkService : IDisposable
             return null;
         }
 
-        if (_cache.TryGetValue(key, out var cached))
+        lock (_cacheSync)
         {
-            return cached is not null && File.Exists(cached) ? cached : null;
+            if (_cache.TryGetValue(key, out var cached))
+            {
+                if (cached is null)
+                {
+                    return null;
+                }
+
+                if (File.Exists(cached))
+                {
+                    return cached;
+                }
+
+                _cache.Remove(key);
+            }
         }
 
-        var cachedFile = GetCacheFilePath(key);
-        if (File.Exists(cachedFile))
+        string cachedFile;
+        var useAssetCache = _assetCache is not null && _assetCache.IsEnabled;
+        var useEphemeralSession = _assetCache is not null && !_assetCache.IsEnabled;
+
+        if (useAssetCache)
         {
-            TouchCacheFile(cachedFile);
-            _cache[key] = cachedFile;
-            return cachedFile;
+            if (_assetCache!.TryGetAnimatedCoverFilePath(key, out var diskPath))
+            {
+                lock (_cacheSync)
+                {
+                    _cache[key] = diskPath;
+                }
+
+                return diskPath;
+            }
+
+            cachedFile = _assetCache.GetAnimatedCoverFilePath(key);
+        }
+        else if (useEphemeralSession)
+        {
+            cachedFile = GetCacheFilePath(_ephemeralSessionDirectory, key);
+            if (File.Exists(cachedFile))
+            {
+                TouchCacheFile(cachedFile);
+                lock (_cacheSync)
+                {
+                    _cache[key] = cachedFile;
+                }
+
+                return cachedFile;
+            }
+        }
+        else
+        {
+            cachedFile = GetCacheFilePath(_cacheDirectory, key);
+            if (File.Exists(cachedFile))
+            {
+                TouchCacheFile(cachedFile);
+                lock (_cacheSync)
+                {
+                    _cache[key] = cachedFile;
+                }
+
+                return cachedFile;
+            }
         }
 
         string? result;
         try
         {
-            result = await FetchAnimatedArtworkAsync(snapshot, cachedFile, cancellationToken);
+            result = await FetchAnimatedArtworkAsync(
+                snapshot,
+                cachedFile,
+                useAssetCache,
+                useEphemeralSession,
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -129,13 +221,19 @@ public sealed partial class AnimatedArtworkService : IDisposable
             return null;
         }
 
-        _cache[key] = result;
+        lock (_cacheSync)
+        {
+            _cache[key] = result;
+        }
+
         return result;
     }
 
     private async Task<string?> FetchAnimatedArtworkAsync(
         MediaSnapshot snapshot,
         string cacheFilePath,
+        bool useAssetCache,
+        bool useEphemeralSession,
         CancellationToken cancellationToken)
     {
         var searchUrl = "https://artwork.m8tec.top/api/v1/artwork/search"
@@ -171,7 +269,12 @@ public sealed partial class AnimatedArtworkService : IDisposable
             return null;
         }
 
-        return await DownloadVideoAsync(videoUri, cacheFilePath, cancellationToken);
+        return await DownloadVideoAsync(
+            videoUri,
+            cacheFilePath,
+            useAssetCache,
+            useEphemeralSession,
+            cancellationToken);
     }
 
     internal static Uri? SelectStreamVariantUri(string masterPlaylist, Uri masterUri)
@@ -263,9 +366,15 @@ public sealed partial class AnimatedArtworkService : IDisposable
         return videoUri;
     }
 
-    private async Task<string?> DownloadVideoAsync(Uri videoUri, string cacheFilePath, CancellationToken cancellationToken)
+    private async Task<string?> DownloadVideoAsync(
+        Uri videoUri,
+        string cacheFilePath,
+        bool useAssetCache,
+        bool useEphemeralSession,
+        CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(_cacheDirectory);
+        var targetDirectory = Path.GetDirectoryName(cacheFilePath) ?? _cacheDirectory;
+        Directory.CreateDirectory(targetDirectory);
         var tempPath = cacheFilePath + ".tmp";
         try
         {
@@ -307,7 +416,19 @@ public sealed partial class AnimatedArtworkService : IDisposable
                 return null;
             }
 
-            PruneCacheDirectory();
+            if (useAssetCache)
+            {
+                _assetCache!.RecordExternalFileWritten(AssetCacheCategory.AnimatedCovers, cacheFilePath);
+            }
+            else if (useEphemeralSession)
+            {
+                PruneDirectory(_ephemeralSessionDirectory, MaximumEphemeralFiles);
+            }
+            else
+            {
+                PruneDirectory(_cacheDirectory, MaximumCachedFiles);
+            }
+
             return cacheFilePath;
         }
         finally
@@ -337,7 +458,9 @@ public sealed partial class AnimatedArtworkService : IDisposable
         try
         {
             var sourceFile = await StorageFile.GetFileFromPathAsync(sourcePath);
-            var targetFolder = await StorageFolder.GetFolderFromPathAsync(_cacheDirectory);
+            var targetDirectory = Path.GetDirectoryName(targetPath) ?? _cacheDirectory;
+            Directory.CreateDirectory(targetDirectory);
+            var targetFolder = await StorageFolder.GetFolderFromPathAsync(targetDirectory);
             var targetFile = await targetFolder.CreateFileAsync(
                 Path.GetFileName(targetPath),
                 CreationCollisionOption.ReplaceExisting);
@@ -374,10 +497,10 @@ public sealed partial class AnimatedArtworkService : IDisposable
         }
     }
 
-    private string GetCacheFilePath(string key)
+    private static string GetCacheFilePath(string directory, string key)
     {
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-        return Path.Combine(_cacheDirectory, hash[..32].ToLowerInvariant() + "-v2.mp4");
+        return Path.Combine(directory, hash[..32].ToLowerInvariant() + "-v2.mp4");
     }
 
     private static void TouchCacheFile(string path)
@@ -391,14 +514,14 @@ public sealed partial class AnimatedArtworkService : IDisposable
         }
     }
 
-    private void PruneCacheDirectory()
+    private static void PruneDirectory(string directory, int maxFiles)
     {
         try
         {
-            var files = new DirectoryInfo(_cacheDirectory)
+            var files = new DirectoryInfo(directory)
                 .GetFiles("*.mp4")
                 .OrderByDescending(file => file.LastWriteTimeUtc)
-                .Skip(MaximumCachedFiles);
+                .Skip(maxFiles);
             foreach (var file in files)
             {
                 try
@@ -433,6 +556,23 @@ public sealed partial class AnimatedArtworkService : IDisposable
 
     public void Dispose()
     {
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared -= AssetCache_CacheCleared;
+        }
+
+        ClearMemoryCache();
+        try
+        {
+            if (Directory.Exists(_ephemeralSessionDirectory))
+            {
+                Directory.Delete(_ephemeralSessionDirectory, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
         _httpClient.Dispose();
     }
 }

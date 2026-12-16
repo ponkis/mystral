@@ -44,6 +44,8 @@ public sealed class GlobeTrackRatingCard : Border
     private readonly BusyWheelImage _savingWheel;
     private readonly TextBlock _hintText;
     private readonly TextBlock _clearLinkHost;
+    private readonly Grid _errorRow;
+    private readonly Image _errorIcon;
     private readonly TextBlock _errorText;
     private readonly DistributionBarRow[] _barRows = new DistributionBarRow[GlobeRatingSummary.MaxStars];
 
@@ -52,6 +54,7 @@ public sealed class GlobeTrackRatingCard : Border
     private bool _isBusy;
     private string _restrictionMessage = string.Empty;
     private string _errorMessage = string.Empty;
+    private LoadingStatusIcon _errorIconKind = LoadingStatusIcon.Error;
     private string _entityLabel = "track";
 
     public GlobeTrackRatingCard()
@@ -180,15 +183,38 @@ public sealed class GlobeTrackRatingCard : Border
         hintRow.Children.Add(_clearLinkHost);
         leftPanel.Children.Add(hintRow);
 
-        _errorText = new TextBlock
+        _errorRow = new Grid
         {
             Margin = new Thickness(0, 4, 0, 0),
-            FontSize = 11,
-            Foreground = ErrorTextBrush,
-            TextWrapping = TextWrapping.Wrap,
             Visibility = Visibility.Collapsed
         };
-        leftPanel.Children.Add(_errorText);
+        _errorRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _errorRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        _errorIcon = new Image
+        {
+            Width = 16,
+            Height = 16,
+            Margin = new Thickness(0, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Top,
+            Stretch = Stretch.None,
+            IsHitTestVisible = false,
+            Visibility = Visibility.Collapsed
+        };
+        RenderOptions.SetBitmapScalingMode(_errorIcon, BitmapScalingMode.NearestNeighbor);
+        Grid.SetColumn(_errorIcon, 0);
+        _errorRow.Children.Add(_errorIcon);
+
+        _errorText = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 11,
+            Foreground = ErrorTextBrush,
+            TextWrapping = TextWrapping.Wrap
+        };
+        Grid.SetColumn(_errorText, 1);
+        _errorRow.Children.Add(_errorText);
+        leftPanel.Children.Add(_errorRow);
 
         Grid.SetColumn(leftPanel, 0);
         rootGrid.Children.Add(leftPanel);
@@ -237,7 +263,8 @@ public sealed class GlobeTrackRatingCard : Border
         string restrictionMessage = "",
         string errorMessage = "",
         bool animateBars = true,
-        string entityLabel = "track")
+        string entityLabel = "track",
+        LoadingStatusIcon errorIcon = LoadingStatusIcon.Error)
     {
         ArgumentNullException.ThrowIfNull(summary);
         _summary = summary;
@@ -245,6 +272,7 @@ public sealed class GlobeTrackRatingCard : Border
         _isBusy = isBusy;
         _restrictionMessage = restrictionMessage?.Trim() ?? string.Empty;
         _errorMessage = errorMessage?.Trim() ?? string.Empty;
+        _errorIconKind = errorIcon;
         _entityLabel = string.IsNullOrWhiteSpace(entityLabel) ? "track" : entityLabel.Trim();
         ApplyState(animateBars);
     }
@@ -395,12 +423,24 @@ public sealed class GlobeTrackRatingCard : Border
         if (!string.IsNullOrWhiteSpace(_errorMessage))
         {
             _errorText.Text = _errorMessage;
-            _errorText.Visibility = Visibility.Visible;
+            var statusIcon = LoadingVeilAssets.GetStatusIcon(_errorIconKind);
+            if (statusIcon is not null)
+            {
+                _errorIcon.Source = statusIcon;
+                _errorIcon.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _errorIcon.Visibility = Visibility.Collapsed;
+            }
+
+            _errorRow.Visibility = Visibility.Visible;
         }
         else
         {
             _errorText.Text = string.Empty;
-            _errorText.Visibility = Visibility.Collapsed;
+            _errorIcon.Visibility = Visibility.Collapsed;
+            _errorRow.Visibility = Visibility.Collapsed;
         }
 
         for (var star = 1; star <= GlobeRatingSummary.MaxStars; star++)

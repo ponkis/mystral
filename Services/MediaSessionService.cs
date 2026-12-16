@@ -12,8 +12,10 @@ public sealed class MediaSessionService : IDisposable
 {
     private const int MaxArtworkDecodePixelWidth = 1536;
     private const int MaxOnlineCoverArtCacheEntries = 64;
+    private const int MaxCachedOnlineCoverArtBytes = 20 * 1024 * 1024;
     private static readonly TimeSpan OnlineCoverArtSettleDelay = TimeSpan.FromMilliseconds(600);
 
+    private readonly AssetCacheService? _assetCache;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly object _sourceFilterSync = new();
     private readonly Dictionary<string, (string DisplayName, string TargetPath)> _resolvedAppInfo =
@@ -31,6 +33,61 @@ public sealed class MediaSessionService : IDisposable
     private string _onlineCoverArtPendingKey = string.Empty;
     private CancellationTokenSource? _onlineCoverArtCts;
     private bool _disposed;
+
+    public MediaSessionService(AssetCacheService? assetCache = null)
+    {
+        _assetCache = assetCache;
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared += AssetCache_CacheCleared;
+        }
+    }
+
+    public void ClearOnlineCoverArtCache()
+    {
+        lock (_onlineCoverArtSync)
+        {
+            _onlineCoverArtCache.Clear();
+            _onlineCoverArtCacheOrder.Clear();
+            _onlineCoverArtPendingKey = string.Empty;
+            _onlineCoverArtCts?.Cancel();
+            _onlineCoverArtCts?.Dispose();
+            _onlineCoverArtCts = null;
+        }
+    }
+
+    /// <summary>
+    /// Returns a previously cached online cover URL for the given snapshot, if any.
+    /// </summary>
+    public string? TryGetCachedOnlineCoverArtUrl(MediaSnapshot snapshot)
+    {
+        if (_assetCache is not { IsEnabled: true })
+        {
+            return null;
+        }
+
+        var lookup = AppleMusicMediaMetadata.NormalizeLyricsLookup(snapshot);
+        var key = CreateOnlineCoverArtKey(lookup);
+        if (key.Length == 0)
+        {
+            return null;
+        }
+
+        var entry = _assetCache.TryGetIndexJson<CachedOnlineCoverRef>(
+            AssetCacheCategory.AlbumCovers,
+            BuildOnlineCoverRefKey(key));
+        return entry is not null && !string.IsNullOrWhiteSpace(entry.ImageUrl)
+            ? entry.ImageUrl
+            : null;
+    }
+
+    private void AssetCache_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        if (e.Contains(AssetCacheCategory.AlbumCovers))
+        {
+            ClearOnlineCoverArtCache();
+        }
+    }
 
     public event EventHandler<MediaSnapshot>? SnapshotChanged;
 
@@ -513,14 +570,16 @@ public sealed class MediaSessionService : IDisposable
                     ? snapshot with
                     {
                         OnlineCoverArtUrl = cached.OnlineUrl,
-                        OnlineCoverArtResolved = true
+                        OnlineCoverArtResolved = true,
+                        CoverArtFailureIcon = cached.FailureIcon
                     }
                     : snapshot with
                     {
                         CoverArt = cached.Image,
                         CoverArtFingerprint = cached.Fingerprint,
                         OnlineCoverArtUrl = cached.OnlineUrl,
-                        OnlineCoverArtResolved = true
+                        OnlineCoverArtResolved = true,
+                        CoverArtFailureIcon = LoadingStatusIcon.None
                     };
             }
 
@@ -569,31 +628,51 @@ public sealed class MediaSessionService : IDisposable
         CoverArtResult result;
         try
         {
-            await Task.Delay(OnlineCoverArtSettleDelay, cancellationToken);
-            var lookupResult = await provider(lookup, cancellationToken);
-            if (lookupResult is { HasImageBytes: true })
+            var diskCached = TryReadDiskOnlineCoverArt(key);
+            if (diskCached is { } hit)
             {
-                var decoded = DecodeCoverArt(lookupResult.Data!);
-                result = decoded with { OnlineUrl = lookupResult.ImageUrl ?? string.Empty };
-            }
-            else if (lookupResult is { HasImageUrl: true })
-            {
-                result = new CoverArtResult(null, string.Empty, lookupResult.ImageUrl);
+                result = hit;
             }
             else
             {
-                result = CoverArtResult.Empty;
+                await Task.Delay(OnlineCoverArtSettleDelay, cancellationToken);
+                var lookupResult = await provider(lookup, cancellationToken);
+                if (lookupResult is { HasImageBytes: true })
+                {
+                    var decoded = DecodeCoverArt(lookupResult.Data!);
+                    result = decoded with
+                    {
+                        OnlineUrl = lookupResult.ImageUrl ?? string.Empty,
+                        FailureIcon = decoded.Image is null ? LoadingStatusIcon.Error : LoadingStatusIcon.None
+                    };
+                    if (decoded.Image is not null)
+                    {
+                        WriteDiskOnlineCoverArt(key, lookupResult);
+                    }
+                }
+                else if (lookupResult is { HasImageUrl: true })
+                {
+                    result = new CoverArtResult(null, string.Empty, lookupResult.ImageUrl);
+                }
+                else
+                {
+                    result = CoverArtResult.Empty;
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return;
         }
-        catch
+        catch (Exception ex)
         {
             // Online art is optional; remember the miss so polling does not retry
             // the lookup, and keep showing the media session thumbnail.
-            result = CoverArtResult.Empty;
+            result = new CoverArtResult(
+                null,
+                string.Empty,
+                string.Empty,
+                LoadingFailureClassifier.ClassifyException(ex));
         }
 
         lock (_onlineCoverArtSync)
@@ -787,17 +866,88 @@ public sealed class MediaSessionService : IDisposable
         }
     }
 
+    private CoverArtResult? TryReadDiskOnlineCoverArt(string key)
+    {
+        if (_assetCache is not { IsEnabled: true } || string.IsNullOrWhiteSpace(key))
+        {
+            return null;
+        }
+
+        var coverRef = _assetCache.TryGetIndexJson<CachedOnlineCoverRef>(
+            AssetCacheCategory.AlbumCovers,
+            BuildOnlineCoverRefKey(key));
+        if (coverRef is null || string.IsNullOrWhiteSpace(coverRef.BlobKey))
+        {
+            return null;
+        }
+
+        var bytes = _assetCache.TryGetBytes(
+            AssetCacheCategory.AlbumCovers,
+            coverRef.BlobKey,
+            MaxCachedOnlineCoverArtBytes);
+        if (bytes is not { Length: > 0 })
+        {
+            return null;
+        }
+
+        var decoded = DecodeCoverArt(bytes);
+        if (decoded.Image is null)
+        {
+            return null;
+        }
+
+        return decoded with { OnlineUrl = coverRef.ImageUrl ?? string.Empty };
+    }
+
+    private void WriteDiskOnlineCoverArt(string key, OnlineCoverArtLookupResult lookupResult)
+    {
+        if (_assetCache is not { IsEnabled: true }
+            || string.IsNullOrWhiteSpace(key)
+            || lookupResult.Data is not { Length: > 0 }
+            || lookupResult.Data.Length > MaxCachedOnlineCoverArtBytes)
+        {
+            return;
+        }
+
+        var imageUrl = lookupResult.ImageUrl?.Trim() ?? string.Empty;
+        var blobKey = imageUrl.Length > 0
+            ? $"cover-blob:{imageUrl}"
+            : $"cover-blob:track:{key}";
+
+        _assetCache.SetBytes(
+            AssetCacheCategory.AlbumCovers,
+            blobKey,
+            lookupResult.Data,
+            AssetCacheService.AlbumCoverTtl);
+        _assetCache.SetIndexJson(
+            AssetCacheCategory.AlbumCovers,
+            BuildOnlineCoverRefKey(key),
+            new CachedOnlineCoverRef(blobKey, imageUrl, lookupResult.Source ?? string.Empty),
+            AssetCacheService.AlbumCoverTtl);
+    }
+
+    private static string BuildOnlineCoverRefKey(string key) =>
+        $"online-cover:{key}";
+
+    private sealed record CachedOnlineCoverRef(string BlobKey, string ImageUrl, string Source);
+
     private readonly record struct CoverArtResult(
         BitmapImage? Image,
         string Fingerprint,
-        string OnlineUrl = "")
+        string OnlineUrl = "",
+        LoadingStatusIcon FailureIcon = LoadingStatusIcon.None)
     {
-        public static CoverArtResult Empty { get; } = new(null, string.Empty, string.Empty);
+        public static CoverArtResult Empty { get; } = new(null, string.Empty, string.Empty, LoadingStatusIcon.None);
     }
 
     public void Dispose()
     {
         _disposed = true;
+
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared -= AssetCache_CacheCleared;
+        }
 
         if (_manager is not null)
         {

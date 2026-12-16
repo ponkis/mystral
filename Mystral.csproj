@@ -54,6 +54,8 @@
     <Content Include="Resources\Audio\*.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <EmbeddedResource Include="Resources\Help\MystralBurnGuide.chm"
+                      LogicalName="Mystral.Resources.Help.MystralBurnGuide.chm" />
     <None Update="LICENSE"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"

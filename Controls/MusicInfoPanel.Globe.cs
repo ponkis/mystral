@@ -29,7 +29,6 @@ public partial class MusicInfoPanel
     private static readonly ImageSource? GlobeOfflineFrameSource = TryLoadBundledGlobeImage("XLFrameOffline.png");
     private static readonly BitmapSource? GlobePlaceholderAvatarSource = TryLoadBundledGlobeImage("placeholder_pfp.png");
     private static readonly ImageSource? GlobePlaceholderAvatarGrayscaleSource = LoadingVeilAssets.CreateGrayscale(GlobePlaceholderAvatarSource);
-    private static readonly ImageSource? GlobeWarningIconSource = TryLoadBundledGlobeImage("WarningIcon.png");
 
     private readonly Dictionary<string, GlobeMusicInfo> _globeMusicCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _globeMusicCacheOrder = new();
@@ -159,7 +158,9 @@ public partial class MusicInfoPanel
                 page.Info = null;
                 page.IsOffline = false;
                 page.LoadError = string.Empty;
+                page.LoadErrorIcon = LoadingStatusIcon.None;
                 page.RatingError = string.Empty;
+                page.RatingErrorIcon = LoadingStatusIcon.None;
             }
 
             if (_showingGlobeFallbackTrackPage)
@@ -170,7 +171,7 @@ public partial class MusicInfoPanel
                 _globeTrackPage.RatingCard = null;
                 if (_trackLookupFailure is { } failure)
                 {
-                    SetTrackStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
+                    SetTrackStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
                 }
                 else
                 {
@@ -449,7 +450,9 @@ public partial class MusicInfoPanel
         if (isNewTarget)
         {
             page.RatingError = string.Empty;
+            page.RatingErrorIcon = LoadingStatusIcon.None;
             page.LoadError = string.Empty;
+            page.LoadErrorIcon = LoadingStatusIcon.None;
             page.Info = _globeMusicCache.TryGetValue(targetKey, out var cached) ? cached : null;
         }
         else if (!force && page.Info is not null && !page.IsOffline && string.IsNullOrWhiteSpace(page.LoadError))
@@ -463,6 +466,7 @@ public partial class MusicInfoPanel
             page.IsLoading = false;
             page.IsOffline = true;
             page.LoadError = string.Empty;
+            page.LoadErrorIcon = LoadingStatusIcon.Warning;
             RefreshGlobeSlot(page);
             return;
         }
@@ -475,6 +479,7 @@ public partial class MusicInfoPanel
         page.IsLoading = true;
         page.IsOffline = false;
         page.LoadError = string.Empty;
+        page.LoadErrorIcon = LoadingStatusIcon.None;
         RefreshGlobeSlot(page);
 
         bool IsStillCurrent() =>
@@ -496,6 +501,7 @@ public partial class MusicInfoPanel
             page.IsLoading = false;
             page.IsOffline = false;
             page.LoadError = string.Empty;
+            page.LoadErrorIcon = LoadingStatusIcon.None;
             page.Info = info;
             CacheGlobeMusicInfo(targetKey, info);
             RefreshGlobeSlot(page);
@@ -538,6 +544,7 @@ public partial class MusicInfoPanel
             page.IsLoading = false;
             page.IsOffline = true;
             page.LoadError = string.Empty;
+            page.LoadErrorIcon = LoadingStatusIcon.Warning;
             RefreshGlobeSlot(page);
         }
         catch (GlobeApiException ex)
@@ -549,9 +556,10 @@ public partial class MusicInfoPanel
 
             page.IsLoading = false;
             page.LoadError = ex.Message;
+            page.LoadErrorIcon = LoadingFailureClassifier.ClassifyException(ex);
             RefreshGlobeSlot(page);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             if (!IsStillCurrent())
             {
@@ -560,6 +568,7 @@ public partial class MusicInfoPanel
 
             page.IsLoading = false;
             page.LoadError = "globe couldn't load ratings right now.";
+            page.LoadErrorIcon = LoadingFailureClassifier.ClassifyException(ex);
             RefreshGlobeSlot(page);
         }
     }
@@ -594,6 +603,7 @@ public partial class MusicInfoPanel
         var generation = ++page.RateGeneration;
         page.IsSubmitting = true;
         page.RatingError = string.Empty;
+        page.RatingErrorIcon = LoadingStatusIcon.None;
         UpdateGlobeRatingCardInPlace(page, animateBars: false);
 
         bool IsStillCurrent() =>
@@ -615,6 +625,7 @@ public partial class MusicInfoPanel
             page.IsSubmitting = false;
             page.IsOffline = false;
             page.RatingError = string.Empty;
+            page.RatingErrorIcon = LoadingStatusIcon.None;
             page.Info = page.Info is { } existing
                 ? existing with
                 {
@@ -675,6 +686,7 @@ public partial class MusicInfoPanel
             page.IsSubmitting = false;
             page.IsOffline = true;
             page.RatingError = "globe is offline right now. Try again when connected.";
+            page.RatingErrorIcon = LoadingStatusIcon.Warning;
             if (!UpdateGlobeRatingCardInPlace(page, animateBars: false))
             {
                 RefreshGlobeSlot(page);
@@ -697,10 +709,12 @@ public partial class MusicInfoPanel
                 };
                 CacheGlobeMusicInfo(targetKey, page.Info);
                 page.RatingError = string.Empty;
+                page.RatingErrorIcon = LoadingStatusIcon.None;
             }
             else
             {
                 page.RatingError = ex.Message;
+                page.RatingErrorIcon = LoadingFailureClassifier.ClassifyException(ex);
             }
 
             if (!UpdateGlobeRatingCardInPlace(page, animateBars: false))
@@ -708,7 +722,7 @@ public partial class MusicInfoPanel
                 RefreshGlobeSlot(page);
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             if (!IsStillCurrent())
             {
@@ -717,6 +731,7 @@ public partial class MusicInfoPanel
 
             page.IsSubmitting = false;
             page.RatingError = "Couldn't save your rating right now.";
+            page.RatingErrorIcon = LoadingFailureClassifier.ClassifyException(ex);
             if (!UpdateGlobeRatingCardInPlace(page, animateBars: false))
             {
                 RefreshGlobeSlot(page);
@@ -763,7 +778,8 @@ public partial class MusicInfoPanel
                 restrictionMessage: restrictionMessage,
                 errorMessage: page.RatingError,
                 animateBars: false,
-                entityLabel: page.EntityLabel);
+                entityLabel: page.EntityLabel,
+                errorIcon: page.RatingErrorIcon);
             page.RatingCard = card;
             page.Slot.Children.Add(card);
 
@@ -783,13 +799,19 @@ public partial class MusicInfoPanel
                 page,
                 page.Slot,
                 "globe is offline. Ratings and stats will load when connected.",
+                LoadingStatusIcon.Warning,
                 showRetry: true);
             return;
         }
 
         if (!string.IsNullOrWhiteSpace(page.LoadError))
         {
-            AddGlobeStatusCard(page, page.Slot, page.LoadError, showRetry: true);
+            AddGlobeStatusCard(
+                page,
+                page.Slot,
+                page.LoadError,
+                page.LoadErrorIcon != LoadingStatusIcon.None ? page.LoadErrorIcon : LoadingStatusIcon.Error,
+                showRetry: true);
         }
     }
 
@@ -808,7 +830,8 @@ public partial class MusicInfoPanel
             restrictionMessage: GetGlobeRestrictionMessage(page, info),
             errorMessage: page.RatingError,
             animateBars: animateBars,
-            entityLabel: page.EntityLabel);
+            entityLabel: page.EntityLabel,
+            errorIcon: page.RatingErrorIcon);
         return true;
     }
 
@@ -827,28 +850,34 @@ public partial class MusicInfoPanel
         return string.Empty;
     }
 
-    private void AddGlobeStatusCard(GlobePageState page, Panel panel, string message, bool showRetry)
+    private void AddGlobeStatusCard(
+        GlobePageState page,
+        Panel panel,
+        string message,
+        LoadingStatusIcon statusIcon,
+        bool showRetry)
     {
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        if (GlobeWarningIconSource is not null)
+        var iconSource = LoadingVeilAssets.GetStatusIcon(statusIcon);
+        if (iconSource is not null)
         {
-            var warningIcon = new Image
+            var iconImage = new Image
             {
                 Width = 16,
                 Height = 16,
                 Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Stretch = Stretch.None,
-                Source = GlobeWarningIconSource,
+                Source = iconSource,
                 IsHitTestVisible = false
             };
-            RenderOptions.SetBitmapScalingMode(warningIcon, BitmapScalingMode.NearestNeighbor);
-            Grid.SetColumn(warningIcon, 0);
-            row.Children.Add(warningIcon);
+            RenderOptions.SetBitmapScalingMode(iconImage, BitmapScalingMode.NearestNeighbor);
+            Grid.SetColumn(iconImage, 0);
+            row.Children.Add(iconImage);
         }
 
         var messageBlock = new TextBlock
@@ -1291,12 +1320,21 @@ public partial class MusicInfoPanel
                 }
 
                 BitmapSource? decoded = null;
+                var failureIcon = LoadingStatusIcon.None;
                 try
                 {
-                    var bytes = await globeService.DownloadAvatarBytesAsync(item.Url, cts.Token);
-                    if (bytes is { Length: > 0 } && IsStillCurrent())
+                    var fetchResult = await globeService.DownloadAvatarWithOutcomeAsync(item.Url, cts.Token);
+                    if (fetchResult.Value is { Length: > 0 } && IsStillCurrent())
                     {
-                        decoded = await Task.Run(() => DecodeGlobeFanAvatar(bytes), cts.Token);
+                        decoded = await Task.Run(() => DecodeGlobeFanAvatar(fetchResult.Value), cts.Token);
+                        if (decoded is null)
+                        {
+                            failureIcon = LoadingStatusIcon.Error;
+                        }
+                    }
+                    else if (fetchResult.FailureIcon != LoadingStatusIcon.None)
+                    {
+                        failureIcon = fetchResult.FailureIcon;
                     }
                 }
                 catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -1307,9 +1345,10 @@ public partial class MusicInfoPanel
                 {
                     throw;
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
                     decoded = null;
+                    failureIcon = LoadingFailureClassifier.ClassifyException(ex);
                 }
 
                 if (!IsStillCurrent())
@@ -1329,9 +1368,16 @@ public partial class MusicInfoPanel
                         CacheGlobeFanAvatar(item.Url, decoded);
                         item.TargetImage.Source = decoded;
                         item.TargetImage.Opacity = 1;
+                        item.Veil.Reveal(animate: true);
                     }
-
-                    item.Veil.Reveal(animate: true);
+                    else if (failureIcon != LoadingStatusIcon.None)
+                    {
+                        item.Veil.RevealWithFailure(failureIcon, animate: true);
+                    }
+                    else
+                    {
+                        item.Veil.Reveal(animate: true);
+                    }
                 });
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -1661,7 +1707,9 @@ public partial class MusicInfoPanel
         public bool IsSubmitting { get; set; }
         public bool IsOffline { get; set; }
         public string LoadError { get; set; } = string.Empty;
+        public LoadingStatusIcon LoadErrorIcon { get; set; } = LoadingStatusIcon.None;
         public string RatingError { get; set; } = string.Empty;
+        public LoadingStatusIcon RatingErrorIcon { get; set; } = LoadingStatusIcon.None;
         public StackPanel? Slot { get; set; }
         public GlobeTrackRatingCard? RatingCard { get; set; }
 
@@ -1693,7 +1741,9 @@ public partial class MusicInfoPanel
             Info = null;
             IsOffline = false;
             LoadError = string.Empty;
+            LoadErrorIcon = LoadingStatusIcon.None;
             RatingError = string.Empty;
+            RatingErrorIcon = LoadingStatusIcon.None;
             Slot = null;
             RatingCard = null;
         }

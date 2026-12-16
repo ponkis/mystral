@@ -1,0 +1,88 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>Smart Metadata &amp; Lyrics Lookup</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head>
+<body>
+<div class="banner">
+    <h1>Smart Metadata &amp; Lyrics Lookup</h1>
+    <p class="subtitle">The more details you enter, the more precisely Mystral matches your exact release.</p>
+</div>
+<div class="content">
+    <h2 class="first">More Input = More Precision</h2>
+    <p>
+        Clicking <strong>Fetch song data</strong> searches <strong>MusicBrainz</strong> for official recording and release metadata,
+        downloads front cover and disc artwork from the <strong>Cover Art Archive</strong>, and fetches plain and synchronized lyrics.
+        Every field you supply helps narrow down the exact song, edition, year, and artwork.
+    </p>
+
+    <table>
+        <tr>
+            <th style="width: 24%;">Field</th>
+            <th>How It Improves Lookup Precision</th>
+        </tr>
+        <tr>
+            <td><strong>Title</strong></td>
+            <td>Primary song name. Handles featured-artist suffixes, punctuation, and missing accents automatically.</td>
+        </tr>
+        <tr>
+            <td><strong>Artist</strong></td>
+            <td>Separates songs with identical titles and matches both historical credits and renamed artist entries.</td>
+        </tr>
+        <tr>
+            <td><strong>Album</strong></td>
+            <td>Targets the specific album or single instead of compilations or greatest-hits collections.</td>
+        </tr>
+        <tr>
+            <td><strong>Year</strong></td>
+            <td>Distinguishes original releases from later remasters, reissues, or anniversary editions.</td>
+        </tr>
+        <tr>
+            <td><strong>Track # &amp; Total</strong></td>
+            <td>Pinpoints exact tracklists (for example, track 4 of 10 on the standard CD vs. track 4 of 16 on a deluxe edition).</td>
+        </tr>
+        <tr>
+            <td><strong>Genre</strong></td>
+            <td>Helps disambiguate common titles across different styles and tags.</td>
+        </tr>
+        <tr>
+            <td><strong>File Duration &amp; ISRC</strong></td>
+            <td>Read automatically from the audio file in the background to verify exact takes and recording lengths.</td>
+        </tr>
+    </table>
+
+    <div class="tip">
+        <div class="tip-title">You don't even need the song title!</div>
+        If a file is untitled, combine what you know &mdash; for example <strong>Artist + Album + Track #</strong>,
+        <strong>Album + Track #</strong>, or <strong>Artist + Album</strong> (paired automatically with the audio file's duration).
+        Mystral can identify the song, fill in the title and remaining tags, and fetch matching lyrics.
+    </div>
+
+    <h2>Graceful Fallback</h2>
+    <p>
+        Mystral queries with your full set of supplied fields first for maximum accuracy.
+        If a specific tag spelling, reissue year, or edition suffix has no exact hit &mdash; or if an embedded ISRC
+        is missing from MusicBrainz or contradicts fields you manually edited &mdash; Mystral automatically widens the search
+        and ranks all returned recordings and releases against every field you entered.
+    </p>
+
+    <h2>Configuring Burn Lyrics Providers</h2>
+    <p>
+        Open <strong>Settings &rarr; Behavior &rarr; Burn lyrics</strong> to choose how lyrics are searched during a fetch:
+    </p>
+    <ul>
+        <li><strong>Auto (MusicBrainz + best lyrics)</strong> <em>(default)</em>: refines metadata on MusicBrainz first, then fetches from LyricsPlus (Apple Music) with LRCLIB fallback.</li>
+        <li><strong>MusicBrainz + LyricsPlus</strong> or <strong>MusicBrainz + LRCLIB</strong>: refines on MusicBrainz first, then queries only that lyrics source.</li>
+        <li><strong>LyricsPlus</strong> or <strong>LRCLIB</strong> (direct): searches lyrics directly using the details currently typed in the Burn Editor.</li>
+    </ul>
+
+    <div class="nav-links">
+        <strong>Next:</strong> <a href="details.htm">Editing Track Details &amp; Preview</a> &nbsp;|&nbsp;
+        <a href="welcome.htm">Back to Welcome</a>
+    </div>
+</div>
+</body>
+</html>

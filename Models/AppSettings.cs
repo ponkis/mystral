@@ -12,6 +12,7 @@ public sealed record class AppSettings
     public ListenBrainzSettings ListenBrainz { get; set; } = new();
     public DiscordRichPresenceSettings DiscordRichPresence { get; set; } = new();
     public MediaSourceSettings MediaSource { get; set; } = new();
+    public AssetCacheSettings Cache { get; set; } = new();
 }
 
 public sealed record class LastFmCredentials
@@ -98,6 +99,12 @@ public sealed record class BehaviorSettings
     public PlayerLyricsProvider PlayerLyricsProvider { get; set; } = PlayerLyricsProvider.Auto;
 
     public BurnLyricsProvider BurnLyricsProvider { get; set; } = BurnLyricsProvider.MusicBrainzAssisted;
+
+    /// <summary>
+    /// Tracks whether the user has already been shown the first-time Burn Mode
+    /// welcome guide (Microsoft HTML Help).
+    /// </summary>
+    public bool HasSeenBurnWelcomeGuide { get; set; }
 }
 
 public enum PlayerLyricsProvider
@@ -486,5 +493,54 @@ public sealed record class MediaSourceSettings
         }
 
         return hash.ToHashCode();
+    }
+}
+
+public sealed record class AssetCacheSettings
+{
+    public const int MinimumMaxSizeMegabytes = 32;
+    public const int DefaultMaxSizeMegabytes = 250;
+    public const int MaximumMaxSizeMegabytes = 16384;
+    public const int UnlimitedMaxSizeMegabytes = 0;
+
+    public static IReadOnlyList<int> SizePresetsMegabytes { get; } =
+    [
+        100,
+        250,
+        500,
+        1024,
+        UnlimitedMaxSizeMegabytes
+    ];
+
+    /// <summary>
+    /// When true (default), Mystral caches downloaded covers, artist photos,
+    /// lyrics, and music metadata on disk for faster loads across sessions.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Maximum disk cache size in megabytes, or 0 for unlimited.
+    /// </summary>
+    public int MaxSizeMegabytes { get; set; } = DefaultMaxSizeMegabytes;
+
+    [JsonIgnore]
+    public long MaxBytes =>
+        MaxSizeMegabytes <= 0
+            ? 0
+            : (long)MaxSizeMegabytes * 1024L * 1024L;
+
+    public static int NormalizeMaxSizeMegabytes(int value)
+    {
+        if (value == UnlimitedMaxSizeMegabytes)
+        {
+            return UnlimitedMaxSizeMegabytes;
+        }
+
+        if (value < 0)
+        {
+            return DefaultMaxSizeMegabytes;
+        }
+
+        return Math.Clamp(value, MinimumMaxSizeMegabytes, MaximumMaxSizeMegabytes);
     }
 }

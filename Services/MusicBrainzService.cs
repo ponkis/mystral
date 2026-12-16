@@ -48,9 +48,14 @@ public sealed class MusicBrainzService : IDisposable
     private readonly bool _ownsHttpClient;
     private readonly bool _enforceTrustedArtworkHosts;
     private readonly IArtworkDiagnostics _diagnostics;
+    private readonly AssetCacheService? _assetCache;
 
-    public MusicBrainzService()
-        : this(CreateHttpClient(), ownsHttpClient: true, diagnostics: new FileArtworkDiagnostics())
+    public MusicBrainzService(AssetCacheService? assetCache = null)
+        : this(
+            CreateHttpClient(),
+            ownsHttpClient: true,
+            diagnostics: new FileArtworkDiagnostics(),
+            assetCache: assetCache)
     {
     }
 
@@ -58,7 +63,8 @@ public sealed class MusicBrainzService : IDisposable
         HttpClient httpClient,
         bool ownsHttpClient = false,
         IArtworkDiagnostics? diagnostics = null,
-        bool enforceTrustedArtworkHosts = false)
+        bool enforceTrustedArtworkHosts = false,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient;
         _ownsHttpClient = ownsHttpClient;
@@ -66,6 +72,7 @@ public sealed class MusicBrainzService : IDisposable
         // Internet Archive; isolated boundary tests can opt into the same policy.
         _enforceTrustedArtworkHosts = ownsHttpClient || enforceTrustedArtworkHosts;
         _diagnostics = diagnostics ?? NullArtworkDiagnostics.Instance;
+        _assetCache = assetCache;
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
@@ -98,7 +105,7 @@ public sealed class MusicBrainzService : IDisposable
         };
     }
 
-    public async Task<MusicBrainzTrackData?> FetchTrackDataAsync(
+    public Task<MusicBrainzTrackData?> FetchTrackDataAsync(
         string title,
         string artist,
         string album,
@@ -106,7 +113,23 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
-        var match = await FindRecordingAsync(title, artist, album, isrc, duration, cancellationToken);
+        return FetchTrackDataAsync(
+            new MusicBrainzTrackQuery(
+                Title: title,
+                Artist: artist,
+                Album: album,
+                Isrc: isrc,
+                Duration: duration),
+            cancellationToken);
+    }
+
+    public async Task<MusicBrainzTrackData?> FetchTrackDataAsync(
+        MusicBrainzTrackQuery query,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var normalized = NormalizeTrackQuery(query);
+        var match = await FindRecordingAsync(normalized, cancellationToken);
         if (match is null)
         {
             return null;
@@ -115,13 +138,24 @@ public sealed class MusicBrainzService : IDisposable
         var recording = match.Recording;
         var release = match.Release;
         var artistName = JoinArtistCredit(recording.ArtistCredit);
-        var genre = MapGenres(recording.Genres, recording.Tags).FirstOrDefault() ?? string.Empty;
-        var trackLocation = FindRecordingTrack(release, recording.Id);
+        var genre = MapGenres(recording.Genres, recording.Tags).FirstOrDefault()
+            ?? (release is null
+                ? string.Empty
+                : MapGenres(
+                    release.ReleaseGroup?.Genres ?? [],
+                    release.ReleaseGroup?.Tags ?? [],
+                    release.Genres,
+                    release.Tags).FirstOrDefault() ?? string.Empty);
+        var trackLocation = FindRecordingTrack(release, recording.Id, normalized);
         var trackNumber = trackLocation.Track?.Number?.Trim() ?? string.Empty;
         var trackTotal = trackLocation.Medium?.TrackCount is > 0
             ? trackLocation.Medium.TrackCount.Value.ToString(CultureInfo.InvariantCulture)
             : string.Empty;
         var year = ExtractYear(release?.Date);
+        if (year.Length == 0)
+        {
+            year = ExtractYear(release?.ReleaseGroup?.FirstReleaseDate);
+        }
         if (year.Length == 0)
         {
             year = ExtractYear(recording.FirstReleaseDate);
@@ -152,6 +186,12 @@ public sealed class MusicBrainzService : IDisposable
             discArtwork,
             coverOutcome,
             discOutcome);
+    }
+
+    internal static bool HasSufficientLookupCriteria(MusicBrainzTrackQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return NormalizeTrackQuery(query).HasSufficientCriteria;
     }
 
     /// <summary>
@@ -187,6 +227,25 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var trackCoverIndexKey = BuildTrackCoverCacheKey(title, artist, album);
+        if (_assetCache is { IsEnabled: true } && trackCoverIndexKey.Length > 0)
+        {
+            var cachedRef = _assetCache.TryGetIndexJson<CachedTrackCoverRef>(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey);
+            if (cachedRef is not null)
+            {
+                var cachedBytes = TryReadCachedReleaseCoverBytes(cachedRef.ReleaseId, cachedRef.ImageUrl);
+                if (cachedBytes is { Length: > 0 })
+                {
+                    return new OnlineCoverArtLookupResult(
+                        cachedBytes,
+                        cachedRef.ImageUrl ?? string.Empty,
+                        "MusicBrainz");
+                }
+            }
+        }
+
         var match = await FindRecordingAsync(
             title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
         if (match?.Release is null)
@@ -198,6 +257,15 @@ public sealed class MusicBrainzService : IDisposable
         if (artwork.Cover.Outcome != ArtworkFetchOutcome.Retrieved || artwork.Cover.Data is not { Length: > 0 })
         {
             return null;
+        }
+
+        if (_assetCache is { IsEnabled: true } && trackCoverIndexKey.Length > 0)
+        {
+            _assetCache.SetIndexJson(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey,
+                new CachedTrackCoverRef(match.Release.Id ?? string.Empty, artwork.Cover.ResolvedUrl),
+                AssetCacheService.AlbumCoverTtl);
         }
 
         return new OnlineCoverArtLookupResult(
@@ -219,6 +287,18 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var trackCoverIndexKey = BuildTrackCoverCacheKey(title, artist, album);
+        if (_assetCache is { IsEnabled: true } && trackCoverIndexKey.Length > 0)
+        {
+            var cachedRef = _assetCache.TryGetIndexJson<CachedTrackCoverRef>(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey);
+            if (cachedRef is not null && IsValidCachedCoverUrl(cachedRef.ImageUrl))
+            {
+                return cachedRef.ImageUrl;
+            }
+        }
+
         var match = await FindRecordingAsync(
             title, artist, album, string.Empty, duration, cancellationToken, forCoverArt: true);
         if (match?.Release is null)
@@ -226,7 +306,19 @@ public sealed class MusicBrainzService : IDisposable
             return null;
         }
 
-        return await ResolveReleaseCoverArtworkUrlAsync(match.Release, cancellationToken);
+        var resolvedUrl = await ResolveReleaseCoverArtworkUrlAsync(match.Release, cancellationToken);
+        if (_assetCache is { IsEnabled: true }
+            && trackCoverIndexKey.Length > 0
+            && !string.IsNullOrWhiteSpace(resolvedUrl))
+        {
+            _assetCache.SetIndexJson(
+                AssetCacheCategory.AlbumCovers,
+                trackCoverIndexKey,
+                new CachedTrackCoverRef(match.Release.Id ?? string.Empty, resolvedUrl),
+                AssetCacheService.AlbumCoverTtl);
+        }
+
+        return resolvedUrl;
     }
 
     public static string BuildRecordingUrl(string? recordingId) =>
@@ -262,6 +354,16 @@ public sealed class MusicBrainzService : IDisposable
         TimeSpan duration,
         CancellationToken cancellationToken = default)
     {
+        var cacheKey = BuildTrackInfoCacheKey(title, artist, album, duration);
+        if (_assetCache is { IsEnabled: true } && cacheKey.Length > 0)
+        {
+            var cached = _assetCache.TryGetJson<MusicBrainzTrackInfo>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cached is not null && !string.IsNullOrWhiteSpace(cached.RecordingId))
+            {
+                return cached;
+            }
+        }
+
         var match = await FindRecordingAsync(title, artist, album, string.Empty, duration, cancellationToken);
         if (match is null)
         {
@@ -271,7 +373,7 @@ public sealed class MusicBrainzService : IDisposable
         var recording = match.Recording;
         var release = match.Release;
         var trackLocation = FindRecordingTrack(release, recording.Id);
-        return new MusicBrainzTrackInfo(
+        var result = new MusicBrainzTrackInfo(
             Clean(recording.Id),
             Clean(recording.Title),
             JoinArtistCredit(recording.ArtistCredit),
@@ -289,6 +391,15 @@ public sealed class MusicBrainzService : IDisposable
                 ? trackLocation.Medium.TrackCount.Value.ToString(CultureInfo.InvariantCulture)
                 : string.Empty,
             MapReleaseReferences(recording.Releases));
+
+        if (_assetCache is { IsEnabled: true }
+            && cacheKey.Length > 0
+            && !string.IsNullOrWhiteSpace(result.RecordingId))
+        {
+            _assetCache.SetJson(AssetCacheCategory.MusicInfo, cacheKey, result, AssetCacheService.MusicInfoTtl);
+        }
+
+        return result;
     }
 
     public async Task<MusicBrainzTrackDetails> FetchTrackDetailsAsync(
@@ -300,8 +411,19 @@ public sealed class MusicBrainzService : IDisposable
             throw new ArgumentException("A MusicBrainz recording ID is required.", nameof(recordingId));
         }
 
+        var normalizedId = recordingId.Trim();
+        var cacheKey = $"mb-track-details:{normalizedId.ToLowerInvariant()}";
+        if (_assetCache is { IsEnabled: true })
+        {
+            var cached = _assetCache.TryGetJson<MusicBrainzTrackDetails>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cached is not null && !string.IsNullOrWhiteSpace(cached.RecordingId))
+            {
+                return cached;
+            }
+        }
+
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/recording/{Uri.EscapeDataString(recordingId.Trim())}?inc=artist-credits+releases+isrcs+annotation+genres+tags+ratings+artist-rels+url-rels+work-rels+work-level-rels&fmt=json");
+            $"https://musicbrainz.org/ws/2/recording/{Uri.EscapeDataString(normalizedId)}?inc=artist-credits+releases+isrcs+annotation+genres+tags+ratings+artist-rels+url-rels+work-rels+work-level-rels&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var payload = await ReadMusicBrainzPayloadAsync<RecordingResult>(response, cancellationToken);
@@ -324,7 +446,7 @@ public sealed class MusicBrainzService : IDisposable
                 .Where(relation => relation.Work is not null)
                 .SelectMany(relation => relation.Work!.Relations));
 
-        return new MusicBrainzTrackDetails(
+        var result = new MusicBrainzTrackDetails(
             Clean(payload.Id),
             Clean(payload.Annotation),
             MapRating(payload.Rating),
@@ -334,6 +456,9 @@ public sealed class MusicBrainzService : IDisposable
             MapExternalLinks(allUrlRelations),
             wikipediaUrl,
             wikidataUrl);
+
+        _assetCache?.SetJson(AssetCacheCategory.MusicInfo, cacheKey, result, AssetCacheService.MusicInfoTtl);
+        return result;
     }
 
     public async Task<MusicBrainzArtistInfo> FetchArtistInfoAsync(
@@ -345,8 +470,19 @@ public sealed class MusicBrainzService : IDisposable
             throw new ArgumentException("A MusicBrainz artist ID is required.", nameof(artistId));
         }
 
+        var normalizedId = artistId.Trim();
+        var cacheKey = $"mb-artist:{normalizedId.ToLowerInvariant()}";
+        if (_assetCache is { IsEnabled: true })
+        {
+            var cached = _assetCache.TryGetJson<MusicBrainzArtistInfo>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cached is not null && !string.IsNullOrWhiteSpace(cached.ArtistId))
+            {
+                return cached;
+            }
+        }
+
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/artist/{Uri.EscapeDataString(artistId.Trim())}?inc=aliases+annotation+genres+tags+url-rels+artist-rels+release-groups+ratings&fmt=json");
+            $"https://musicbrainz.org/ws/2/artist/{Uri.EscapeDataString(normalizedId)}?inc=aliases+annotation+genres+tags+url-rels+artist-rels+release-groups+ratings&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var payload = await ReadMusicBrainzPayloadAsync<ArtistResult>(response, cancellationToken);
@@ -356,7 +492,7 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         var imagePageUrls = FindArtistImagePageUrls(payload.Relations);
-        return new MusicBrainzArtistInfo(
+        var result = new MusicBrainzArtistInfo(
             Clean(payload.Id),
             Clean(payload.Name),
             Clean(payload.SortName),
@@ -381,6 +517,9 @@ public sealed class MusicBrainzService : IDisposable
             MapArtistRelations(payload.Relations),
             MapReleaseGroups(payload.ReleaseGroups),
             MapExternalLinks(payload.Relations));
+
+        _assetCache?.SetJson(AssetCacheCategory.MusicInfo, cacheKey, result, AssetCacheService.MusicInfoTtl);
+        return result;
     }
 
     public async Task<MusicBrainzAlbumInfo> FetchAlbumInfoAsync(
@@ -394,8 +533,32 @@ public sealed class MusicBrainzService : IDisposable
             throw new ArgumentException("A MusicBrainz release ID is required.", nameof(releaseId));
         }
 
+        var normalizedId = releaseId.Trim();
+        var cacheKey = $"mb-album:{normalizedId.ToLowerInvariant()}";
+        if (_assetCache is { IsEnabled: true })
+        {
+            var cachedAlbum = _assetCache.TryGetJson<MusicBrainzAlbumInfo>(AssetCacheCategory.MusicInfo, cacheKey);
+            if (cachedAlbum is not null && !string.IsNullOrWhiteSpace(cachedAlbum.ReleaseId))
+            {
+                if (!includeArtwork)
+                {
+                    return cachedAlbum;
+                }
+
+                var cachedCover = TryReadCachedReleaseCover(normalizedId);
+                if (cachedCover.Outcome == ArtworkFetchOutcome.Retrieved)
+                {
+                    return cachedAlbum with
+                    {
+                        CoverArtwork = cachedCover.Data,
+                        CoverOutcome = ArtworkFetchOutcome.Retrieved
+                    };
+                }
+            }
+        }
+
         var uri = new Uri(
-            $"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(releaseId.Trim())}?inc=artist-credits+labels+recordings+release-groups+genres+tags+annotation+url-rels&fmt=json");
+            $"https://musicbrainz.org/ws/2/release/{Uri.EscapeDataString(normalizedId)}?inc=artist-credits+labels+recordings+release-groups+genres+tags+annotation+url-rels&fmt=json");
         using var response = await SendMusicBrainzAsync(uri, cancellationToken);
         response.EnsureSuccessStatusCode();
         var release = await ReadMusicBrainzPayloadAsync<ReleaseResult>(response, cancellationToken);
@@ -420,7 +583,7 @@ public sealed class MusicBrainzService : IDisposable
             ? medium.TrackCount.Value
             : GetMediumTracks(medium).Count);
 
-        return new MusicBrainzAlbumInfo(
+        var result = new MusicBrainzAlbumInfo(
             Clean(release.Id),
             Clean(release.ReleaseGroup?.Id),
             Clean(release.Title),
@@ -450,9 +613,23 @@ public sealed class MusicBrainzService : IDisposable
             FindWikidataUrl(release.Relations),
             MapArtistCredits(release.ArtistCredit),
             MapExternalLinks(release.Relations));
+
+        if (_assetCache is { IsEnabled: true })
+        {
+            // Store metadata without embedded cover bytes; cover artwork lives
+            // deduplicated in the AlbumCovers category.
+            var metadataOnly = result with
+            {
+                CoverArtwork = null,
+                CoverOutcome = ArtworkFetchOutcome.NotAvailable
+            };
+            _assetCache.SetJson(AssetCacheCategory.MusicInfo, cacheKey, metadataOnly, AssetCacheService.MusicInfoTtl);
+        }
+
+        return result;
     }
 
-    private async Task<MatchedRecording?> FindRecordingAsync(
+    private Task<MatchedRecording?> FindRecordingAsync(
         string title,
         string artist,
         string album,
@@ -461,29 +638,43 @@ public sealed class MusicBrainzService : IDisposable
         CancellationToken cancellationToken,
         bool forCoverArt = false)
     {
-        var queries = BuildRecordingQueries(title, artist, album, isrc);
+        var normalized = NormalizeTrackQuery(new MusicBrainzTrackQuery(
+            Title: title,
+            Artist: artist,
+            Album: album,
+            Isrc: isrc,
+            Duration: duration));
+        return FindRecordingAsync(normalized, cancellationToken, forCoverArt);
+    }
+
+    private async Task<MatchedRecording?> FindRecordingAsync(
+        NormalizedTrackQuery query,
+        CancellationToken cancellationToken,
+        bool forCoverArt = false)
+    {
+        var queries = BuildRecordingQueries(query);
         if (queries.Count == 0)
         {
             return null;
         }
 
-        foreach (var query in queries)
+        foreach (var candidateQuery in queries)
         {
             var searchUri = new Uri(
-                $"https://musicbrainz.org/ws/2/recording/?query={Uri.EscapeDataString(query)}&fmt=json&limit=15");
+                $"https://musicbrainz.org/ws/2/recording/?query={Uri.EscapeDataString(candidateQuery.LuceneQuery)}&fmt=json&limit=15");
             using var response = await SendMusicBrainzAsync(searchUri, cancellationToken);
             response.EnsureSuccessStatusCode();
             var payload = await ReadMusicBrainzPayloadAsync<RecordingSearchResponse>(response, cancellationToken);
             var candidates = payload.Recordings
-                .OrderByDescending(item => ScoreRecording(item, title, artist, album, duration))
-                .Where(item => IsConfidentRecording(item, title, artist, album, isrc, duration));
+                .OrderByDescending(item => ScoreRecording(item, query))
+                .Where(item => IsConfidentRecording(item, query, candidateQuery.IsIsrcQuery));
             if (!forCoverArt)
             {
                 var recording = candidates.FirstOrDefault();
                 if (recording is not null)
                 {
                     var release = recording.Releases
-                        .OrderByDescending(item => ScoreRelease(item, album))
+                        .OrderByDescending(item => ScoreRelease(item, recording, query))
                         .FirstOrDefault();
                     return new MatchedRecording(recording, release);
                 }
@@ -493,7 +684,7 @@ public sealed class MusicBrainzService : IDisposable
 
             foreach (var recording in candidates)
             {
-                var release = SelectCoverArtRelease(recording, title, artist, album);
+                var release = SelectCoverArtRelease(recording, query.Title, query.Artist, query.Album);
                 if (release is not null)
                 {
                     return new MatchedRecording(recording, release);
@@ -602,6 +793,31 @@ public sealed class MusicBrainzService : IDisposable
         CancellationToken cancellationToken,
         bool includeDisc = true)
     {
+        var releaseId = Clean(release.Id);
+        ArtworkFetch? cachedCover = null;
+        ArtworkFetch? cachedDisc = null;
+        if (_assetCache is { IsEnabled: true } && releaseId.Length > 0)
+        {
+            var foundCover = TryReadCachedReleaseCover(releaseId);
+            if (foundCover.Outcome == ArtworkFetchOutcome.Retrieved)
+            {
+                cachedCover = foundCover;
+                if (!includeDisc)
+                {
+                    return (foundCover, ArtworkFetch.NotAvailable);
+                }
+
+                var discBytes = _assetCache.TryGetBytes(
+                    AssetCacheCategory.AlbumCovers,
+                    BuildReleaseDiscBlobKey(releaseId),
+                    MaxArtworkBytes);
+                if (discBytes is { Length: > 0 })
+                {
+                    return (foundCover, ArtworkFetch.Retrieved(discBytes));
+                }
+            }
+        }
+
         CoverArtResponse? payload = null;
         var metadataFailed = false;
         try
@@ -636,12 +852,39 @@ public sealed class MusicBrainzService : IDisposable
             ?? payload?.Images.FirstOrDefault(image => image.Approved && image.Types.Contains("Front", StringComparer.OrdinalIgnoreCase));
         var medium = payload?.Images.FirstOrDefault(image => image.Approved && image.Types.Contains("Medium", StringComparer.OrdinalIgnoreCase));
 
-        var coverTask = FetchCoverArtworkAsync(release, front, metadataFailed, cancellationToken);
+        var coverTask = cachedCover.HasValue
+            ? Task.FromResult(cachedCover.Value)
+            : FetchCoverArtworkAsync(release, front, metadataFailed, cancellationToken);
         var discTask = !includeDisc || medium is null
             ? Task.FromResult(metadataFailed ? ArtworkFetch.Failed : ArtworkFetch.NotAvailable)
             : DownloadArtworkAsync(medium, "disc", release.Id, cancellationToken);
         await Task.WhenAll(coverTask, discTask);
-        return (await coverTask, await discTask);
+        var coverResult = await coverTask;
+        var discResult = await discTask;
+
+        if (_assetCache is { IsEnabled: true } && releaseId.Length > 0)
+        {
+            if (!cachedCover.HasValue
+                && coverResult.Outcome == ArtworkFetchOutcome.Retrieved
+                && coverResult.Data is { Length: > 0 })
+            {
+                WriteCachedReleaseCover(releaseId, coverResult.Data, coverResult.ResolvedUrl);
+            }
+
+            if (includeDisc
+                && !cachedDisc.HasValue
+                && discResult.Outcome == ArtworkFetchOutcome.Retrieved
+                && discResult.Data is { Length: > 0 })
+            {
+                _assetCache.SetBytes(
+                    AssetCacheCategory.AlbumCovers,
+                    BuildReleaseDiscBlobKey(releaseId),
+                    discResult.Data,
+                    AssetCacheService.AlbumCoverTtl);
+            }
+        }
+
+        return (coverResult, discResult);
     }
 
     private static HttpStatusCode? ExtractStatusCode(Exception exception)
@@ -720,6 +963,18 @@ public sealed class MusicBrainzService : IDisposable
         ReleaseResult release,
         CancellationToken cancellationToken)
     {
+        var releaseId = Clean(release.Id);
+        if (_assetCache is { IsEnabled: true } && releaseId.Length > 0)
+        {
+            var cachedRef = _assetCache.TryGetIndexJson<CachedReleaseCoverRef>(
+                AssetCacheCategory.AlbumCovers,
+                BuildReleaseCoverRefKey(releaseId));
+            if (cachedRef is not null && IsValidCachedCoverUrl(cachedRef.ImageUrl))
+            {
+                return cachedRef.ImageUrl;
+            }
+        }
+
         CoverArtResponse? payload = null;
         try
         {
@@ -769,6 +1024,7 @@ public sealed class MusicBrainzService : IDisposable
                 var resolved = await TryResolveArtworkImageUrlAsync(uri, "cover-indexed-url", release.Id, cancellationToken);
                 if (!string.IsNullOrWhiteSpace(resolved))
                 {
+                    CacheReleaseCoverUrl(releaseId, resolved);
                     return resolved;
                 }
             }
@@ -781,6 +1037,7 @@ public sealed class MusicBrainzService : IDisposable
             cancellationToken);
         if (!string.IsNullOrWhiteSpace(releaseFrontUrl))
         {
+            CacheReleaseCoverUrl(releaseId, releaseFrontUrl);
             return releaseFrontUrl;
         }
 
@@ -790,12 +1047,163 @@ public sealed class MusicBrainzService : IDisposable
             return null;
         }
 
-        return await TryResolveArtworkImageUrlAsync(
+        var groupFrontUrl = await TryResolveArtworkImageUrlAsync(
             new Uri($"https://coverartarchive.org/release-group/{releaseGroupId}/front-500"),
             "cover-release-group-front-url",
             release.Id,
             cancellationToken);
+        if (!string.IsNullOrWhiteSpace(groupFrontUrl))
+        {
+            CacheReleaseCoverUrl(releaseId, groupFrontUrl);
+        }
+
+        return groupFrontUrl;
     }
+
+    private ArtworkFetch TryReadCachedReleaseCover(string releaseId)
+    {
+        if (_assetCache is not { IsEnabled: true } || string.IsNullOrWhiteSpace(releaseId))
+        {
+            return ArtworkFetch.NotAvailable;
+        }
+
+        var coverRef = _assetCache.TryGetIndexJson<CachedReleaseCoverRef>(
+            AssetCacheCategory.AlbumCovers,
+            BuildReleaseCoverRefKey(releaseId));
+        var resolvedUrl = coverRef is not null && IsValidCachedCoverUrl(coverRef.ImageUrl)
+            ? coverRef.ImageUrl
+            : string.Empty;
+        var bytes = TryReadCachedReleaseCoverBytes(releaseId, resolvedUrl);
+        return bytes is { Length: > 0 }
+            ? ArtworkFetch.Retrieved(bytes, resolvedUrl)
+            : ArtworkFetch.NotAvailable;
+    }
+
+    private byte[]? TryReadCachedReleaseCoverBytes(string? releaseId, string? imageUrl)
+    {
+        if (_assetCache is not { IsEnabled: true })
+        {
+            return null;
+        }
+
+        if (IsValidCachedCoverUrl(imageUrl))
+        {
+            var byUrl = _assetCache.TryGetBytes(
+                AssetCacheCategory.AlbumCovers,
+                $"cover-blob:{imageUrl}",
+                MaxArtworkBytes);
+            if (byUrl is { Length: > 0 })
+            {
+                return byUrl;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(releaseId))
+        {
+            return _assetCache.TryGetBytes(
+                AssetCacheCategory.AlbumCovers,
+                BuildReleaseCoverFallbackBlobKey(releaseId),
+                MaxArtworkBytes);
+        }
+
+        return null;
+    }
+
+    private void WriteCachedReleaseCover(string releaseId, byte[] data, string resolvedUrl)
+    {
+        if (_assetCache is not { IsEnabled: true } || data is not { Length: > 0 })
+        {
+            return;
+        }
+
+        if (IsValidCachedCoverUrl(resolvedUrl))
+        {
+            _assetCache.SetBytes(
+                AssetCacheCategory.AlbumCovers,
+                $"cover-blob:{resolvedUrl}",
+                data,
+                AssetCacheService.AlbumCoverTtl);
+            CacheReleaseCoverUrl(releaseId, resolvedUrl);
+        }
+        else if (!string.IsNullOrWhiteSpace(releaseId))
+        {
+            _assetCache.SetBytes(
+                AssetCacheCategory.AlbumCovers,
+                BuildReleaseCoverFallbackBlobKey(releaseId),
+                data,
+                AssetCacheService.AlbumCoverTtl);
+        }
+    }
+
+    private void CacheReleaseCoverUrl(string releaseId, string resolvedUrl)
+    {
+        if (_assetCache is not { IsEnabled: true }
+            || string.IsNullOrWhiteSpace(releaseId)
+            || !IsValidCachedCoverUrl(resolvedUrl))
+        {
+            return;
+        }
+
+        _assetCache.SetIndexJson(
+            AssetCacheCategory.AlbumCovers,
+            BuildReleaseCoverRefKey(releaseId),
+            new CachedReleaseCoverRef(resolvedUrl),
+            AssetCacheService.AlbumCoverTtl);
+    }
+
+    private bool IsValidCachedCoverUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)
+            || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        return !_enforceTrustedArtworkHosts || IsTrustedArtworkHost(uri.IdnHost);
+    }
+
+    private static string BuildTrackInfoCacheKey(string title, string artist, string album, TimeSpan duration)
+    {
+        var cleanTitle = Clean(title).ToLowerInvariant();
+        var cleanArtist = Clean(artist).ToLowerInvariant();
+        if (cleanTitle.Length == 0 || cleanArtist.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var cleanAlbum = Clean(album).ToLowerInvariant();
+        var durationBucket = duration > TimeSpan.Zero
+            ? (int)(Math.Round(duration.TotalSeconds / 5.0) * 5)
+            : 0;
+        return $"mb-track:{cleanTitle}|{cleanArtist}|{cleanAlbum}|{durationBucket}";
+    }
+
+    private static string BuildTrackCoverCacheKey(string title, string artist, string album)
+    {
+        var cleanTitle = Clean(title).ToLowerInvariant();
+        var cleanArtist = Clean(artist).ToLowerInvariant();
+        if (cleanTitle.Length == 0 || cleanArtist.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        return $"mb-track-cover:{cleanTitle}|{cleanArtist}|{Clean(album).ToLowerInvariant()}";
+    }
+
+    private static string BuildReleaseCoverRefKey(string releaseId) =>
+        $"mb-release-cover-ref:{releaseId.Trim().ToLowerInvariant()}";
+
+    private static string BuildReleaseCoverFallbackBlobKey(string releaseId) =>
+        $"mb-release-cover:{releaseId.Trim().ToLowerInvariant()}";
+
+    private static string BuildReleaseDiscBlobKey(string releaseId) =>
+        $"mb-release-disc:{releaseId.Trim().ToLowerInvariant()}";
+
+    private sealed record CachedReleaseCoverRef(string ImageUrl);
+
+    private sealed record CachedTrackCoverRef(string ReleaseId, string ImageUrl);
 
     private async Task<string?> TryResolveArtworkImageUrlAsync(
         Uri uri,
@@ -1415,11 +1823,60 @@ public sealed class MusicBrainzService : IDisposable
 
     private static (MediumResult? Medium, TrackResult? Track) FindRecordingTrack(
         ReleaseResult? release,
-        string? recordingId)
+        string? recordingId,
+        NormalizedTrackQuery? query = null)
     {
         if (release is null)
         {
             return (null, null);
+        }
+
+        if (query is not null && (query.HasTrackNumber || query.HasTrackTotal))
+        {
+            MediumResult? bestMedium = null;
+            TrackResult? bestTrack = null;
+            var bestScore = int.MinValue;
+            foreach (var medium in release.Media)
+            {
+                var tracks = GetMediumTracks(medium);
+                var candidateTrack = !string.IsNullOrWhiteSpace(recordingId)
+                    ? tracks.FirstOrDefault(track => TextEquals(track.Recording?.Id, recordingId))
+                        ?? tracks.FirstOrDefault(track => TrackMatchesNumber(track, query))
+                        ?? tracks.FirstOrDefault(track => !string.IsNullOrWhiteSpace(track.Number))
+                        ?? tracks.FirstOrDefault()
+                    : tracks.FirstOrDefault(track => TrackMatchesNumber(track, query))
+                        ?? tracks.FirstOrDefault(track => !string.IsNullOrWhiteSpace(track.Number))
+                        ?? tracks.FirstOrDefault();
+
+                var score = 0;
+                if (!string.IsNullOrWhiteSpace(recordingId)
+                    && TextEquals(candidateTrack?.Recording?.Id, recordingId))
+                {
+                    score += 4;
+                }
+
+                if (query.HasTrackNumber && candidateTrack is not null && TrackMatchesNumber(candidateTrack, query))
+                {
+                    score += 3;
+                }
+
+                if (query.HasTrackTotal && MediumMatchesTrackTotal(medium, query))
+                {
+                    score += 2;
+                }
+
+                if (score > bestScore && (candidateTrack is not null || medium.TrackCount is > 0))
+                {
+                    bestScore = score;
+                    bestMedium = medium;
+                    bestTrack = candidateTrack;
+                }
+            }
+
+            if (bestMedium is not null && bestScore > 0)
+            {
+                return (bestMedium, bestTrack);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(recordingId))
@@ -2146,60 +2603,164 @@ public sealed class MusicBrainzService : IDisposable
         return value?.Trim() ?? string.Empty;
     }
 
-    private static IReadOnlyList<string> BuildRecordingQueries(
-        string title,
-        string artist,
-        string album,
-        string isrc)
-    {
-        var queries = new List<string>();
+    private const int MaxRecordingSearchQueries = 4;
+    private const double TitlelessDurationWindowMs = 15_000;
 
-        static void AddDistinct(List<string> target, string query)
+    internal static IReadOnlyList<string> BuildRecordingQueryStrings(MusicBrainzTrackQuery query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return BuildRecordingQueries(NormalizeTrackQuery(query))
+            .Select(item => item.LuceneQuery)
+            .ToArray();
+    }
+
+    private static IReadOnlyList<RecordingSearchQuery> BuildRecordingQueries(NormalizedTrackQuery query)
+    {
+        if (!query.HasSufficientCriteria)
         {
-            if (query.Length > 0 && !target.Contains(query, StringComparer.Ordinal))
+            return [];
+        }
+
+        var queries = new List<RecordingSearchQuery>();
+
+        static void AddDistinct(List<RecordingSearchQuery> target, string luceneQuery, bool isIsrcQuery = false)
+        {
+            if (luceneQuery.Length > 0
+                && target.Count < MaxRecordingSearchQueries
+                && !target.Any(existing => string.Equals(existing.LuceneQuery, luceneQuery, StringComparison.Ordinal)))
             {
-                target.Add(query);
+                target.Add(new RecordingSearchQuery(luceneQuery, isIsrcQuery));
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(isrc))
+        if (query.HasIsrc)
         {
-            AddDistinct(queries, BuildRecordingQuery(title, artist, album, isrc));
+            AddDistinct(queries, $"isrc:{QuoteQueryValue(query.Isrc)}", isIsrcQuery: true);
+            if (!query.HasSufficientMetadataCriteria)
+            {
+                return queries;
+            }
+        }
+
+        if (query.HasTitle)
+        {
+            if (!query.HasExtraBurnFields)
+            {
+                // Preserve the proven 3-tier ladder when only title/artist/album are supplied:
+                // 1) exact title + artist + album, 2) core title + artist, 3) core title.
+                AddDistinct(queries, BuildLuceneQuery(
+                    title: query.Title,
+                    artist: query.PrimaryArtist,
+                    album: query.Album));
+                AddDistinct(queries, BuildLuceneQuery(
+                    title: query.CoreTitle,
+                    artist: query.PrimaryArtist));
+                AddDistinct(queries, BuildLuceneQuery(
+                    title: query.CoreTitle));
+                return queries;
+            }
+
+            // Tier 1 (maximum precision): combine every supplied MusicBrainz-indexed field
+            // so richer input narrows directly to the target recording and release edition.
+            AddDistinct(queries, BuildLuceneQuery(
+                title: query.Title,
+                artist: query.PrimaryArtist,
+                album: query.Album,
+                year: query.Year,
+                trackNumber: query.TrackNumberInt,
+                trackTotal: query.TrackTotalInt,
+                genre: query.Genre));
+
+            // Tier 2 (edition & tag tolerant): drop brittle folksonomy tags, total counts,
+            // featuring qualifiers, and edition suffixes while retaining core release/track clues.
+            AddDistinct(queries, BuildLuceneQuery(
+                title: query.CoreTitle,
+                artist: query.PrimaryArtist,
+                album: query.BaseAlbum,
+                year: query.HasAlbum ? null : query.Year,
+                trackNumber: query.TrackNumberInt));
+
+            // Tier 3 (core identity): title + artist (or title + base album when artistless),
+            // letting local multi-field scoring choose the exact recording and release.
+            if (query.HasArtist)
+            {
+                AddDistinct(queries, BuildLuceneQuery(
+                    title: query.CoreTitle,
+                    artist: query.PrimaryArtist));
+            }
+            else if (query.HasAlbum)
+            {
+                AddDistinct(queries, BuildLuceneQuery(
+                    title: query.CoreTitle,
+                    album: query.BaseAlbum));
+            }
+
+            // Tier 4 (last resort): core title only, still guarded by confidence checks.
+            AddDistinct(queries, BuildLuceneQuery(title: query.CoreTitle));
             return queries;
         }
 
-        var primaryArtist = StripFeaturingQualifier(artist);
-        var coreTitle = StripFeaturingQualifier(title);
+        // Titleless precision lookup (e.g. Artist + Album + Track # or Artist + Album + Duration).
+        var durationRange = query.HasDuration ? query.Duration : (TimeSpan?)null;
 
-        // Prefer all available metadata first. The artist constraint covers both
-        // the credited recording name and the artist entity's current name. This
-        // matters when an artist has been renamed (for example, older recordings
-        // credited to "Kanye West" now point at the artist entity named "Ye").
-        AddDistinct(queries, BuildRecordingQuery(title, primaryArtist, album, string.Empty));
+        // Tier 1: all supplied fields plus a bounded duration window when available.
+        AddDistinct(queries, BuildLuceneQuery(
+            artist: query.PrimaryArtist,
+            album: query.Album,
+            year: query.Year,
+            trackNumber: query.TrackNumberInt,
+            trackTotal: query.TrackTotalInt,
+            genre: query.Genre,
+            duration: durationRange));
 
-        // Media sessions often append a featured artist to the title and expose
-        // store-specific album editions. MusicBrainz keeps guest artists in the
-        // artist credit and commonly stores the recording under its core title,
-        // so retry without those two brittle constraints when the strict search
-        // does not yield a confident match.
-        AddDistinct(queries, BuildRecordingQuery(coreTitle, primaryArtist, string.Empty, string.Empty));
-        AddDistinct(queries, BuildRecordingQuery(coreTitle, string.Empty, string.Empty, string.Empty));
+        // Tier 2: relax tag, track total, year (when album is present), and edition suffixes.
+        AddDistinct(queries, BuildLuceneQuery(
+            artist: query.PrimaryArtist,
+            album: query.BaseAlbum,
+            year: query.HasAlbum ? null : query.Year,
+            trackNumber: query.TrackNumberInt,
+            duration: query.HasTrackNumber ? null : durationRange));
+
+        // Tier 3: broaden to the strongest remaining track/release anchor so local scoring
+        // can still disambiguate using duration, year, track number, and track total.
+        if (query.HasArtist && query.HasAlbum)
+        {
+            AddDistinct(queries, BuildLuceneQuery(
+                artist: query.PrimaryArtist,
+                album: query.BaseAlbum));
+        }
+        else if (query.HasAlbum && query.HasTrackNumber)
+        {
+            AddDistinct(queries, BuildLuceneQuery(
+                album: query.BaseAlbum,
+                trackNumber: query.TrackNumberInt));
+        }
+        else if (query.HasArtist && query.HasTrackNumber)
+        {
+            AddDistinct(queries, BuildLuceneQuery(
+                artist: query.PrimaryArtist,
+                trackNumber: query.TrackNumberInt));
+        }
+
         return queries;
     }
 
-    private static string BuildRecordingQuery(string title, string artist, string album, string isrc)
+    private static string BuildLuceneQuery(
+        string? title = null,
+        string? artist = null,
+        string? album = null,
+        int? year = null,
+        int? trackNumber = null,
+        int? trackTotal = null,
+        string? genre = null,
+        TimeSpan? duration = null)
     {
-        if (!string.IsNullOrWhiteSpace(isrc))
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(title))
         {
-            return $"isrc:{QuoteQueryValue(isrc)}";
+            parts.Add($"recording:{QuoteQueryValue(title)}");
         }
 
-        if (string.IsNullOrWhiteSpace(title))
-        {
-            return string.Empty;
-        }
-
-        var parts = new List<string> { $"recording:{QuoteQueryValue(title)}" };
         if (!string.IsNullOrWhiteSpace(artist))
         {
             var quotedArtist = QuoteQueryValue(artist);
@@ -2211,7 +2772,34 @@ public sealed class MusicBrainzService : IDisposable
             parts.Add($"release:{QuoteQueryValue(album)}");
         }
 
-        return string.Join(" AND ", parts);
+        if (year is >= 1 and <= 9999)
+        {
+            parts.Add($"date:{year.Value.ToString("0000", CultureInfo.InvariantCulture)}*");
+        }
+
+        if (trackNumber is > 0)
+        {
+            parts.Add($"tnum:{trackNumber.Value.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (trackTotal is > 0)
+        {
+            parts.Add($"tracks:{trackTotal.Value.ToString(CultureInfo.InvariantCulture)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(genre))
+        {
+            parts.Add($"tag:{QuoteQueryValue(genre)}");
+        }
+
+        if (duration is { } dur && dur > TimeSpan.Zero)
+        {
+            var minMs = Math.Max(1L, (long)Math.Round(dur.TotalMilliseconds - TitlelessDurationWindowMs));
+            var maxMs = Math.Max(minMs, (long)Math.Round(dur.TotalMilliseconds + TitlelessDurationWindowMs));
+            parts.Add($"dur:[{minMs.ToString(CultureInfo.InvariantCulture)} TO {maxMs.ToString(CultureInfo.InvariantCulture)}]");
+        }
+
+        return parts.Count > 0 ? string.Join(" AND ", parts) : string.Empty;
     }
 
     private static string QuoteQueryValue(string value)
@@ -2220,36 +2808,105 @@ public sealed class MusicBrainzService : IDisposable
             .Replace("\"", "\\\"", StringComparison.Ordinal) + '"';
     }
 
-    private static double ScoreRecording(
-        RecordingResult recording,
-        string requestedTitle,
-        string requestedArtist,
-        string requestedAlbum,
-        TimeSpan requestedDuration)
+    private static double ScoreRecording(RecordingResult recording, NormalizedTrackQuery query)
     {
         double score = recording.Score;
-        if (TitleMatches(recording.Title, requestedTitle))
+
+        if (query.HasIsrc && RecordingMatchesIsrc(recording, query))
+        {
+            score += 60;
+        }
+
+        if (query.HasTitle && TitleMatches(recording.Title, query.Title))
         {
             score += 30;
         }
 
-        if (ArtistMatches(recording.ArtistCredit, requestedArtist))
+        if (query.HasArtist && ArtistMatches(recording.ArtistCredit, query.Artist))
         {
             score += 20;
         }
 
-        if (!string.IsNullOrWhiteSpace(requestedAlbum)
-            && recording.Releases.Any(release => MetadataTextEquals(release.Title, requestedAlbum)))
+        ReleaseResult? bestRelease = null;
+        if (recording.Releases.Count > 0)
         {
-            score += 18;
+            bestRelease = recording.Releases
+                .OrderByDescending(release => ScoreRelease(release, recording, query))
+                .FirstOrDefault();
         }
 
-        if (requestedDuration > TimeSpan.Zero)
+        if (query.HasAlbum)
+        {
+            if (recording.Releases.Any(release => MetadataTextEquals(release.Title, query.Album)))
+            {
+                score += 18;
+            }
+            else if (recording.Releases.Any(release => AlbumTitleMatches(release.Title, query.Album)))
+            {
+                score += 12;
+            }
+        }
+
+        if (query.HasYear)
+        {
+            var yearDelta = GetBestRecordingYearDelta(recording, bestRelease, query.Year!.Value);
+            if (yearDelta == 0)
+            {
+                score += 14;
+            }
+            else if (yearDelta == 1)
+            {
+                score += 5;
+            }
+            else if (yearDelta is >= 3)
+            {
+                score -= 8;
+            }
+        }
+
+        if (query.HasTrackNumber || query.HasTrackTotal)
+        {
+            var bestTrackBonus = double.MinValue;
+            foreach (var release in recording.Releases)
+            {
+                var releaseBonus = ScoreReleaseTrackPosition(release, recording.Id, query);
+                if (query.HasAlbum && AlbumTitleMatches(release.Title, query.Album) && releaseBonus > 0)
+                {
+                    releaseBonus += 8;
+                }
+
+                if (releaseBonus > bestTrackBonus)
+                {
+                    bestTrackBonus = releaseBonus;
+                }
+            }
+
+            if (bestTrackBonus > double.MinValue)
+            {
+                score += Math.Clamp(bestTrackBonus * 0.5, -10, 28);
+            }
+        }
+
+        if (query.HasGenre)
+        {
+            var genreScore = ScoreGenreMatch(recording, bestRelease, query);
+            score += genreScore;
+        }
+
+        if (query.HasDuration)
         {
             if (recording.Length is > 0)
             {
-                var difference = Math.Abs(recording.Length.Value - requestedDuration.TotalMilliseconds) / 1000;
-                score -= Math.Min(25, difference / 2);
+                var difference = Math.Abs(recording.Length.Value - query.Duration.TotalMilliseconds) / 1000.0;
+                score -= Math.Min(25, difference / 2.0);
+                if (difference <= 3.0)
+                {
+                    score += 8;
+                }
+                else if (difference <= 6.0)
+                {
+                    score += 4;
+                }
             }
             else
             {
@@ -2264,63 +2921,205 @@ public sealed class MusicBrainzService : IDisposable
 
     private static bool IsConfidentRecording(
         RecordingResult recording,
-        string requestedTitle,
-        string requestedArtist,
-        string requestedAlbum,
-        string isrc,
-        TimeSpan requestedDuration)
+        NormalizedTrackQuery query,
+        bool fromIsrcQuery)
     {
-        if (recording.Score < 70)
+        var isrcExplicitMatch = query.HasIsrc && RecordingMatchesIsrc(recording, query);
+        if (recording.Score < 70 && !isrcExplicitMatch)
         {
             return false;
         }
 
-        if (!string.IsNullOrWhiteSpace(isrc))
+        var titleMatches = query.HasTitle && TitleMatches(recording.Title, query.Title);
+        var artistMatches = query.HasArtist && ArtistMatches(recording.ArtistCredit, query.Artist);
+        var albumMatches = query.HasAlbum
+            && recording.Releases.Any(release => AlbumTitleMatches(release.Title, query.Album));
+        var durationMatches = query.HasDuration
+            && recording.Length is > 0
+            && Math.Abs(recording.Length.Value - query.Duration.TotalMilliseconds) <= 5000;
+        var durationClose = query.HasDuration
+            && recording.Length is > 0
+            && Math.Abs(recording.Length.Value - query.Duration.TotalMilliseconds) <= 10000;
+        var yearMatches = query.HasYear && RecordingMatchesYear(recording, query.Year!.Value, maxDelta: 1);
+        var trackNumberMatches = query.HasTrackNumber && RecordingMatchesTrackNumber(recording, query);
+        var trackTotalMatches = query.HasTrackTotal && RecordingMatchesTrackTotal(recording, query);
+        var genreMatches = query.HasGenre && ScoreGenreMatch(recording, null, query) > 0;
+        var albumAndTrackMatch = query.HasAlbum
+            && query.HasTrackNumber
+            && recording.Releases.Any(release =>
+                AlbumTitleMatches(release.Title, query.Album)
+                && ReleaseMatchesTrackNumber(release, recording.Id, query));
+
+        if (fromIsrcQuery || isrcExplicitMatch)
+        {
+            // If the user explicitly edited both Title and Artist away from the file's
+            // embedded ISRC, do not force the old ISRC recording; fall through to metadata.
+            if (query.HasTitle && query.HasArtist && !titleMatches && !artistMatches)
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        if (query.HasTitle)
+        {
+            if (titleMatches)
+            {
+                if (query.HasArtist || query.HasAlbum)
+                {
+                    return artistMatches || albumMatches;
+                }
+
+                if (query.HasDuration)
+                {
+                    return durationMatches
+                        || (durationClose && (yearMatches || trackNumberMatches || genreMatches));
+                }
+
+                if (query.HasYear || query.HasTrackNumber || query.HasTrackTotal || query.HasGenre)
+                {
+                    return yearMatches || trackNumberMatches || trackTotalMatches || genreMatches;
+                }
+
+                return true;
+            }
+
+            if (query.HasDuration && recording.Length is > 0)
+            {
+                return durationMatches
+                    && (artistMatches
+                        || albumMatches
+                        || (trackNumberMatches && (yearMatches || trackTotalMatches)));
+            }
+
+            return (artistMatches && albumMatches)
+                || ((artistMatches || albumMatches) && trackNumberMatches && (yearMatches || trackTotalMatches));
+        }
+
+        // Titleless burn lookup: require strong independent track-identifying clues
+        // so unrelated tracks on the same artist/album cannot slip through.
+        if (albumAndTrackMatch)
+        {
+            if (query.HasArtist && !artistMatches)
+            {
+                return false;
+            }
+
+            if (query.HasDuration && recording.Length is > 0)
+            {
+                var deltaMs = Math.Abs(recording.Length.Value - query.Duration.TotalMilliseconds);
+                var maxAllowedMs = (yearMatches || trackTotalMatches) ? 30_000 : 12_000;
+                return deltaMs <= maxAllowedMs;
+            }
+
+            return true;
+        }
+
+        if (artistMatches && albumMatches && durationMatches)
+        {
+            return !query.HasTrackNumber || trackNumberMatches;
+        }
+
+        if (artistMatches && trackNumberMatches && durationMatches && (yearMatches || trackTotalMatches))
         {
             return true;
         }
 
-        var titleMatches = TitleMatches(recording.Title, requestedTitle);
-        var artistProvided = !string.IsNullOrWhiteSpace(requestedArtist);
-        var albumProvided = !string.IsNullOrWhiteSpace(requestedAlbum);
-        var durationProvided = requestedDuration > TimeSpan.Zero;
-        var artistMatches = ArtistMatches(recording.ArtistCredit, requestedArtist);
-        var albumMatches = !string.IsNullOrWhiteSpace(requestedAlbum)
-            && recording.Releases.Any(release => MetadataTextEquals(release.Title, requestedAlbum));
-        var durationMatches = requestedDuration > TimeSpan.Zero
-            && recording.Length is > 0
-            && Math.Abs(recording.Length.Value - requestedDuration.TotalMilliseconds) <= 5000;
-
-        if (titleMatches)
+        if (albumMatches && durationMatches && (yearMatches || trackTotalMatches))
         {
-            if (artistProvided || albumProvided)
+            if (query.HasArtist && !artistMatches)
             {
-                return artistMatches || albumMatches;
+                return false;
             }
 
-            return !durationProvided || durationMatches;
+            return !query.HasTrackNumber || trackNumberMatches;
         }
 
-        if (durationProvided && recording.Length is > 0)
-        {
-            return durationMatches && (artistMatches || albumMatches);
-        }
-
-        return artistMatches && albumMatches;
+        return false;
     }
 
     private static double ScoreRelease(ReleaseResult release, string requestedAlbum)
     {
+        return ScoreRelease(
+            release,
+            recording: null,
+            NormalizeTrackQuery(new MusicBrainzTrackQuery(Album: requestedAlbum)));
+    }
+
+    private static double ScoreRelease(
+        ReleaseResult release,
+        RecordingResult? recording,
+        NormalizedTrackQuery query)
+    {
         double score = 0;
-        if (!string.IsNullOrWhiteSpace(requestedAlbum)
-            && MetadataTextEquals(release.Title, requestedAlbum))
+        if (query.HasAlbum)
         {
-            score += 100;
+            if (MetadataTextEquals(release.Title, query.Album))
+            {
+                score += 100;
+            }
+            else if (AlbumTitleMatches(release.Title, query.Album))
+            {
+                score += 68;
+            }
+        }
+
+        if (query.HasArtist)
+        {
+            var releaseCredits = release.ArtistCredit.Count > 0
+                ? release.ArtistCredit
+                : recording?.ArtistCredit ?? [];
+            if (releaseCredits.Count > 0)
+            {
+                score += ArtistMatches(releaseCredits, query.Artist) ? 20 : -15;
+            }
+        }
+
+        if (query.HasYear)
+        {
+            var releaseYear = TryExtractYearNumber(release.Date);
+            if (releaseYear is { } actualYear)
+            {
+                var delta = Math.Abs(actualYear - query.Year!.Value);
+                if (delta == 0)
+                {
+                    score += 40;
+                }
+                else if (delta == 1)
+                {
+                    score += 10;
+                }
+                else
+                {
+                    score -= 15;
+                }
+            }
+            else if (TryExtractYearNumber(release.ReleaseGroup?.FirstReleaseDate) is { } groupYear
+                     && groupYear == query.Year!.Value)
+            {
+                score += 24;
+            }
+        }
+
+        if (query.HasTrackNumber || query.HasTrackTotal)
+        {
+            score += ScoreReleaseTrackPosition(release, recording?.Id, query);
+        }
+
+        if (query.HasGenre && ReleaseMatchesGenre(release, query) > 0)
+        {
+            score += 10;
         }
 
         if (string.Equals(release.Status, "Official", StringComparison.OrdinalIgnoreCase))
         {
             score += 14;
+        }
+        else if (string.Equals(release.Status, "Bootleg", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(release.Status, "Pseudo-Release", StringComparison.OrdinalIgnoreCase))
+        {
+            score -= 20;
         }
 
         if (release.Media.Any(medium => string.Equals(medium.Format, "CD", StringComparison.OrdinalIgnoreCase)))
@@ -2334,6 +3133,361 @@ public sealed class MusicBrainzService : IDisposable
         }
 
         return score;
+    }
+
+    private static double ScoreReleaseTrackPosition(
+        ReleaseResult release,
+        string? recordingId,
+        NormalizedTrackQuery query)
+    {
+        if (release.Media.Count == 0)
+        {
+            return 0;
+        }
+
+        var best = double.MinValue;
+        foreach (var medium in release.Media)
+        {
+            double mediumScore = 0;
+            var numberMatched = false;
+            var totalMatched = false;
+
+            if (query.HasTrackNumber)
+            {
+                var tracks = GetMediumTracks(medium);
+                var relevantTracks = !string.IsNullOrWhiteSpace(recordingId)
+                    && tracks.Any(track => TextEquals(track.Recording?.Id, recordingId))
+                        ? tracks.Where(track => TextEquals(track.Recording?.Id, recordingId)).ToArray()
+                        : tracks;
+                if (relevantTracks.Count > 0)
+                {
+                    if (relevantTracks.Any(track => TrackMatchesNumber(track, query)))
+                    {
+                        mediumScore += 35;
+                        numberMatched = true;
+                    }
+                    else if (relevantTracks.Any(track => !string.IsNullOrWhiteSpace(track.Number) || track.Position is > 0))
+                    {
+                        mediumScore -= 12;
+                    }
+                }
+            }
+
+            if (query.HasTrackTotal && medium.TrackCount is > 0)
+            {
+                if (MediumMatchesTrackTotal(medium, query))
+                {
+                    mediumScore += 25;
+                    totalMatched = true;
+                }
+                else
+                {
+                    mediumScore -= 10;
+                }
+            }
+
+            if (numberMatched && totalMatched)
+            {
+                mediumScore += 15;
+            }
+
+            if (mediumScore > best)
+            {
+                best = mediumScore;
+            }
+        }
+
+        return best == double.MinValue ? 0 : best;
+    }
+
+    private static bool RecordingMatchesIsrc(RecordingResult recording, NormalizedTrackQuery query)
+    {
+        if (!query.HasIsrc || recording.Isrcs.Count == 0)
+        {
+            return false;
+        }
+
+        return recording.Isrcs
+            .Select(ReadIsrc)
+            .Any(isrc => string.Equals(NormalizeIsrc(isrc), query.NormalizedIsrc, StringComparison.Ordinal));
+    }
+
+    private static bool RecordingMatchesYear(RecordingResult recording, int requestedYear, int maxDelta)
+    {
+        var delta = GetBestRecordingYearDelta(recording, null, requestedYear);
+        return delta is { } value && value <= maxDelta;
+    }
+
+    private static int? GetBestRecordingYearDelta(
+        RecordingResult recording,
+        ReleaseResult? preferredRelease,
+        int requestedYear)
+    {
+        int? best = null;
+
+        void Consider(string? dateValue)
+        {
+            if (TryExtractYearNumber(dateValue) is not { } candidateYear)
+            {
+                return;
+            }
+
+            var delta = Math.Abs(candidateYear - requestedYear);
+            if (best is null || delta < best.Value)
+            {
+                best = delta;
+            }
+        }
+
+        if (preferredRelease is not null)
+        {
+            Consider(preferredRelease.Date);
+            Consider(preferredRelease.ReleaseGroup?.FirstReleaseDate);
+        }
+
+        Consider(recording.FirstReleaseDate);
+        foreach (var release in recording.Releases)
+        {
+            Consider(release.Date);
+            Consider(release.ReleaseGroup?.FirstReleaseDate);
+        }
+
+        return best;
+    }
+
+    private static bool RecordingMatchesTrackNumber(RecordingResult recording, NormalizedTrackQuery query)
+    {
+        return recording.Releases.Any(release => ReleaseMatchesTrackNumber(release, recording.Id, query));
+    }
+
+    private static bool ReleaseMatchesTrackNumber(
+        ReleaseResult release,
+        string? recordingId,
+        NormalizedTrackQuery query)
+    {
+        foreach (var medium in release.Media)
+        {
+            var tracks = GetMediumTracks(medium);
+            var relevantTracks = !string.IsNullOrWhiteSpace(recordingId)
+                && tracks.Any(track => TextEquals(track.Recording?.Id, recordingId))
+                    ? tracks.Where(track => TextEquals(track.Recording?.Id, recordingId))
+                    : tracks;
+            if (relevantTracks.Any(track => TrackMatchesNumber(track, query)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TrackMatchesNumber(TrackResult track, NormalizedTrackQuery query)
+    {
+        if (!query.HasTrackNumber)
+        {
+            return false;
+        }
+
+        if (query.TrackNumberInt is { } requestedNumber)
+        {
+            if (track.Position == requestedNumber)
+            {
+                return true;
+            }
+
+            if (TryParsePositiveInt(track.Number) == requestedNumber)
+            {
+                return true;
+            }
+        }
+
+        return TextEquals(track.Number, query.TrackNumber);
+    }
+
+    private static bool RecordingMatchesTrackTotal(RecordingResult recording, NormalizedTrackQuery query)
+    {
+        return query.HasTrackTotal
+            && recording.Releases.Any(release =>
+                release.Media.Any(medium => MediumMatchesTrackTotal(medium, query)));
+    }
+
+    private static bool MediumMatchesTrackTotal(MediumResult medium, NormalizedTrackQuery query)
+    {
+        return query.TrackTotalInt is { } requestedTotal
+            && medium.TrackCount is > 0
+            && medium.TrackCount.Value == requestedTotal;
+    }
+
+    private static double ScoreGenreMatch(
+        RecordingResult recording,
+        ReleaseResult? preferredRelease,
+        NormalizedTrackQuery query)
+    {
+        if (!query.HasGenre)
+        {
+            return 0;
+        }
+
+        var candidateTags = MapGenres(recording.Genres, recording.Tags);
+        var best = ScoreTagListAgainstGenres(candidateTags, query.NormalizedGenres);
+        if (best >= 12)
+        {
+            return best;
+        }
+
+        if (preferredRelease is not null)
+        {
+            best = Math.Max(best, ReleaseMatchesGenre(preferredRelease, query));
+        }
+
+        if (best < 12)
+        {
+            foreach (var release in recording.Releases)
+            {
+                best = Math.Max(best, ReleaseMatchesGenre(release, query));
+                if (best >= 12)
+                {
+                    break;
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private static double ReleaseMatchesGenre(ReleaseResult release, NormalizedTrackQuery query)
+    {
+        if (!query.HasGenre)
+        {
+            return 0;
+        }
+
+        var releaseTags = MapGenres(
+            release.ReleaseGroup?.Genres ?? [],
+            release.ReleaseGroup?.Tags ?? [],
+            release.Genres,
+            release.Tags);
+        return ScoreTagListAgainstGenres(releaseTags, query.NormalizedGenres);
+    }
+
+    private static double ScoreTagListAgainstGenres(
+        IReadOnlyList<string> candidateTags,
+        IReadOnlyList<string> requestedGenres)
+    {
+        if (candidateTags.Count == 0 || requestedGenres.Count == 0)
+        {
+            return 0;
+        }
+
+        double best = 0;
+        foreach (var tag in candidateTags)
+        {
+            var normalizedTag = NormalizeMetadataText(tag);
+            if (normalizedTag.Length == 0)
+            {
+                continue;
+            }
+
+            foreach (var requested in requestedGenres)
+            {
+                if (string.Equals(normalizedTag, requested, StringComparison.Ordinal))
+                {
+                    return 12;
+                }
+
+                if (requested.Length >= 3
+                    && normalizedTag.Length >= 3
+                    && (normalizedTag.Contains(requested, StringComparison.Ordinal)
+                        || requested.Contains(normalizedTag, StringComparison.Ordinal)))
+                {
+                    best = Math.Max(best, 6);
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private static NormalizedTrackQuery NormalizeTrackQuery(MusicBrainzTrackQuery query)
+    {
+        var title = Clean(query.Title);
+        var artist = Clean(query.Artist);
+        var album = Clean(query.Album);
+        var genre = Clean(query.Genre);
+        var trackNumber = Clean(query.TrackNumber);
+        var isrc = Clean(query.Isrc);
+        var year = TryExtractYearNumber(query.Year);
+        var trackNumberInt = TryParsePositiveInt(trackNumber);
+        var trackTotalInt = TryParsePositiveInt(query.TrackTotal);
+        var duration = query.Duration > TimeSpan.Zero ? query.Duration : TimeSpan.Zero;
+        var normalizedGenres = genre.Length == 0
+            ? []
+            : genre
+                .Split([',', ';', '/'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Prepend(genre)
+                .Select(NormalizeMetadataText)
+                .Where(value => value.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+        return new NormalizedTrackQuery(
+            Title: title,
+            CoreTitle: StripFeaturingQualifier(title),
+            Artist: artist,
+            PrimaryArtist: StripFeaturingQualifier(artist),
+            Album: album,
+            BaseAlbum: StripAlbumEditionQualifier(album),
+            Genre: genre,
+            NormalizedGenres: normalizedGenres,
+            Year: year,
+            TrackNumber: trackNumber,
+            TrackNumberInt: trackNumberInt,
+            TrackTotalInt: trackTotalInt,
+            Isrc: isrc,
+            NormalizedIsrc: NormalizeIsrc(isrc),
+            Duration: duration);
+    }
+
+    private static string NormalizeIsrc(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                builder.Append(char.ToUpperInvariant(ch));
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static int? TryExtractYearNumber(string? date)
+    {
+        var extracted = ExtractYear(date);
+        return extracted.Length == 4
+            && int.TryParse(extracted, NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+                ? year
+                : null;
+    }
+
+    private static int? TryParsePositiveInt(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        return int.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)
+            && parsed > 0
+                ? parsed
+                : null;
     }
 
     private static string JoinArtistCredit(IEnumerable<ArtistCredit> credits)
@@ -2478,6 +3632,48 @@ public sealed class MusicBrainzService : IDisposable
     private sealed record MatchedRecording(
         RecordingResult Recording,
         ReleaseResult? Release);
+
+    private readonly record struct RecordingSearchQuery(
+        string LuceneQuery,
+        bool IsIsrcQuery);
+
+    private sealed record NormalizedTrackQuery(
+        string Title,
+        string CoreTitle,
+        string Artist,
+        string PrimaryArtist,
+        string Album,
+        string BaseAlbum,
+        string Genre,
+        IReadOnlyList<string> NormalizedGenres,
+        int? Year,
+        string TrackNumber,
+        int? TrackNumberInt,
+        int? TrackTotalInt,
+        string Isrc,
+        string NormalizedIsrc,
+        TimeSpan Duration)
+    {
+        public bool HasTitle => Title.Length > 0;
+        public bool HasArtist => Artist.Length > 0;
+        public bool HasAlbum => Album.Length > 0;
+        public bool HasGenre => Genre.Length > 0;
+        public bool HasYear => Year.HasValue;
+        public bool HasTrackNumber => TrackNumber.Length > 0;
+        public bool HasTrackTotal => TrackTotalInt.HasValue;
+        public bool HasIsrc => NormalizedIsrc.Length > 0;
+        public bool HasDuration => Duration > TimeSpan.Zero;
+        public bool HasExtraBurnFields => HasGenre || HasYear || HasTrackNumber || HasTrackTotal;
+
+        public bool HasSufficientMetadataCriteria =>
+            HasTitle
+            || (HasAlbum && HasTrackNumber)
+            || (HasArtist && HasAlbum && HasDuration)
+            || (HasArtist && HasTrackNumber && (HasDuration || HasYear || HasTrackTotal))
+            || (HasAlbum && HasDuration && (HasYear || HasTrackTotal));
+
+        public bool HasSufficientCriteria => HasIsrc || HasSufficientMetadataCriteria;
+    }
 
     private sealed class ArtworkProtocolException(string message) : HttpRequestException(message);
 

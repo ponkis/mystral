@@ -114,7 +114,15 @@ internal static class Program
             ("Discord Rich Presence pauses when Discord is down or App ID is invalid and recovers on recheck", DiscordRichPresenceTests.ServicePausesOnInvalidOrUnavailableAppIdAndRecoversOnRecheck),
             ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs),
             ("glass tool windows enforce non-topmost taskbar defaults, transparency sync, and gallery identity", GlassToolWindowTests.EnforcesSharedToolWindowDefaultsAndSync),
-            ("scrobbling server rows render separators only between multiple servers", ScrobblingRowSeparatorTests.SeparatorsAppearOnlyBetweenMultipleServers)
+            ("scrobbling server rows render separators only between multiple servers", ScrobblingRowSeparatorTests.SeparatorsAppearOnlyBetweenMultipleServers),
+            ("burn lookup builds progressive multi-field queries and validates identifying criteria", BurnPrecisionLookupTests.BuildsProgressiveMultiFieldQueriesAndCriteria),
+            ("burn lookup uses year, genre, track number/total, titleless clues, and ISRC fallback", BurnPrecisionLookupTests.UsesAllFieldsForEditionPrecisionTitlelessAndIsrcFallback),
+            ("burn help extracts bundled CHM guide and tracks first-time launch silently", BurnHelpServiceTests.ExtractsBundledChmAndTracksFirstTimeSilently),
+            ("asset cache persists envelopes, expires entries, tolerates corruption, and normalizes settings", AssetCacheServiceTests.PersistsExpiresPrunesAndToleratesCorruption),
+            ("asset cache enforces LRU storage caps, animated sub-budget, locked-file resilience, and clear hooks", AssetCacheServiceTests.EnforcesStorageLimitsLruAnimatedSubBudgetAndClearHooks),
+            ("asset cache persists lyrics, Wikimedia summaries, iTunes assets, and Globe avatars across restarts", AssetCacheServiceTests.PersistsLyricsWikimediaItunesAndGlobeAvatarsAcrossRestarts),
+            ("asset cache persists artist photos, MusicBrainz info, animated covers, and deduplicates album covers", AssetCacheServiceTests.PersistsArtistPhotosMusicBrainzAndDeduplicatesAlbumCovers),
+            ("loading failures classify warning vs error icons across banners, artwork policy, veils, and asset fetchers", LoadingStatusIconTests.ClassifiesAndAppliesWarningAndErrorIcons)
         };
 
         var failures = new List<string>();
@@ -2436,7 +2444,7 @@ static class WmpStarRatingTests
         Check.NotNull(grayscale);
         var imageVeil = new ImageLoadingVeil(grayscale, spinnerSize: 26);
         Check.True(imageVeil.IsLoading);
-        Check.Equal(3, imageVeil.Children.Count);
+        Check.Equal(4, imageVeil.Children.Count);
         imageVeil.Reveal(animate: false);
         Check.False(imageVeil.IsLoading);
         Check.Equal(System.Windows.Visibility.Collapsed, imageVeil.Visibility);
@@ -4483,6 +4491,73 @@ static class ArtworkLoadingPolicyTests
         Check.False(Accept(3000, hasArt: false, pending: true));
         Check.True(Accept(6000, hasArt: false, pending: true));
         Check.True(Accept(6000, fingerprint: "OLD", pending: true));
+
+        // Evaluate distinguishes clean settles from timeouts (Warning) and online errors (Error).
+        var cleanCover = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(500),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "NEW",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromMilliseconds(450),
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(cleanCover.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.None, cleanCover.FailureIcon);
+
+        var coverlessTrack = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(1600),
+            hasIncomingArtwork: false,
+            incomingFingerprint: string.Empty,
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.Zero,
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(coverlessTrack.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.None, coverlessTrack.FailureIcon);
+
+        var onlineTimeout = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(4100),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "NEW",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromMilliseconds(1000),
+            isOnlineLookupPending: true,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(onlineTimeout.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.Warning, onlineTimeout.FailureIcon);
+
+        var onlineError = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(500),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "NEW",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromMilliseconds(450),
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false,
+            onlineFailureIcon: LoadingStatusIcon.Error);
+        Check.True(onlineError.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.Error, onlineError.FailureIcon);
+
+        var staleMaxWait = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromSeconds(6),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "OLD",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromSeconds(6),
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(staleMaxWait.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.Warning, staleMaxWait.FailureIcon);
     }
 }
 
@@ -5680,6 +5755,10 @@ static class MusicBrainzServiceTests
             Check.Equal("These details aren't available right now. Try again.", failure.Message);
             Check.True(failure.CanRetry);
             Check.True(failure.IsTransient);
+            var expectedIcon = status is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway
+                ? LoadingStatusIcon.Error
+                : LoadingStatusIcon.Warning;
+            Check.Equal(expectedIcon, failure.StatusIcon);
         }
 
         foreach (var status in new[]
@@ -5698,6 +5777,7 @@ static class MusicBrainzServiceTests
         Check.Equal("These details are no longer available.", missing.Message);
         Check.False(missing.CanRetry);
         Check.False(missing.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, missing.StatusIcon);
 
         var missingSearch = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Missing search route.", null, HttpStatusCode.NotFound),
@@ -5705,39 +5785,46 @@ static class MusicBrainzServiceTests
         Check.Equal("These details aren't available right now. Try again.", missingSearch.Message);
         Check.True(missingSearch.CanRetry);
         Check.True(missingSearch.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, missingSearch.StatusIcon);
 
         var blocked = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Blocked.", null, HttpStatusCode.Forbidden));
         Check.Equal("These details aren't available right now. Try again.", blocked.Message);
         Check.True(blocked.CanRetry);
         Check.True(blocked.IsTransient);
+        Check.Equal(LoadingStatusIcon.Error, blocked.StatusIcon);
 
         var connection = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Connection reset."));
         Check.Equal("These details aren't available right now. Try again.", connection.Message);
         Check.True(connection.CanRetry);
         Check.True(connection.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, connection.StatusIcon);
 
         var timeout = MusicInfoPanel.ClassifyLookupFailure(new TaskCanceledException());
         Check.Equal("These details took too long to load. Try again.", timeout.Message);
         Check.True(timeout.CanRetry);
         Check.True(timeout.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, timeout.StatusIcon);
 
         var interrupted = MusicInfoPanel.ClassifyLookupFailure(new IOException("The response ended early."));
         Check.Equal("These details aren't available right now. Try again.", interrupted.Message);
         Check.True(interrupted.CanRetry);
         Check.True(interrupted.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, interrupted.StatusIcon);
 
         var invalid = MusicInfoPanel.ClassifyLookupFailure(new InvalidDataException());
         Check.Equal("These details couldn't be read. Try again.", invalid.Message);
         Check.True(invalid.CanRetry);
         Check.True(invalid.IsTransient);
+        Check.Equal(LoadingStatusIcon.Error, invalid.StatusIcon);
 
         var rejected = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Rejected.", null, HttpStatusCode.BadRequest));
         Check.Equal("These details couldn't be loaded.", rejected.Message);
         Check.False(rejected.CanRetry);
         Check.False(rejected.IsTransient);
+        Check.Equal(LoadingStatusIcon.Error, rejected.StatusIcon);
 
         var retryAt = DateTimeOffset.UtcNow.AddSeconds(10);
         var cachedTransient = new CachedMusicInfoLookupFailure(connection, retryAt);
@@ -10131,6 +10218,1250 @@ static class ScrobblingRowSeparatorTests
         Check.True(SettingsWindow.ShouldShowScrobblingRowSeparator(1, 3));
         Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(2, 3));
         Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(-1, 2));
+    }
+}
+
+static class BurnPrecisionLookupTests
+{
+    public static void BuildsProgressiveMultiFieldQueriesAndCriteria()
+    {
+        // Reject empty or non-track-identifying inputs.
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery()));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Genre: "Rock")));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Year: "1997")));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk")));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Duration: TimeSpan.FromMinutes(3))));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk", Album: "Discovery")));
+
+        // Accept title, ISRC, or strong titleless combinations.
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Title: "Time")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Isrc: "GBAYE0601498")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Album: "Discovery", TrackNumber: "4")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk", Album: "Discovery", Duration: TimeSpan.FromSeconds(224))));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk", TrackNumber: "4", Year: "2001")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Album: "Discovery", TrackTotal: "14", Duration: TimeSpan.FromSeconds(224))));
+
+        var fullQueries = MusicBrainzService.BuildRecordingQueryStrings(new MusicBrainzTrackQuery(
+            Title: "Time",
+            Artist: "Pink Floyd",
+            Album: "The Dark Side of the Moon (2011 Remaster)",
+            Genre: "progressive rock",
+            Year: "1973",
+            TrackNumber: "04",
+            TrackTotal: "10"));
+        Check.True(fullQueries.Count is >= 2 and <= 4, $"Expected 2-4 queries, got {fullQueries.Count}.");
+        Check.Contains("recording:\"Time\"", fullQueries[0]);
+        Check.Contains("(creditname:\"Pink Floyd\" OR artistname:\"Pink Floyd\")", fullQueries[0]);
+        Check.Contains("release:\"The Dark Side of the Moon (2011 Remaster)\"", fullQueries[0]);
+        Check.Contains("date:1973*", fullQueries[0]);
+        Check.Contains("tnum:4", fullQueries[0]);
+        Check.Contains("tracks:10", fullQueries[0]);
+        Check.Contains("tag:\"progressive rock\"", fullQueries[0]);
+        // Tier 2 drops tag/tracks/edition suffix while preserving core identity.
+        Check.Contains("release:\"The Dark Side of the Moon\"", fullQueries[1]);
+        Check.False(fullQueries[1].Contains("tag:", StringComparison.Ordinal));
+        Check.False(fullQueries[1].Contains("tracks:", StringComparison.Ordinal));
+
+        var titlelessQueries = MusicBrainzService.BuildRecordingQueryStrings(new MusicBrainzTrackQuery(
+            Artist: "Daft Punk",
+            Album: "Discovery",
+            TrackNumber: "4",
+            TrackTotal: "14",
+            Year: "2001",
+            Duration: TimeSpan.FromSeconds(224)));
+        Check.True(titlelessQueries.Count >= 2);
+        Check.Contains("release:\"Discovery\"", titlelessQueries[0]);
+        Check.Contains("tnum:4", titlelessQueries[0]);
+        Check.Contains("tracks:14", titlelessQueries[0]);
+        Check.Contains("date:2001*", titlelessQueries[0]);
+        Check.Contains("dur:[209000 TO 239000]", titlelessQueries[0]);
+        Check.False(titlelessQueries[0].Contains("recording:", StringComparison.Ordinal));
+
+        var isrcWithMetadata = MusicBrainzService.BuildRecordingQueryStrings(new MusicBrainzTrackQuery(
+            Title: "Time",
+            Artist: "Pink Floyd",
+            Isrc: "GBAYE0601498"));
+        Check.True(isrcWithMetadata.Count >= 2);
+        Check.Equal("isrc:\"GBAYE0601498\"", isrcWithMetadata[0]);
+        Check.Contains("recording:\"Time\"", isrcWithMetadata[1]);
+    }
+
+    public static void UsesAllFieldsForEditionPrecisionTitlelessAndIsrcFallback()
+    {
+        var originalCover = new byte[] { 10, 20, 30, 40 };
+        var deluxeCover = new byte[] { 99, 98, 97, 96 };
+        var seenQueries = new List<string>();
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            if (uri.Host.Equals("musicbrainz.org", StringComparison.OrdinalIgnoreCase))
+            {
+                var query = Uri.UnescapeDataString(uri.Query);
+                seenQueries.Add(query);
+
+                // Scenario 1: strict tag misses in Tier 1, succeeds in Tier 2, and
+                // Year + TrackNumber + TrackTotal select the 1973 10-track edition over the 2011 16-track deluxe.
+                if (query.Contains("recording:\"Time\"", StringComparison.Ordinal))
+                {
+                    if (query.Contains("tag:\"Prog Rock\"", StringComparison.Ordinal))
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent("""{"recordings":[]}""", Encoding.UTF8, "application/json")
+                        };
+                    }
+
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [{
+                                "id": "rec-time",
+                                "score": 100,
+                                "title": "Time",
+                                "length": 413000,
+                                "first-release-date": "1973-03-01",
+                                "artist-credit": [{ "name": "Pink Floyd" }],
+                                "tags": [{ "count": 20, "name": "progressive rock" }],
+                                "releases": [
+                                  {
+                                    "id": "rel-2011-deluxe",
+                                    "title": "The Dark Side of the Moon",
+                                    "status": "Official",
+                                    "date": "2011-09-26",
+                                    "release-group": { "id": "rg-dsotm", "primary-type": "Album" },
+                                    "media": [{ "format": "CD", "track-count": 16, "track": [{ "number": "6", "position": 6 }] }]
+                                  },
+                                  {
+                                    "id": "rel-1973-orig",
+                                    "title": "The Dark Side of the Moon",
+                                    "status": "Official",
+                                    "date": "1973-03-01",
+                                    "release-group": { "id": "rg-dsotm", "primary-type": "Album" },
+                                    "media": [{ "format": "CD", "track-count": 10, "track": [{ "number": "4", "position": 4 }] }]
+                                  }
+                                ]
+                              }]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                // Scenario 2: titleless lookup via Artist + Album + Track # + Duration.
+                if (query.Contains("release:\"Discovery\"", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [
+                                {
+                                  "id": "rec-one-more-time",
+                                  "score": 100,
+                                  "title": "One More Time",
+                                  "length": 320000,
+                                  "artist-credit": [{ "name": "Daft Punk" }],
+                                  "releases": [{
+                                    "id": "rel-discovery",
+                                    "title": "Discovery",
+                                    "status": "Official",
+                                    "date": "2001-03-12",
+                                    "media": [{ "format": "CD", "track-count": 14, "track": [{ "number": "1", "position": 1 }] }]
+                                  }]
+                                },
+                                {
+                                  "id": "rec-hbfs",
+                                  "score": 92,
+                                  "title": "Harder, Better, Faster, Stronger",
+                                  "length": 224500,
+                                  "artist-credit": [{ "name": "Daft Punk" }],
+                                  "tags": [{ "count": 15, "name": "french house" }],
+                                  "releases": [{
+                                    "id": "rel-discovery",
+                                    "title": "Discovery",
+                                    "status": "Official",
+                                    "date": "2001-03-12",
+                                    "media": [{ "format": "CD", "track-count": 14, "track": [{ "number": "4", "position": 4 }] }]
+                                  }]
+                                }
+                              ]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                // Scenario 3: ISRC returns a recording that contradicts user-edited Title + Artist -> falls back!
+                if (query.Contains("isrc:\"OLDISRC00001\"", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [{
+                                "id": "rec-old-file",
+                                "score": 100,
+                                "title": "Completely Different Song",
+                                "artist-credit": [{ "name": "Original File Artist" }],
+                                "releases": [{ "id": "rel-old", "title": "Old Album", "media": [] }]
+                              }]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (query.Contains("recording:\"Edited Song\"", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [{
+                                "id": "rec-edited",
+                                "score": 98,
+                                "title": "Edited Song",
+                                "artist-credit": [{ "name": "Edited Artist" }],
+                                "releases": [{ "id": "rel-edited", "title": "Edited Album", "date": "2024", "media": [] }]
+                              }]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                throw new InvalidOperationException("Unexpected MusicBrainz query: " + query);
+            }
+
+            if (uri.Host.Equals("coverartarchive.org", StringComparison.OrdinalIgnoreCase))
+            {
+                if (uri.AbsolutePath.Equals("/release/rel-1973-orig/", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {"images":[{"approved":true,"front":true,"types":["Front"],"image":"https://assets.test/orig-1973","thumbnails":{}}]}
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (uri.AbsolutePath.Equals("/release/rel-2011-deluxe/", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {"images":[{"approved":true,"front":true,"types":["Front"],"image":"https://assets.test/deluxe-2011","thumbnails":{}}]}
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (uri.Equals(new Uri("https://assets.test/orig-1973")))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(originalCover) };
+            }
+
+            if (uri.Equals(new Uri("https://assets.test/deluxe-2011")))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(deluxeCover) };
+            }
+
+            throw new InvalidOperationException("Unexpected request: " + uri);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new MusicBrainzService(client);
+
+        // 1. Edition disambiguation + genre fallback
+        var editionMatch = service.FetchTrackDataAsync(new MusicBrainzTrackQuery(
+                Title: "Time",
+                Artist: "Pink Floyd",
+                Album: "The Dark Side of the Moon",
+                Genre: "Prog Rock",
+                Year: "1973",
+                TrackNumber: "4",
+                TrackTotal: "10",
+                Duration: TimeSpan.FromSeconds(413)))
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(editionMatch);
+        Check.Equal("1973", editionMatch!.Year);
+        Check.Equal("4", editionMatch.TrackNumber);
+        Check.Equal("10", editionMatch.TrackTotal);
+        Check.Equal("progressive rock", editionMatch.Genre);
+        Check.Sequence(originalCover, editionMatch.CoverArtwork!);
+
+        // 2. Titleless lookup via Artist + Album + Track # + Duration
+        var titlelessMatch = service.FetchTrackDataAsync(new MusicBrainzTrackQuery(
+                Artist: "Daft Punk",
+                Album: "Discovery",
+                TrackNumber: "4",
+                Duration: TimeSpan.FromSeconds(224)))
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(titlelessMatch);
+        Check.Equal("Harder, Better, Faster, Stronger", titlelessMatch!.Title);
+        Check.Equal("Daft Punk", titlelessMatch.Artist);
+        Check.Equal("Discovery", titlelessMatch.Album);
+        Check.Equal("2001", titlelessMatch.Year);
+        Check.Equal("4", titlelessMatch.TrackNumber);
+        Check.Equal("14", titlelessMatch.TrackTotal);
+
+        // 3. Stale/contradicted ISRC falls through to user-edited Title + Artist
+        var overriddenMatch = service.FetchTrackDataAsync(new MusicBrainzTrackQuery(
+                Title: "Edited Song",
+                Artist: "Edited Artist",
+                Isrc: "OLDISRC00001"))
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(overriddenMatch);
+        Check.Equal("Edited Song", overriddenMatch!.Title);
+        Check.Equal("Edited Artist", overriddenMatch.Artist);
+        Check.Equal("2024", overriddenMatch.Year);
+    }
+}
+
+static class BurnHelpServiceTests
+{
+    public static void ExtractsBundledChmAndTracksFirstTimeSilently()
+    {
+        using var temp = TempDir.Create();
+        var cacheDir = Path.Combine(temp.Path, "help");
+        Directory.CreateDirectory(cacheDir);
+        var stalePath = Path.Combine(cacheDir, "MystralBurnGuide-stale0000000.chm");
+        File.WriteAllBytes(stalePath, "stale"u8.ToArray());
+
+        var launchedPaths = new List<string>();
+        var failingService = new BurnHelpService(
+            cacheDir,
+            launchHelpViewer: _ => false);
+
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var settingsService = new AppSettingsService(settingsPath, new MemorySecureCredentialStore());
+        var settingsChangedCount = 0;
+        settingsService.SettingsChanged += (_, _) => settingsChangedCount++;
+
+        Check.False(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
+
+        // A failed viewer launch must not consume the first-time welcome state.
+        Check.False(failingService.TryShowFirstTimeWelcome(settingsService));
+        Check.False(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
+        Check.Equal(0, settingsChangedCount);
+
+        var service = new BurnHelpService(
+            cacheDir,
+            launchHelpViewer: path =>
+            {
+                launchedPaths.Add(path);
+                return true;
+            });
+
+        // First open extracts the bundled CHM, launches once, removes stale cache files,
+        // and persists HasSeenBurnWelcomeGuide without raising SettingsChanged.
+        Check.True(service.TryShowFirstTimeWelcome(settingsService));
+        Check.Equal(1, launchedPaths.Count);
+        Check.True(File.Exists(launchedPaths[0]), "Extracted CHM file should exist.");
+        var chmBytes = File.ReadAllBytes(launchedPaths[0]);
+        Check.True(chmBytes.Length > 10_000, "Bundled CHM guide should contain compiled help topics.");
+        Check.Equal((byte)'I', chmBytes[0]);
+        Check.Equal((byte)'T', chmBytes[1]);
+        Check.Equal((byte)'S', chmBytes[2]);
+        Check.Equal((byte)'F', chmBytes[3]);
+        Check.False(File.Exists(stalePath));
+        Check.True(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
+        Check.Equal(0, settingsChangedCount);
+
+        // Persisted across restarts.
+        var reloaded = new AppSettingsService(settingsPath, new MemorySecureCredentialStore());
+        Check.True(reloaded.Settings.Behavior.HasSeenBurnWelcomeGuide);
+
+        // Second entry does not auto-open again, while explicit Help button / F1 still opens.
+        Check.False(service.TryShowFirstTimeWelcome(reloaded));
+        Check.Equal(1, launchedPaths.Count);
+        Check.True(service.TryOpenGuide());
+        Check.Equal(2, launchedPaths.Count);
+        Check.Equal(launchedPaths[0], launchedPaths[1]);
+    }
+}
+
+static class AssetCacheServiceTests
+{
+    private sealed record SamplePayload(string Title, int Count);
+    private sealed record SampleMeta(string Source, int Width);
+    private sealed record SampleIndex(string BlobKey);
+
+    public static void PersistsExpiresPrunesAndToleratesCorruption()
+    {
+        var tempRoot = CreateTempDir();
+        try
+        {
+            var now = new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
+            var cacheDir = Path.Combine(tempRoot, "cache");
+            using var cache = new AssetCacheService(
+                cacheDir,
+                enabled: true,
+                maxBytes: 10 * 1024 * 1024,
+                clock: () => now);
+
+            // JSON round-trip, schema version mismatch, and TTL expiration.
+            cache.SetJson(AssetCacheCategory.MusicInfo, "track-1", new SamplePayload("Around the World", 42), TimeSpan.FromHours(2), schemaVersion: 1);
+            var hit = cache.TryGetJson<SamplePayload>(AssetCacheCategory.MusicInfo, "track-1", schemaVersion: 1);
+            Check.NotNull(hit);
+            Check.Equal("Around the World", hit!.Title);
+            Check.Equal(42, hit.Count);
+            Check.Equal(1L, cache.SessionHitCount);
+
+            // Schema mismatch deletes stale entry and returns miss.
+            Check.Null(cache.TryGetJson<SamplePayload>(AssetCacheCategory.MusicInfo, "track-1", schemaVersion: 2));
+            Check.Null(cache.TryGetJson<SamplePayload>(AssetCacheCategory.MusicInfo, "track-1", schemaVersion: 1));
+
+            // TTL expiry via deterministic clock.
+            cache.SetJson(AssetCacheCategory.Lyrics, "lyric-1", new SamplePayload("Synced", 1), TimeSpan.FromMinutes(30));
+            now = now.AddMinutes(31);
+            Check.Null(cache.TryGetJson<SamplePayload>(AssetCacheCategory.Lyrics, "lyric-1"));
+
+            // Binary envelope with metadata & raw bytes.
+            var rawImage = Png(2, 2, new byte[16]);
+            cache.SetBinary(AssetCacheCategory.ArtistPhotos, "artist-photo-1", rawImage, new SampleMeta("https://commons.wikimedia.org/wiki/File:Test.png", 512), TimeSpan.FromDays(5));
+            var binaryHit = cache.TryGetBinary<SampleMeta>(AssetCacheCategory.ArtistPhotos, "artist-photo-1");
+            Check.NotNull(binaryHit);
+            Check.Sequence(rawImage, binaryHit!.Data);
+            Check.Equal(512, binaryHit.Metadata.Width);
+
+            // Max payload bound rejects oversized cached entries and removes them.
+            Check.Null(cache.TryGetBinary<SampleMeta>(AssetCacheCategory.ArtistPhotos, "artist-photo-1", maxPayloadBytes: 4));
+            Check.Null(cache.TryGetBinary<SampleMeta>(AssetCacheCategory.ArtistPhotos, "artist-photo-1"));
+
+            // Raw bytes + index entry: index counts toward bytes but does not inflate ItemCount.
+            cache.SetBytes(AssetCacheCategory.AlbumCovers, "cover-blob:https://example.test/a.jpg", rawImage, TimeSpan.FromDays(5));
+            cache.SetIndexJson(AssetCacheCategory.AlbumCovers, "online-cover:song-1", new SampleIndex("cover-blob:https://example.test/a.jpg"), TimeSpan.FromDays(5));
+            cache.SetIndexJson(AssetCacheCategory.AlbumCovers, "online-cover:song-2", new SampleIndex("cover-blob:https://example.test/a.jpg"), TimeSpan.FromDays(5));
+            var stats = cache.GetStats();
+            var coversStats = stats.Categories.Single(c => c.Category == AssetCacheCategory.AlbumCovers);
+            Check.Equal(1, coversStats.ItemCount);
+            Check.True(coversStats.TotalBytes > rawImage.Length);
+
+            // Corrupt binary and JSON files are tolerated, deleted, and treated as misses.
+            var corruptCachePath = Path.Combine(cache.GetCategoryDirectory(AssetCacheCategory.ProfileAvatars), AssetCacheService.HashKey("corrupt-bin") + ".cache");
+            Directory.CreateDirectory(Path.GetDirectoryName(corruptCachePath)!);
+            File.WriteAllBytes(corruptCachePath, [1, 2, 3, 4, 5]);
+            Check.Null(cache.TryGetBytes(AssetCacheCategory.ProfileAvatars, "corrupt-bin"));
+            Check.False(File.Exists(corruptCachePath));
+
+            var corruptJsonPath = Path.Combine(cache.GetCategoryDirectory(AssetCacheCategory.MusicInfo), AssetCacheService.HashKey("corrupt-json") + ".json");
+            Directory.CreateDirectory(Path.GetDirectoryName(corruptJsonPath)!);
+            File.WriteAllText(corruptJsonPath, "{not valid json");
+            Check.Null(cache.TryGetJson<SamplePayload>(AssetCacheCategory.MusicInfo, "corrupt-json"));
+            Check.False(File.Exists(corruptJsonPath));
+
+            // Byte size formatting.
+            Check.Equal("0 B", AssetCacheService.FormatByteSize(0));
+            Check.Equal("512 B", AssetCacheService.FormatByteSize(512));
+            Check.Contains("KB", AssetCacheService.FormatByteSize(2048));
+            Check.Contains("MB", AssetCacheService.FormatByteSize(5 * 1024 * 1024));
+            Check.Contains("GB", AssetCacheService.FormatByteSize(2L * 1024 * 1024 * 1024));
+
+            // Settings persistence and normalization for AssetCacheSettings.
+            var settingsPath = Path.Combine(tempRoot, "settings.json");
+            var settingsService = new AppSettingsService(settingsPath);
+            Check.True(settingsService.Settings.Cache.Enabled);
+            Check.Equal(AssetCacheSettings.DefaultMaxSizeMegabytes, settingsService.Settings.Cache.MaxSizeMegabytes);
+
+            settingsService.Save(settingsService.Settings with
+            {
+                Cache = new AssetCacheSettings { Enabled = false, MaxSizeMegabytes = 0 }
+            });
+            var reloaded = new AppSettingsService(settingsPath);
+            Check.False(reloaded.Settings.Cache.Enabled);
+            Check.Equal(0, reloaded.Settings.Cache.MaxSizeMegabytes);
+            Check.Equal(0L, reloaded.Settings.Cache.MaxBytes);
+
+            Check.Equal(AssetCacheSettings.DefaultMaxSizeMegabytes, AssetCacheSettings.NormalizeMaxSizeMegabytes(-5));
+            Check.Equal(AssetCacheSettings.MinimumMaxSizeMegabytes, AssetCacheSettings.NormalizeMaxSizeMegabytes(1));
+            Check.Equal(AssetCacheSettings.MaximumMaxSizeMegabytes, AssetCacheSettings.NormalizeMaxSizeMegabytes(99999));
+            Check.Equal(0, AssetCacheSettings.NormalizeMaxSizeMegabytes(0));
+        }
+        finally
+        {
+            TryDeleteTempDir(tempRoot);
+        }
+    }
+
+    public static void EnforcesStorageLimitsLruAnimatedSubBudgetAndClearHooks()
+    {
+        var tempRoot = CreateTempDir();
+        try
+        {
+            var now = new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero);
+            var cacheDir = Path.Combine(tempRoot, "cache");
+            var legacyDir = Path.Combine(tempRoot, "legacy-animated-artwork");
+            Directory.CreateDirectory(legacyDir);
+            File.WriteAllBytes(Path.Combine(legacyDir, "old.mp4"), new byte[128]);
+
+            using var cache = new AssetCacheService(
+                cacheDir,
+                enabled: true,
+                maxBytes: 2600,
+                clock: () => now,
+                legacyAnimatedArtworkDirectories: [legacyDir]);
+
+            // Write 3 ~900-byte binary entries at t=0, t+2h, t+4h.
+            var chunk = new byte[900];
+            Array.Fill(chunk, (byte)0x41);
+            cache.SetBytes(AssetCacheCategory.AlbumCovers, "old-cover", chunk, TimeSpan.FromDays(10));
+            now = now.AddHours(2);
+            cache.SetBytes(AssetCacheCategory.AlbumCovers, "mid-cover", chunk, TimeSpan.FromDays(10));
+            now = now.AddHours(2);
+            cache.SetBytes(AssetCacheCategory.AlbumCovers, "new-cover", chunk, TimeSpan.FromDays(10));
+
+            // Touch "old-cover" at t+6h (>1h throttle) so "mid-cover" becomes least recently used.
+            now = now.AddHours(2);
+            Check.NotNull(cache.TryGetBytes(AssetCacheCategory.AlbumCovers, "old-cover"));
+
+            cache.PruneAsync().GetAwaiter().GetResult();
+            Check.NotNull(cache.TryGetBytes(AssetCacheCategory.AlbumCovers, "old-cover"));
+            Check.Null(cache.TryGetBytes(AssetCacheCategory.AlbumCovers, "mid-cover"));
+            Check.NotNull(cache.TryGetBytes(AssetCacheCategory.AlbumCovers, "new-cover"));
+
+            // Animated covers fairness sub-budget (50% of 4000 = 2000 bytes) evicts oldest videos without wiping lyrics.
+            cache.Configure(enabled: true, maxBytes: 4000);
+            cache.SetJson(AssetCacheCategory.Lyrics, "keep-lyric", new SamplePayload("Keep me", 1), TimeSpan.FromDays(10));
+            var animDir = cache.GetCategoryDirectory(AssetCacheCategory.AnimatedCovers);
+            Directory.CreateDirectory(animDir);
+
+            var anim1 = cache.GetAnimatedCoverFilePath("artist|album1");
+            File.WriteAllBytes(anim1, new byte[1200]);
+            cache.RecordExternalFileWritten(AssetCacheCategory.AnimatedCovers, anim1);
+
+            now = now.AddHours(2);
+            var anim2 = cache.GetAnimatedCoverFilePath("artist|album2");
+            File.WriteAllBytes(anim2, new byte[1200]);
+            cache.RecordExternalFileWritten(AssetCacheCategory.AnimatedCovers, anim2);
+
+            cache.PruneAsync().GetAwaiter().GetResult();
+            Check.False(File.Exists(anim1));
+            Check.True(File.Exists(anim2));
+            Check.NotNull(cache.TryGetJson<SamplePayload>(AssetCacheCategory.Lyrics, "keep-lyric"));
+
+            // Selective clear invokes PrepareForClearAsync BEFORE deletion and CacheCleared AFTER deletion.
+            var eventsOrder = new List<string>();
+            cache.PrepareForClearAsync = categories =>
+            {
+                eventsOrder.Add("prepare:" + string.Join(',', categories.OrderBy(c => c)));
+                return Task.CompletedTask;
+            };
+            cache.CacheCleared += (_, args) =>
+            {
+                eventsOrder.Add("cleared:" + args.ClearedAll + ":" + string.Join(',', args.Categories.OrderBy(c => c)));
+            };
+
+            var selective = cache.ClearAsync([AssetCacheCategory.Lyrics]).GetAwaiter().GetResult();
+            Check.Equal(1, selective.DeletedItemCount);
+            Check.Equal(0, selective.SkippedLockedCount);
+            Check.Equal(2, eventsOrder.Count);
+            Check.Equal("prepare:Lyrics", eventsOrder[0]);
+            Check.Equal("cleared:False:Lyrics", eventsOrder[1]);
+            Check.Null(cache.TryGetJson<SamplePayload>(AssetCacheCategory.Lyrics, "keep-lyric"));
+            Check.NotNull(cache.TryGetBytes(AssetCacheCategory.AlbumCovers, "old-cover"));
+
+            // Locked-file resilience during ClearAsync: skips locked file and still clears unlocked files.
+            using (new FileStream(anim2, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var lockedResult = cache.ClearAsync([AssetCacheCategory.AnimatedCovers, AssetCacheCategory.AlbumCovers])
+                    .GetAwaiter()
+                    .GetResult();
+                Check.Equal(1, lockedResult.SkippedLockedCount);
+                Check.True(lockedResult.DeletedItemCount >= 2);
+                Check.True(File.Exists(anim2));
+            }
+
+            // Once unlocked, clearing removes it completely.
+            var finalClear = cache.ClearAsync().GetAwaiter().GetResult();
+            Check.Equal(0, finalClear.SkippedLockedCount);
+            Check.False(File.Exists(anim2));
+            Check.Equal(0, cache.GetStats().TotalItemCount);
+
+            // Disabled cache does not read or write disk files.
+            cache.Configure(enabled: false, maxBytes: 4000);
+            cache.SetJson(AssetCacheCategory.Lyrics, "disabled-key", new SamplePayload("Nope", 0), TimeSpan.FromDays(1));
+            Check.Null(cache.TryGetJson<SamplePayload>(AssetCacheCategory.Lyrics, "disabled-key"));
+            Check.Equal(0, cache.GetStats().TotalItemCount);
+
+            // Background maintenance cleans legacy animated-artwork directory.
+            cache.StartBackgroundMaintenance(TimeSpan.Zero);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Directory.Exists(legacyDir) && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(25);
+            }
+            Check.False(Directory.Exists(legacyDir));
+        }
+        finally
+        {
+            TryDeleteTempDir(tempRoot);
+        }
+    }
+
+    public static void PersistsLyricsWikimediaItunesAndGlobeAvatarsAcrossRestarts()
+    {
+        var tempRoot = CreateTempDir();
+        try
+        {
+            using var cache = new AssetCacheService(Path.Combine(tempRoot, "cache"));
+
+            // 1. LyricsService: positive word-timed multi-singer hits persist across restarts; NotFound does not.
+            var lyricsCalls = 0;
+            var lrclibHandler = new FakeHttpMessageHandler(request =>
+            {
+                lyricsCalls++;
+                var query = request.RequestUri?.Query ?? string.Empty;
+                if (query.Contains("Missing", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                }
+
+                return Json(new
+                {
+                    id = 77,
+                    trackName = "Duet Song",
+                    artistName = "Artist A & Artist B",
+                    albumName = "Album",
+                    duration = 200.0,
+                    instrumental = false,
+                    plainLyrics = "Hello world\nReply line",
+                    syncedLyrics = "[00:01.00]v1:<00:01.00>Hello <00:01.50>world\n[00:03.00]v2:Reply line (echo)"
+                });
+            });
+
+            using (var client1 = new HttpClient(lrclibHandler) { BaseAddress = new Uri("https://lrclib.net") })
+            using (var lyrics1 = new LyricsService(client1, lyricsPlusHttpClient: null, assetCache: cache))
+            {
+                var found = lyrics1.GetLyricsAsync("Duet Song", "Artist A & Artist B", "Album", TimeSpan.FromSeconds(200), PlayerLyricsProvider.Lrclib, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                Check.Equal(LyricsStatus.Synced, found.Status);
+                Check.True(found.HasWordTiming);
+                Check.True(found.HasSecondaryVocals);
+                Check.Equal("echo", found.SyncedLines[1].BackgroundText);
+                Check.Equal(1, lyricsCalls);
+
+                var missing = lyrics1.GetLyricsAsync("Missing Track", "Nobody", "", TimeSpan.FromSeconds(180), PlayerLyricsProvider.Lrclib, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                Check.Equal(LyricsStatus.NotFound, missing.Status);
+            }
+
+            var callsBeforeRestart = lyricsCalls;
+            using (var client2 = new HttpClient(lrclibHandler) { BaseAddress = new Uri("https://lrclib.net") })
+            using (var lyrics2 = new LyricsService(client2, lyricsPlusHttpClient: null, assetCache: cache))
+            {
+                var fromDisk = lyrics2.GetLyricsAsync("Duet Song", "Artist A & Artist B", "Album", TimeSpan.FromSeconds(200), PlayerLyricsProvider.Lrclib, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                Check.Equal(LyricsStatus.Synced, fromDisk.Status);
+                Check.True(fromDisk.HasWordTiming);
+                Check.True(fromDisk.HasSecondaryVocals);
+                Check.Equal("echo", fromDisk.SyncedLines[1].BackgroundText);
+                Check.Equal(callsBeforeRestart, lyricsCalls);
+
+                // NotFound was not persisted on disk, so the new instance tries the network again.
+                var missingAgain = lyrics2.GetLyricsAsync("Missing Track", "Nobody", "", TimeSpan.FromSeconds(180), PlayerLyricsProvider.Lrclib, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                Check.Equal(LyricsStatus.NotFound, missingAgain.Status);
+                Check.True(lyricsCalls > callsBeforeRestart);
+
+                // Clearing Lyrics flushes disk + memory so next lookup hits network again.
+                var beforeClear = lyricsCalls;
+                cache.ClearAsync([AssetCacheCategory.Lyrics]).GetAwaiter().GetResult();
+                var refetched = lyrics2.GetLyricsAsync("Duet Song", "Artist A & Artist B", "Album", TimeSpan.FromSeconds(200), PlayerLyricsProvider.Lrclib, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                Check.Equal(LyricsStatus.Synced, refetched.Status);
+                Check.Equal(beforeClear + 1, lyricsCalls);
+            }
+
+            // 2. WikimediaSummaryService: persists summary across restarts and clears on MusicInfo clear.
+            var wikiCalls = 0;
+            var wikiHandler = new FakeHttpMessageHandler(request =>
+            {
+                wikiCalls++;
+                return JsonText("""
+                    {
+                      "type": "standard",
+                      "title": "Daft Punk",
+                      "description": "French electronic music duo",
+                      "extract": "Daft Punk were a French electronic music duo.",
+                      "content_urls": { "desktop": { "page": "https://en.wikipedia.org/wiki/Daft_Punk" } }
+                    }
+                    """);
+            });
+
+            using (var wikiClient1 = new HttpClient(wikiHandler))
+            using (var wiki1 = new WikimediaSummaryService(wikiClient1, assetCache: cache))
+            {
+                var s1 = wiki1.FetchSummaryAsync("https://en.wikipedia.org/wiki/Daft_Punk", null).GetAwaiter().GetResult();
+                Check.NotNull(s1);
+                Check.Equal("Daft Punk", s1!.Title);
+                Check.Equal(1, wikiCalls);
+            }
+
+            using (var wikiClient2 = new HttpClient(wikiHandler))
+            using (var wiki2 = new WikimediaSummaryService(wikiClient2, assetCache: cache))
+            {
+                var s2 = wiki2.FetchSummaryAsync("https://en.wikipedia.org/wiki/Daft_Punk", null).GetAwaiter().GetResult();
+                Check.NotNull(s2);
+                Check.Equal("Daft Punk", s2!.Title);
+                Check.Equal(1, wikiCalls);
+
+                cache.ClearAsync([AssetCacheCategory.MusicInfo]).GetAwaiter().GetResult();
+                var s3 = wiki2.FetchSummaryAsync("https://en.wikipedia.org/wiki/Daft_Punk", null).GetAwaiter().GetResult();
+                Check.NotNull(s3);
+                Check.Equal(2, wikiCalls);
+            }
+
+            // 3. ItunesCoverArtService: persists 300px discography thumbnails & enforces host allowlist before cache.
+            var itunesCalls = 0;
+            var thumbPng = Png(2, 2, new byte[16]);
+            var itunesHandler = new FakeHttpMessageHandler(request =>
+            {
+                itunesCalls++;
+                var resp = Bytes(thumbPng);
+                resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return resp;
+            });
+            const string trustedThumbUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/aa/bb/cc/source/300x300bb.jpg";
+
+            using (var itunesClient1 = new HttpClient(itunesHandler))
+            using (var itunes1 = new ItunesCoverArtService(itunesClient1, enforceTrustedHosts: true, assetCache: cache))
+            {
+                var t1 = itunes1.DownloadThumbnailBytesAsync(trustedThumbUrl).GetAwaiter().GetResult();
+                Check.NotNull(t1);
+                Check.Sequence(thumbPng, t1!);
+                Check.Equal(1, itunesCalls);
+
+                // Untrusted host must be rejected before cache or HTTP.
+                Check.Null(itunes1.DownloadThumbnailBytesAsync("https://evil.example/300x300bb.jpg").GetAwaiter().GetResult());
+                Check.Equal(1, itunesCalls);
+            }
+
+            using (var itunesClient2 = new HttpClient(itunesHandler))
+            using (var itunes2 = new ItunesCoverArtService(itunesClient2, enforceTrustedHosts: true, assetCache: cache))
+            {
+                var t2 = itunes2.DownloadThumbnailBytesAsync(trustedThumbUrl).GetAwaiter().GetResult();
+                Check.NotNull(t2);
+                Check.Sequence(thumbPng, t2!);
+                Check.Equal(1, itunesCalls);
+            }
+
+            // 4. GlobeConnectionService: caches trusted peer avatars & blocks untrusted URLs before cache.
+            var avatarCalls = 0;
+            var avatarPng = Png(2, 2, new byte[16]);
+            var globeBaseUri = new Uri("https://globe.example/");
+            var avatarHandler = new FakeHttpMessageHandler(_ =>
+            {
+                avatarCalls++;
+                var resp = Bytes(avatarPng);
+                resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return resp;
+            });
+            var settingsForGlobe = new AppSettingsService(Path.Combine(tempRoot, "globe-settings.json"));
+            using var apiHttp1 = new HttpClient(avatarHandler) { BaseAddress = globeBaseUri };
+            using var apiClient1 = new GlobeApiClient(apiHttp1, globeBaseUri);
+            using var globe1 = new GlobeConnectionService(apiClient1, settingsForGlobe, assetCache: cache);
+
+            var a1 = globe1.DownloadAvatarBytesAsync("https://globe.example/avatars/friend.png").GetAwaiter().GetResult();
+            Check.NotNull(a1);
+            Check.Sequence(avatarPng, a1!);
+            Check.Equal(1, avatarCalls);
+
+            // Second call hits disk cache (0 HTTP calls), while untrusted URL stays blocked.
+            var a2 = globe1.DownloadAvatarBytesAsync("https://globe.example/avatars/friend.png").GetAwaiter().GetResult();
+            Check.NotNull(a2);
+            Check.Sequence(avatarPng, a2!);
+            Check.Equal(1, avatarCalls);
+            Check.Null(globe1.DownloadAvatarBytesAsync("https://untrusted.example/avatars/evil.png").GetAwaiter().GetResult());
+            Check.Equal(1, avatarCalls);
+        }
+        finally
+        {
+            TryDeleteTempDir(tempRoot);
+        }
+    }
+
+    public static void PersistsArtistPhotosMusicBrainzAndDeduplicatesAlbumCovers()
+    {
+        var tempRoot = CreateTempDir();
+        try
+        {
+            using var cache = new AssetCacheService(Path.Combine(tempRoot, "cache"));
+
+            // 1. ArtistArtworkService: primary photo, gallery, and 1024px preview persist across restarts.
+            var artistPng = Png(2, 1, [10, 20, 30, 255, 40, 50, 60, 255]);
+            var artistHttpCalls = 0;
+            var artistHandler = new FakeHttpMessageHandler(request =>
+            {
+                artistHttpCalls++;
+                var uri = request.RequestUri!;
+                if (uri.Host.Equals("commons.wikimedia.org", StringComparison.OrdinalIgnoreCase))
+                {
+                    var isLarge = uri.Query.Contains("iiurlwidth=1024", StringComparison.OrdinalIgnoreCase);
+                    var thumbUrl = isLarge
+                        ? "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Artist_Cache.png/1024px-Artist_Cache.png"
+                        : "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Artist_Cache.png/512px-Artist_Cache.png";
+                    return JsonText($$"""
+                        {
+                          "query": {
+                            "pages": [
+                              {
+                                "title": "File:Artist Cache.png",
+                                "imageinfo": [
+                                  {
+                                    "thumburl": "{{thumbUrl}}",
+                                    "thumbwidth": 2,
+                                    "thumbheight": 1,
+                                    "mime": "image/png",
+                                    "thumbmime": "image/png",
+                                    "extmetadata": {
+                                      "Artist": { "value": "Photographer" },
+                                      "LicenseShortName": { "value": "CC BY-SA 4.0" },
+                                      "LicenseUrl": { "value": "https://creativecommons.org/licenses/by-sa/4.0/" }
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                        """);
+                }
+
+                var resp = Bytes(artistPng);
+                resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return resp;
+            });
+
+            const string commonsPage = "https://commons.wikimedia.org/wiki/File:Artist%20Cache.png";
+            using (var c1 = new HttpClient(artistHandler))
+            using (var s1 = new ArtistArtworkService(c1, assetCache: cache))
+            {
+                var primary = s1.FetchAsync("artist-cache-1", commonsPage).GetAwaiter().GetResult();
+                Check.NotNull(primary);
+                Check.Equal("Photographer", primary!.Attribution);
+
+                var gallery = s1.FetchGalleryAsync("artist-cache-1", [commonsPage], string.Empty).GetAwaiter().GetResult();
+                Check.Equal(1, gallery.Count);
+
+                var large = s1.FetchLargePreviewAsync(commonsPage, 1024).GetAwaiter().GetResult();
+                Check.NotNull(large);
+                Check.Sequence(artistPng, large!);
+            }
+
+            var artistCallsAfterWarm = artistHttpCalls;
+            Check.True(artistCallsAfterWarm >= 4);
+
+            using (var c2 = new HttpClient(artistHandler))
+            using (var s2 = new ArtistArtworkService(c2, assetCache: cache))
+            {
+                var primaryCached = s2.FetchAsync("artist-cache-1", commonsPage).GetAwaiter().GetResult();
+                Check.NotNull(primaryCached);
+                Check.Equal("Photographer", primaryCached!.Attribution);
+                Check.Equal("CC BY-SA 4.0", primaryCached.LicenseName);
+
+                var galleryCached = s2.FetchGalleryAsync("artist-cache-1", [commonsPage], string.Empty).GetAwaiter().GetResult();
+                Check.Equal(1, galleryCached.Count);
+
+                var largeCached = s2.FetchLargePreviewAsync(commonsPage, 1024).GetAwaiter().GetResult();
+                Check.NotNull(largeCached);
+                Check.Sequence(artistPng, largeCached!);
+
+                Check.Equal(artistCallsAfterWarm, artistHttpCalls);
+
+                // Clearing ArtistPhotos forces next fetch to hit network again.
+                cache.ClearAsync([AssetCacheCategory.ArtistPhotos]).GetAwaiter().GetResult();
+                var refetched = s2.FetchAsync("artist-cache-1", commonsPage).GetAwaiter().GetResult();
+                Check.NotNull(refetched);
+                Check.True(artistHttpCalls > artistCallsAfterWarm);
+            }
+
+            // 2. MusicBrainzService: persists artist/album/track-details/cover and deduplicates album cover blobs across tracks.
+            var coverPng = Png(2, 2, new byte[16]);
+            var mbCalls = 0;
+            var caaCoverCalls = 0;
+            var mbHandler = new FakeHttpMessageHandler(request =>
+            {
+                var uri = request.RequestUri!;
+                if (uri.Host.Equals("musicbrainz.org", StringComparison.OrdinalIgnoreCase))
+                {
+                    mbCalls++;
+                    if (uri.AbsolutePath.StartsWith("/ws/2/recording/", StringComparison.Ordinal)
+                        && uri.AbsolutePath.Length > "/ws/2/recording/".Length)
+                    {
+                        return JsonText("""
+                            {
+                              "id": "rec-cache-1",
+                              "title": "Track One",
+                              "annotation": "Cached annotation",
+                              "relations": [],
+                              "releases": []
+                            }
+                            """);
+                    }
+
+                    if (uri.AbsolutePath.StartsWith("/ws/2/artist/", StringComparison.Ordinal))
+                    {
+                        return JsonText("""
+                            {
+                              "id": "art-cache-1",
+                              "name": "Cache Artist",
+                              "sort-name": "Artist, Cache",
+                              "type": "Group",
+                              "country": "FR",
+                              "relations": [],
+                              "aliases": [],
+                              "genres": [],
+                              "tags": [],
+                              "release-groups": []
+                            }
+                            """);
+                    }
+
+                    if (uri.AbsolutePath.StartsWith("/ws/2/release/", StringComparison.Ordinal))
+                    {
+                        return JsonText("""
+                            {
+                              "id": "rel-cache-1",
+                              "title": "Cache Album",
+                              "status": "Official",
+                              "date": "2020-01-01",
+                              "artist-credit": [{ "name": "Cache Artist", "artist": { "id": "art-cache-1", "name": "Cache Artist" } }],
+                              "release-group": { "id": "rg-cache-1", "primary-type": "Album", "first-release-date": "2020-01-01" },
+                              "media": [
+                                {
+                                  "position": 1,
+                                  "track-count": 2,
+                                  "tracks": [
+                                    { "position": 1, "number": "1", "title": "Track One", "length": 180000, "recording": { "id": "rec-cache-1", "title": "Track One" } },
+                                    { "position": 2, "number": "2", "title": "Track Two", "length": 190000, "recording": { "id": "rec-cache-2", "title": "Track Two" } }
+                                  ]
+                                }
+                              ]
+                            }
+                            """);
+                    }
+
+                    // Recording search for both tracks on the same album release.
+                    var isTrackTwo = Uri.UnescapeDataString(uri.Query).Contains("Track Two", StringComparison.OrdinalIgnoreCase);
+                    var recId = isTrackTwo ? "rec-cache-2" : "rec-cache-1";
+                    var recTitle = isTrackTwo ? "Track Two" : "Track One";
+                    return JsonText($$"""
+                        {
+                          "recordings": [
+                            {
+                              "id": "{{recId}}",
+                              "score": 100,
+                              "title": "{{recTitle}}",
+                              "length": 180000,
+                              "artist-credit": [{ "name": "Cache Artist", "artist": { "id": "art-cache-1", "name": "Cache Artist" } }],
+                              "releases": [
+                                {
+                                  "id": "rel-cache-1",
+                                  "title": "Cache Album",
+                                  "status": "Official",
+                                  "date": "2020-01-01",
+                                  "artist-credit": [{ "name": "Cache Artist", "artist": { "id": "art-cache-1", "name": "Cache Artist" } }],
+                                  "release-group": { "id": "rg-cache-1", "primary-type": "Album" }
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                        """);
+                }
+
+                if (uri.Host.Equals("coverartarchive.org", StringComparison.OrdinalIgnoreCase))
+                {
+                    caaCoverCalls++;
+                    return JsonText("""
+                        {
+                          "images": [
+                            {
+                              "approved": true,
+                              "front": true,
+                              "types": ["Front"],
+                              "image": "https://archive.org/download/mbid-rel-cache-1/front.png",
+                              "thumbnails": { "500": "https://archive.org/download/mbid-rel-cache-1/front-500.png" }
+                            }
+                          ]
+                        }
+                        """);
+                }
+
+                caaCoverCalls++;
+                var imgResponse = Bytes(coverPng);
+                imgResponse.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+                return imgResponse;
+            });
+
+            using (var mbClient1 = new HttpClient(mbHandler))
+            using (var mb1 = new MusicBrainzService(mbClient1, enforceTrustedArtworkHosts: true, assetCache: cache))
+            {
+                var details = mb1.FetchTrackDetailsAsync("rec-cache-1").GetAwaiter().GetResult();
+                Check.Equal("Cached annotation", details.Annotation);
+
+                var artist = mb1.FetchArtistInfoAsync("art-cache-1").GetAwaiter().GetResult();
+                Check.Equal("Cache Artist", artist.Name);
+
+                var album = mb1.FetchAlbumInfoAsync("rel-cache-1", "rec-cache-1", includeArtwork: false).GetAwaiter().GetResult();
+                Check.Equal(2, album.Tracks.Count);
+
+                var cover1 = mb1.FetchTrackCoverArtworkWithUrlAsync("Track One", "Cache Artist", "Cache Album", TimeSpan.FromSeconds(180))
+                    .GetAwaiter().GetResult();
+                Check.NotNull(cover1);
+                Check.Equal("https://archive.org/download/mbid-rel-cache-1/front-500.png", cover1!.ImageUrl);
+
+                // Second track on the same album resolves the same release and reuses the single cached cover blob.
+                var caaCallsBeforeTrack2 = caaCoverCalls;
+                var cover2 = mb1.FetchTrackCoverArtworkWithUrlAsync("Track Two", "Cache Artist", "Cache Album", TimeSpan.FromSeconds(190))
+                    .GetAwaiter().GetResult();
+                Check.NotNull(cover2);
+                Check.Equal(caaCallsBeforeTrack2, caaCoverCalls);
+            }
+
+            // Confirm AlbumCovers holds only ONE deduplicated cover image item (index pointers don't inflate count).
+            var coverCategoryStats = cache.GetStats().Categories.Single(c => c.Category == AssetCacheCategory.AlbumCovers);
+            Check.Equal(1, coverCategoryStats.ItemCount);
+
+            // Second MusicBrainzService instance serves details, artist, album, and covers with ZERO HTTP requests.
+            var mbCallsAfterWarm = mbCalls;
+            var caaCallsAfterWarm = caaCoverCalls;
+            using (var mbClient2 = new HttpClient(mbHandler))
+            using (var mb2 = new MusicBrainzService(mbClient2, enforceTrustedArtworkHosts: true, assetCache: cache))
+            {
+                var details2 = mb2.FetchTrackDetailsAsync("rec-cache-1").GetAwaiter().GetResult();
+                var artist2 = mb2.FetchArtistInfoAsync("art-cache-1").GetAwaiter().GetResult();
+                var album2 = mb2.FetchAlbumInfoAsync("rel-cache-1", "rec-cache-1", includeArtwork: false).GetAwaiter().GetResult();
+                var coverCached = mb2.FetchTrackCoverArtworkWithUrlAsync("Track One", "Cache Artist", "Cache Album", TimeSpan.FromSeconds(180))
+                    .GetAwaiter().GetResult();
+                var urlCached = mb2.FetchTrackCoverArtworkUrlAsync("Track Two", "Cache Artist", "Cache Album", TimeSpan.FromSeconds(190))
+                    .GetAwaiter().GetResult();
+
+                Check.Equal("Cached annotation", details2.Annotation);
+                Check.Equal("Cache Artist", artist2.Name);
+                Check.Equal(2, album2.Tracks.Count);
+                Check.NotNull(coverCached);
+                Check.Equal("https://archive.org/download/mbid-rel-cache-1/front-500.png", urlCached);
+                Check.Equal(mbCallsAfterWarm, mbCalls);
+                Check.Equal(caaCallsAfterWarm, caaCoverCalls);
+            }
+
+            // 3. AnimatedArtworkService: reads cached MP4 from AssetCacheService with zero HTTP calls.
+            var animHttpCalls = 0;
+            var animHandler = new FakeHttpMessageHandler(_ =>
+            {
+                animHttpCalls++;
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+            var animSnapshot = Snapshot(title: "Sacrifice", artist: "The Weeknd", album: "Dawn FM");
+            var animKey = AnimatedArtworkService.CreateArtworkKey(animSnapshot);
+            var animFile = cache.GetAnimatedCoverFilePath(animKey);
+            Directory.CreateDirectory(Path.GetDirectoryName(animFile)!);
+            File.WriteAllBytes(animFile, new byte[256]);
+            cache.RecordExternalFileWritten(AssetCacheCategory.AnimatedCovers, animFile);
+
+            using (var animClient = new HttpClient(animHandler))
+            using (var animService = new AnimatedArtworkService(animClient, assetCache: cache))
+            {
+                var resolvedPath = animService.GetAnimatedArtworkAsync(animSnapshot, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                Check.Equal(animFile, resolvedPath);
+                Check.Equal(0, animHttpCalls);
+            }
+        }
+        finally
+        {
+            TryDeleteTempDir(tempRoot);
+        }
+    }
+
+    private static string CreateTempDir()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "MystralAssetCacheTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void TryDeleteTempDir(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch
+        {
+        }
+    }
+}
+
+static class LoadingStatusIconTests
+{
+    public static void ClassifiesAndAppliesWarningAndErrorIcons()
+    {
+        // 1. Bundled WarningIcon.png and ErrorIcon.png both load as 16x16 bitmaps.
+        var warningIcon = LoadingVeilAssets.WarningIcon;
+        var errorIcon = LoadingVeilAssets.ErrorIcon;
+        Check.NotNull(warningIcon);
+        Check.NotNull(errorIcon);
+        Check.Equal(16, warningIcon!.PixelWidth);
+        Check.Equal(16, warningIcon.PixelHeight);
+        Check.Equal(16, errorIcon!.PixelWidth);
+        Check.Equal(16, errorIcon.PixelHeight);
+        Check.Null(LoadingVeilAssets.GetStatusIcon(LoadingStatusIcon.None));
+        Check.Same(warningIcon, LoadingVeilAssets.GetStatusIcon(LoadingStatusIcon.Warning));
+        Check.Same(errorIcon, LoadingVeilAssets.GetStatusIcon(LoadingStatusIcon.Error));
+
+        // 2. LoadingFailureClassifier maps timeouts/offline/rate-limit/not-found to Warning and hard errors to Error.
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new TimeoutException("slow")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new TaskCanceledException()));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new InvalidOperationException("wrapped", new TimeoutException())));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new IOException("reset")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new HttpRequestException("offline")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new GlobeUnavailableException("offline")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.NotFound));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.RequestTimeout));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.TooManyRequests));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.ServiceUnavailable));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.GatewayTimeout));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new GlobeApiException("busy", HttpStatusCode.ServiceUnavailable)));
+
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.BadRequest));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.Unauthorized));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.Forbidden));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.InternalServerError));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.BadGateway));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new InvalidDataException("corrupt")));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new JsonException("bad json")));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new NotSupportedException("bad image")));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new GlobeApiException("server error", HttpStatusCode.InternalServerError)));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new InvalidOperationException("boom")));
+
+        // 3. LyricsResult exposes distinct Warning (NotFound/TimedOut/offline) vs Error icons.
+        Check.Equal(LoadingStatusIcon.None, LyricsResult.Empty.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.None, LyricsResult.Loading.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.None, LyricsResult.Instrumental.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.Warning, LyricsResult.NotFound.EffectiveStatusIcon);
+        var timedOutLyrics = LyricsResult.TimedOut();
+        Check.Equal(LyricsStatus.Error, timedOutLyrics.Status);
+        Check.Equal("Lyrics timed out", timedOutLyrics.Message);
+        Check.Equal(LoadingStatusIcon.Warning, timedOutLyrics.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.Error, LyricsResult.Error("Lyrics unavailable").EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.Warning, LyricsResult.Error("Lyrics unavailable", LoadingStatusIcon.Warning).EffectiveStatusIcon);
+
+        // 4. ImageLoadingVeil swaps the wheel for warning/error icons and clears cleanly on Reveal.
+        var veil = new ImageLoadingVeil(null, spinnerSize: 26);
+        Check.True(veil.IsLoading);
+        Check.Equal(LoadingStatusIcon.None, veil.DisplayedFailureIcon);
+        veil.RevealWithFailure(LoadingStatusIcon.Warning, animate: true);
+        Check.False(veil.IsLoading);
+        Check.Equal(LoadingStatusIcon.Warning, veil.DisplayedFailureIcon);
+        veil.RevealWithFailure(LoadingStatusIcon.Error, animate: true);
+        Check.Equal(LoadingStatusIcon.Error, veil.DisplayedFailureIcon);
+        veil.Reveal(animate: false);
+        Check.Equal(LoadingStatusIcon.None, veil.DisplayedFailureIcon);
+        Check.Equal(System.Windows.Visibility.Collapsed, veil.Visibility);
+
+        // 5. GlobeTrackRatingCard handles both warning and error icons for submission failures.
+        var ratingCard = new GlobeTrackRatingCard();
+        ratingCard.Update(
+            GlobeRatingSummary.Empty,
+            canRate: true,
+            isBusy: false,
+            errorMessage: "globe is offline right now.",
+            animateBars: false,
+            errorIcon: LoadingStatusIcon.Warning);
+        ratingCard.Update(
+            GlobeRatingSummary.Empty,
+            canRate: true,
+            isBusy: false,
+            errorMessage: "Couldn't save your rating right now.",
+            animateBars: false,
+            errorIcon: LoadingStatusIcon.Error);
+
+        // 6. Outcome-preserving optional asset fetchers distinguish miss vs warning vs error.
+        using (var itunesTimeout = new ItunesCoverArtService(
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new TaskCanceledException())),
+            ownsHttpClient: true,
+            enforceTrustedHosts: false))
+        {
+            var catalogTimeout = itunesTimeout.FetchArtistCatalogWithOutcomeAsync("Test Artist").GetAwaiter().GetResult();
+            Check.Null(catalogTimeout.Value);
+            Check.Equal(LoadingStatusIcon.Warning, catalogTimeout.FailureIcon);
+
+            var thumbTimeout = itunesTimeout.DownloadThumbnailWithOutcomeAsync("https://is1-ssl.mzstatic.com/image/thumb/a.jpg").GetAwaiter().GetResult();
+            Check.Null(thumbTimeout.Value);
+            Check.Equal(LoadingStatusIcon.Warning, thumbTimeout.FailureIcon);
+        }
+
+        using (var itunesError = new ItunesCoverArtService(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError))),
+            ownsHttpClient: true,
+            enforceTrustedHosts: false))
+        {
+            var catalogError = itunesError.FetchArtistCatalogWithOutcomeAsync("Test Artist").GetAwaiter().GetResult();
+            Check.Null(catalogError.Value);
+            Check.Equal(LoadingStatusIcon.Error, catalogError.FailureIcon);
+
+            var thumbError = itunesError.DownloadThumbnailWithOutcomeAsync("https://is1-ssl.mzstatic.com/image/thumb/a.jpg").GetAwaiter().GetResult();
+            Check.Null(thumbError.Value);
+            Check.Equal(LoadingStatusIcon.Error, thumbError.FailureIcon);
+        }
+
+        using (var itunesMiss = new ItunesCoverArtService(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"resultCount":0,"results":[]}""", Encoding.UTF8, "application/json")
+            })),
+            ownsHttpClient: true,
+            enforceTrustedHosts: false))
+        {
+            var catalogMiss = itunesMiss.FetchArtistCatalogWithOutcomeAsync("Nobody").GetAwaiter().GetResult();
+            Check.Null(catalogMiss.Value);
+            Check.Equal(LoadingStatusIcon.None, catalogMiss.FailureIcon);
+        }
+
+        using (var artistTimeout = new ArtistArtworkService(
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new TimeoutException("slow"))),
+            ownsHttpClient: true))
+        {
+            var photoTimeout = artistTimeout.FetchWithOutcomeAsync(
+                "artist-1",
+                "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                string.Empty).GetAwaiter().GetResult();
+            Check.Null(photoTimeout.Value);
+            Check.Equal(LoadingStatusIcon.Warning, photoTimeout.FailureIcon);
+        }
+
+        using (var artistError = new ArtistArtworkService(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError))),
+            ownsHttpClient: true))
+        {
+            var photoError = artistError.FetchWithOutcomeAsync(
+                "artist-1",
+                "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                string.Empty).GetAwaiter().GetResult();
+            Check.Null(photoError.Value);
+            Check.Equal(LoadingStatusIcon.Error, photoError.FailureIcon);
+        }
+
+        using var globeWarnHttp = new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        using var globeClientTimeout = new GlobeApiClient(globeWarnHttp, new Uri("https://globe.example/"));
+        var avatarWarn = globeClientTimeout.DownloadAvatarWithOutcomeAsync("https://globe.example/avatars/u.png").GetAwaiter().GetResult();
+        Check.Null(avatarWarn.Value);
+        Check.Equal(LoadingStatusIcon.Warning, avatarWarn.FailureIcon);
+
+        using var globeErrHttp = new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        using var globeClientError = new GlobeApiClient(globeErrHttp, new Uri("https://globe.example/"));
+        var avatarErr = globeClientError.DownloadAvatarWithOutcomeAsync("https://globe.example/avatars/u.png").GetAwaiter().GetResult();
+        Check.Null(avatarErr.Value);
+        Check.Equal(LoadingStatusIcon.Error, avatarErr.FailureIcon);
     }
 }
 

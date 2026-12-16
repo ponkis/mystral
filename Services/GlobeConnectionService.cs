@@ -26,6 +26,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     private readonly ISecureCredentialStore _credentialStore;
     private readonly AppSettingsService _settingsService;
     private readonly GlobeConnectionOptions _options;
+    private readonly AssetCacheService? _assetCache;
     private readonly bool _ownsApiClient;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _linkGate = new(1, 1);
@@ -44,26 +45,30 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
 
     public GlobeConnectionService(
         AppSettingsService settingsService,
-        GlobeConnectionOptions? options = null)
+        GlobeConnectionOptions? options = null,
+        AssetCacheService? assetCache = null)
         : this(
             new GlobeApiClient(),
             settingsService?.CredentialStore ?? throw new ArgumentNullException(nameof(settingsService)),
             settingsService,
             options,
-            ownsApiClient: true)
+            ownsApiClient: true,
+            assetCache: assetCache)
     {
     }
 
     public GlobeConnectionService(
         GlobeApiClient apiClient,
         AppSettingsService settingsService,
-        GlobeConnectionOptions? options = null)
+        GlobeConnectionOptions? options = null,
+        AssetCacheService? assetCache = null)
         : this(
             apiClient,
             settingsService?.CredentialStore ?? throw new ArgumentNullException(nameof(settingsService)),
             settingsService,
             options,
-            ownsApiClient: false)
+            ownsApiClient: false,
+            assetCache: assetCache)
     {
     }
 
@@ -72,7 +77,8 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         ISecureCredentialStore credentialStore,
         AppSettingsService settingsService,
         GlobeConnectionOptions? options = null,
-        bool ownsApiClient = false)
+        bool ownsApiClient = false,
+        AssetCacheService? assetCache = null)
     {
         ArgumentNullException.ThrowIfNull(apiClient);
         ArgumentNullException.ThrowIfNull(credentialStore);
@@ -81,6 +87,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         _credentialStore = credentialStore;
         _settingsService = settingsService;
         _options = options ?? new GlobeConnectionOptions();
+        _assetCache = assetCache;
         ValidateOptions(_options);
         _ownsApiClient = ownsApiClient;
 
@@ -1232,35 +1239,67 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         }
     }
 
-    public Task<byte[]?> DownloadAvatarBytesAsync(
+    public async Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        return (await DownloadAvatarWithOutcomeAsync(avatarUrl, cancellationToken)).Value;
+    }
+
+    internal Task<AssetFetchResult<byte[]>> DownloadAvatarWithOutcomeAsync(
         string avatarUrl,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         if (string.IsNullOrWhiteSpace(avatarUrl))
         {
-            return Task.FromResult<byte[]?>(null);
+            return Task.FromResult(AssetFetchResult<byte[]>.Empty);
         }
 
-        return DownloadAvatarBytesCoreAsync(avatarUrl, cancellationToken);
+        return DownloadAvatarWithOutcomeCoreAsync(avatarUrl, cancellationToken);
     }
 
-    private async Task<byte[]?> DownloadAvatarBytesCoreAsync(
+    private async Task<AssetFetchResult<byte[]>> DownloadAvatarWithOutcomeCoreAsync(
         string avatarUrl,
         CancellationToken cancellationToken)
     {
         try
         {
-            return await _apiClient.DownloadAvatarBytesAsync(avatarUrl, cancellationToken);
+            if (!_apiClient.TryNormalizeTrustedAvatarUri(avatarUrl, out var normalizedUri))
+            {
+                return AssetFetchResult<byte[]>.Empty;
+            }
+
+            var diskKey = $"globe-avatar:{normalizedUri.AbsoluteUri}";
+            var cached = _assetCache?.TryGetBytes(
+                AssetCacheCategory.ProfileAvatars,
+                diskKey,
+                MaximumCachedAvatarBytes);
+            if (cached is { Length: > 0 })
+            {
+                return AssetFetchResult<byte[]>.Success(cached);
+            }
+
+            var downloaded = await _apiClient.DownloadAvatarWithOutcomeAsync(avatarUrl, cancellationToken);
+            if (downloaded.Value is { Length: > 0 } && downloaded.Value.Length <= MaximumCachedAvatarBytes)
+            {
+                _assetCache?.SetBytes(
+                    AssetCacheCategory.ProfileAvatars,
+                    diskKey,
+                    downloaded.Value,
+                    AssetCacheService.ProfileAvatarTtl);
+            }
+
+            return downloaded;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
             // A broken or unreachable peer avatar must never affect link state.
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingFailureClassifier.ClassifyException(ex));
         }
     }
 

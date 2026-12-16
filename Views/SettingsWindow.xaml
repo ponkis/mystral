@@ -124,6 +124,7 @@
             <ListBoxItem x:Name="BehaviorCategoryItem" Height="28" Content="Behavior" />
             <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="Appearance" />
             <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="Social" />
+            <ListBoxItem x:Name="CacheCategoryItem" Height="28" Content="Cache" />
             <ListBoxItem x:Name="HistoryCategoryItem" Height="28" Content="History" />
         </ListBox>
 
@@ -777,6 +778,154 @@
                             Height="24"
                             IsEnabled="False"
                             Click="ExportHistoryButton_Click" />
+                </StackPanel>
+
+                <StackPanel x:Name="CachePanel"
+                            Visibility="Collapsed">
+                    <TextBlock FontWeight="Bold"
+                               Text="Asset cache" />
+                    <TextBlock Margin="0,5,0,10"
+                               Foreground="#555555"
+                               TextWrapping="Wrap"
+                               Text="Store downloaded artwork, lyrics, and music details on disk so they load faster next time." />
+
+                    <CheckBox x:Name="EnableCacheCheckBox"
+                              Margin="0,0,0,8"
+                              Content="Cache downloaded assets on disk"
+                              Click="CacheSetting_Changed" />
+
+                    <StackPanel Orientation="Horizontal"
+                                Margin="0,0,0,10"
+                                VerticalAlignment="Center">
+                        <TextBlock VerticalAlignment="Center"
+                                   Margin="0,0,8,0"
+                                   Text="Storage limit"
+                                   IsEnabled="{Binding IsChecked, ElementName=EnableCacheCheckBox}" />
+                        <ComboBox x:Name="CacheLimitComboBox"
+                                  Width="160"
+                                  Height="23"
+                                  IsEnabled="{Binding IsChecked, ElementName=EnableCacheCheckBox}"
+                                  SelectionChanged="CacheSetting_Changed" />
+                    </StackPanel>
+
+                    <Border BorderThickness="1"
+                            BorderBrush="#7F9DB9"
+                            Background="White"
+                            Padding="8,7">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CacheUsageText"
+                                           FontWeight="SemiBold"
+                                           Foreground="#111111"
+                                           TextTrimming="CharacterEllipsis"
+                                           Text="Checking cache..." />
+                                <TextBlock x:Name="CacheTotalCountText"
+                                           Grid.Column="1"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="11"
+                                           Foreground="#555555" />
+                            </Grid>
+
+                            <ProgressBar x:Name="CacheUsageProgressBar"
+                                         Height="11"
+                                         Margin="0,5,0,4"
+                                         Minimum="0"
+                                         Maximum="100"
+                                         Value="0" />
+
+                            <TextBlock x:Name="CacheSessionSummaryText"
+                                       FontSize="11"
+                                       Foreground="#666666"
+                                       TextTrimming="CharacterEllipsis" />
+
+                            <Border Height="1"
+                                    Margin="0,6,0,5"
+                                    Background="#E2E8F0" />
+
+                            <ItemsControl x:Name="CacheCategoriesItemsControl"
+                                          Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="64" />
+                                            </Grid.ColumnDefinitions>
+                                            <CheckBox Grid.Column="0"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,6,0"
+                                                      IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                      Click="CacheCategoryCheckBox_Click" />
+                                            <TextBlock Grid.Column="1"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="#111111"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding DisplayName}" />
+                                            <TextBlock Grid.Column="2"
+                                                       Margin="8,0,8,0"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="11"
+                                                       Foreground="#666666"
+                                                       Text="{Binding CountText}" />
+                                            <TextBlock Grid.Column="3"
+                                                       VerticalAlignment="Center"
+                                                       HorizontalAlignment="Right"
+                                                       Foreground="#222222"
+                                                       Text="{Binding SizeText}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Margin="0,8,0,0">
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Left">
+                            <Button x:Name="RefreshCacheButton"
+                                    Content="Refresh"
+                                    Width="64"
+                                    Height="22"
+                                    Click="RefreshCacheButton_Click" />
+                            <Button x:Name="OpenCacheFolderButton"
+                                    Content="Open folder"
+                                    MinWidth="78"
+                                    Height="22"
+                                    Margin="6,0,0,0"
+                                    Click="OpenCacheFolderButton_Click" />
+                        </StackPanel>
+                        <Button x:Name="ClearCacheButton"
+                                Content="Clear cache"
+                                MinWidth="88"
+                                Height="22"
+                                HorizontalAlignment="Right"
+                                IsEnabled="False"
+                                Click="ClearCacheButton_Click" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Image x:Name="CacheStatusIcon"
+                               Width="16"
+                               Height="16"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Top"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock x:Name="CacheStatusText"
+                                   Grid.Column="1"
+                                   Foreground="#555555"
+                                   TextWrapping="Wrap" />
+                    </Grid>
                 </StackPanel>
 
                 <StackPanel x:Name="ScrobblingPanel"

@@ -24,6 +24,14 @@ public static class AppMetadata
         EnvironmentName == "Production" ? Name : $"{Name} {EnvironmentName}");
 
     /// <summary>
+    /// Per-environment persistent cache directory for downloaded covers,
+    /// animated covers, artist photos, lyrics, music metadata, and avatars.
+    /// </summary>
+    public static string CacheDirectory { get; } = Path.Combine(
+        LocalApplicationDataDirectory,
+        "cache");
+
+    /// <summary>
     /// Per-environment scratch space under the user's temp directory for
     /// regenerable caches that Windows disk cleanup may reclaim.
     /// </summary>

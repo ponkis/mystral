@@ -702,18 +702,17 @@ public sealed class GlobeApiClient : IDisposable
     /// without attaching bearer credentials or following cross-origin redirects.
     /// Returns null for untrusted URLs, non-success responses, or oversized payloads.
     /// </summary>
-    internal async Task<byte[]?> DownloadAvatarBytesAsync(
-        string avatarUrl,
-        CancellationToken cancellationToken = default)
+    internal bool TryNormalizeTrustedAvatarUri(string avatarUrl, out Uri normalizedUri)
     {
+        normalizedUri = null!;
         if (string.IsNullOrWhiteSpace(avatarUrl) || avatarUrl.Length > MaximumAvatarUrlLength)
         {
-            return null;
+            return false;
         }
 
         if (!Uri.TryCreate(avatarUrl.Trim(), UriKind.RelativeOrAbsolute, out var avatarUri))
         {
-            return null;
+            return false;
         }
 
         avatarUri = avatarUri.IsAbsoluteUri
@@ -721,7 +720,27 @@ public sealed class GlobeApiClient : IDisposable
             : new Uri(BaseUri, avatarUri);
         if (!AppMetadata.IsTrustedGlobeAvatarUri(avatarUri, BaseUri))
         {
-            return null;
+            return false;
+        }
+
+        normalizedUri = avatarUri;
+        return true;
+    }
+
+    internal async Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        return (await DownloadAvatarWithOutcomeAsync(avatarUrl, cancellationToken)).Value;
+    }
+
+    internal async Task<AssetFetchResult<byte[]>> DownloadAvatarWithOutcomeAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryNormalizeTrustedAvatarUri(avatarUrl, out var avatarUri))
+        {
+            return AssetFetchResult<byte[]>.Empty;
         }
 
         var client = _avatarHttpClient ?? _httpClient;
@@ -732,13 +751,14 @@ public sealed class GlobeApiClient : IDisposable
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(
+                LoadingFailureClassifier.ClassifyHttpStatus(response.StatusCode));
         }
 
         if (response.RequestMessage?.RequestUri is { } finalUri
             && !AppMetadata.IsTrustedGlobeAvatarUri(finalUri, BaseUri))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
 
         var mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -746,12 +766,12 @@ public sealed class GlobeApiClient : IDisposable
             && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
             && !mediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
 
         if (response.Content.Headers.ContentLength is > MaximumAvatarDownloadBytes)
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
 
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -762,12 +782,14 @@ public sealed class GlobeApiClient : IDisposable
             var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken);
             if (read == 0)
             {
-                return output.Length > 0 ? output.ToArray() : null;
+                return output.Length > 0
+                    ? AssetFetchResult<byte[]>.Success(output.ToArray())
+                    : AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
             }
 
             if (output.Length + read > MaximumAvatarDownloadBytes)
             {
-                return null;
+                return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
             }
 
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);

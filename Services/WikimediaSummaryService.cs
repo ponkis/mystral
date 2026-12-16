@@ -26,23 +26,50 @@ public sealed class WikimediaSummaryService : IDisposable
 
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
+    private readonly AssetCacheService? _assetCache;
     private readonly object _cacheSync = new();
     private readonly Dictionary<string, WikimediaSummaryInfo?> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _cacheOrder = new();
     private bool _disposed;
 
-    public WikimediaSummaryService()
-        : this(CreateHttpClient(), ownsHttpClient: true)
+    public WikimediaSummaryService(AssetCacheService? assetCache = null)
+        : this(CreateHttpClient(), ownsHttpClient: true, assetCache: assetCache)
     {
     }
 
-    internal WikimediaSummaryService(HttpClient httpClient, bool ownsHttpClient = false)
+    internal WikimediaSummaryService(
+        HttpClient httpClient,
+        bool ownsHttpClient = false,
+        AssetCacheService? assetCache = null)
     {
         _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
         _ownsHttpClient = ownsHttpClient;
+        _assetCache = assetCache;
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
         {
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
+        }
+
+        if (_assetCache is not null)
+        {
+            _assetCache.CacheCleared += AssetCache_CacheCleared;
+        }
+    }
+
+    public void ClearMemoryCache()
+    {
+        lock (_cacheSync)
+        {
+            _cache.Clear();
+            _cacheOrder.Clear();
+        }
+    }
+
+    private void AssetCache_CacheCleared(object? sender, AssetCacheClearedEventArgs e)
+    {
+        if (e.Contains(AssetCacheCategory.MusicInfo))
+        {
+            ClearMemoryCache();
         }
     }
 
@@ -71,6 +98,14 @@ public sealed class WikimediaSummaryService : IDisposable
             {
                 return cached;
             }
+        }
+
+        var diskKey = $"wikimedia:{cacheKey}";
+        var diskCached = _assetCache?.TryGetJson<WikimediaSummaryInfo>(AssetCacheCategory.MusicInfo, diskKey);
+        if (diskCached is not null && IsValidCachedSummary(diskCached))
+        {
+            CacheResult(cacheKey, diskCached);
+            return diskCached;
         }
 
         try
@@ -113,6 +148,15 @@ public sealed class WikimediaSummaryService : IDisposable
             }
 
             CacheResult(cacheKey, result);
+            if (result is not null)
+            {
+                _assetCache?.SetJson(
+                    AssetCacheCategory.MusicInfo,
+                    diskKey,
+                    result,
+                    AssetCacheService.MusicInfoTtl);
+            }
+
             return result;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -329,6 +373,26 @@ public sealed class WikimediaSummaryService : IDisposable
         }
     }
 
+    private static bool IsValidCachedSummary(WikimediaSummaryInfo summary)
+    {
+        if (string.IsNullOrWhiteSpace(summary.Extract)
+            && string.IsNullOrWhiteSpace(summary.Description)
+            && string.IsNullOrWhiteSpace(summary.CommonsCategory)
+            && (summary.WikidataImagePageUrls is not { Count: > 0 }))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(summary.PageUrl)
+            && !MusicBrainzService.TryNormalizeWikipediaUrl(summary.PageUrl, out _, out _)
+            && ArtistArtworkService.ParseWikidataEntityId(summary.PageUrl).Length == 0)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -337,11 +401,12 @@ public sealed class WikimediaSummaryService : IDisposable
         }
 
         _disposed = true;
-        lock (_cacheSync)
+        if (_assetCache is not null)
         {
-            _cache.Clear();
-            _cacheOrder.Clear();
+            _assetCache.CacheCleared -= AssetCache_CacheCleared;
         }
+
+        ClearMemoryCache();
 
         if (_ownsHttpClient)
         {
