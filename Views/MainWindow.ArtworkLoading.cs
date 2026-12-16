@@ -27,11 +27,13 @@ public partial class MainWindow
     private static readonly TimeSpan CoverLoadingVeilDelay = TimeSpan.FromMilliseconds(450);
     private const int CoverLoadingVeilFadeInMilliseconds = 160;
     private const int CoverLoadingVeilFadeOutMilliseconds = 340;
+    private const int CoverLoadingFailureHoldMilliseconds = 1350;
 
     private readonly Stopwatch _coverLoadingClock = new();
     private readonly Stopwatch _incomingCoverClock = new();
     private string _incomingCoverFingerprint = string.Empty;
     private DispatcherTimer? _coverLoadingTimer;
+    private DispatcherTimer? _coverLoadingFailureHoldTimer;
     private BitmapImage? _displayedCoverArt;
     private string _displayedCoverFingerprint = string.Empty;
     private string _displayedSessionCoverFingerprint = string.Empty;
@@ -40,6 +42,7 @@ public partial class MainWindow
     private bool _isCoverArtLoading;
     private bool _coverLoadingWantsVeil;
     private bool _isCoverLoadingVeilShown;
+    private bool _isCoverLoadingFailureHolding;
     private string _coverLoadingTrackKey = string.Empty;
     private MediaSnapshot? _pendingCoverSnapshot;
     private ImageSource? _coverLoadingVeilImage;
@@ -85,12 +88,29 @@ public partial class MainWindow
                 return WithDisplayedCover(snapshot);
             }
 
+            if (_isCoverLoadingFailureHolding
+                && snapshot.CoverArt is not null
+                && !string.Equals(snapshot.CoverArtFingerprint, _displayedCoverFingerprint, StringComparison.Ordinal))
+            {
+                // A late real cover arrived during the failure-icon hold: reveal it immediately.
+                HideCoverLoadingVeils();
+            }
+
             AcceptDisplayedCover(snapshot, trackKey);
             return snapshot;
         }
 
         if (!_isCoverArtLoading || trackKey != _coverLoadingTrackKey)
         {
+            if (_isCoverLoadingFailureHolding)
+            {
+                StopCoverLoadingFailureHold();
+                if (_isCoverLoadingVeilShown)
+                {
+                    HideCoverLoadingVeils();
+                }
+            }
+
             // Track changes arrive in pieces; each new key restarts the wait so a
             // provisional key cannot spend the newest track's settle time.
             _isCoverArtLoading = true;
@@ -100,10 +120,11 @@ public partial class MainWindow
         }
 
         _coverLoadingWantsVeil = !IsSameAlbumAsDisplayed(snapshot);
-        if (ShouldAcceptIncomingCover(snapshot))
+        var decision = EvaluateIncomingCover(snapshot);
+        if (decision.ShouldAccept)
         {
             AcceptDisplayedCover(snapshot, trackKey);
-            EndCoverLoading();
+            EndCoverLoading(decision.FailureIcon);
             return snapshot;
         }
 
@@ -116,7 +137,7 @@ public partial class MainWindow
         return WithDisplayedCover(snapshot);
     }
 
-    private bool ShouldAcceptIncomingCover(MediaSnapshot snapshot)
+    private ArtworkLoadingDecision EvaluateIncomingCover(MediaSnapshot snapshot)
     {
         var isOnlineCover = snapshot.CoverArt is not null
             && !string.IsNullOrEmpty(snapshot.CoverArtFingerprint)
@@ -124,7 +145,7 @@ public partial class MainWindow
         var stableFor = string.Equals(snapshot.CoverArtFingerprint, _incomingCoverFingerprint, StringComparison.Ordinal)
             ? _incomingCoverClock.Elapsed
             : TimeSpan.Zero;
-        return ArtworkLoadingPolicy.ShouldAccept(
+        return ArtworkLoadingPolicy.Evaluate(
             _coverLoadingClock.Elapsed,
             snapshot.CoverArt is not null,
             snapshot.CoverArtFingerprint,
@@ -133,7 +154,8 @@ public partial class MainWindow
             snapshot.IsCoverArtPending,
             _displayedCoverFingerprint,
             _displayedSessionCoverFingerprint,
-            IsSameAlbumAsDisplayed(snapshot));
+            IsSameAlbumAsDisplayed(snapshot),
+            snapshot.CoverArtFailureIcon);
     }
 
     private MediaSnapshot WithDisplayedCover(MediaSnapshot snapshot)
@@ -224,7 +246,13 @@ public partial class MainWindow
         }
 
         var pending = _pendingCoverSnapshot;
-        if (pending is null || !ShouldAcceptIncomingCover(pending))
+        if (pending is null)
+        {
+            return;
+        }
+
+        var decision = EvaluateIncomingCover(pending);
+        if (!decision.ShouldAccept)
         {
             return;
         }
@@ -232,7 +260,7 @@ public partial class MainWindow
         // The settle time ran out without a new snapshot: present the latest
         // incoming cover with the window's current metadata.
         AcceptDisplayedCover(pending, _coverLoadingTrackKey);
-        EndCoverLoading();
+        EndCoverLoading(decision.FailureIcon);
         var presented = Snapshot with
         {
             CoverArt = pending.CoverArt,
@@ -240,13 +268,14 @@ public partial class MainWindow
             SessionCoverArtFingerprint = pending.SessionCoverArtFingerprint,
             IsCoverArtPending = pending.IsCoverArtPending,
             OnlineCoverArtUrl = pending.OnlineCoverArtUrl,
-            OnlineCoverArtResolved = pending.OnlineCoverArtResolved
+            OnlineCoverArtResolved = pending.OnlineCoverArtResolved,
+            CoverArtFailureIcon = pending.CoverArtFailureIcon
         };
         Snapshot = presented;
         ApplySnapshot(presented);
     }
 
-    private void EndCoverLoading()
+    private void EndCoverLoading(LoadingStatusIcon failureIcon = LoadingStatusIcon.None)
     {
         _isCoverArtLoading = false;
         _coverLoadingWantsVeil = false;
@@ -256,12 +285,67 @@ public partial class MainWindow
         _coverLoadingTimer?.Stop();
         if (_isCoverLoadingVeilShown)
         {
-            HideCoverLoadingVeils();
+            if (failureIcon != LoadingStatusIcon.None
+                && LoadingVeilAssets.GetStatusIcon(failureIcon) is { } statusIcon)
+            {
+                HoldCoverLoadingVeilFailure(statusIcon);
+            }
+            else
+            {
+                HideCoverLoadingVeils();
+            }
         }
+    }
+
+    private void StopCoverLoadingTimers()
+    {
+        _coverLoadingTimer?.Stop();
+        StopCoverLoadingFailureHold();
+    }
+
+    private void StopCoverLoadingFailureHold()
+    {
+        _isCoverLoadingFailureHolding = false;
+        if (_coverLoadingFailureHoldTimer is not null)
+        {
+            _coverLoadingFailureHoldTimer.Stop();
+            _coverLoadingFailureHoldTimer = null;
+        }
+    }
+
+    private void HoldCoverLoadingVeilFailure(ImageSource statusIcon)
+    {
+        StopCoverLoadingFailureHold();
+        _isCoverLoadingFailureHolding = true;
+        var epoch = ++_coverLoadingVeilEpoch;
+        foreach (var (root, _, spinner) in CoverLoadingVeils)
+        {
+            spinner.Stretch = Stretch.None;
+            RenderOptions.SetBitmapScalingMode(spinner, BitmapScalingMode.NearestNeighbor);
+            spinner.Source = statusIcon;
+            root.Visibility = Visibility.Visible;
+            root.BeginAnimation(OpacityProperty, null);
+            root.Opacity = 1;
+        }
+
+        _coverLoadingFailureHoldTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(CoverLoadingFailureHoldMilliseconds)
+        };
+        _coverLoadingFailureHoldTimer.Tick += (_, _) =>
+        {
+            StopCoverLoadingFailureHold();
+            if (epoch == _coverLoadingVeilEpoch && _isCoverLoadingVeilShown)
+            {
+                HideCoverLoadingVeils();
+            }
+        };
+        _coverLoadingFailureHoldTimer.Start();
     }
 
     private void ShowCoverLoadingVeils()
     {
+        StopCoverLoadingFailureHold();
         _isCoverLoadingVeilShown = true;
         _coverLoadingVeilEpoch++;
         _coverLoadingVeilImage = CreateCoverLoadingImage(_displayedCoverArt);
@@ -271,6 +355,8 @@ public partial class MainWindow
         foreach (var (root, image, spinner) in CoverLoadingVeils)
         {
             image.Source = _coverLoadingVeilImage;
+            spinner.Stretch = Stretch.Uniform;
+            RenderOptions.SetBitmapScalingMode(spinner, BitmapScalingMode.HighQuality);
             spinner.Source = spinnerFrame;
             root.Visibility = Visibility.Visible;
             root.BeginAnimation(OpacityProperty, new DoubleAnimation
@@ -286,6 +372,7 @@ public partial class MainWindow
 
     private void HideCoverLoadingVeils()
     {
+        StopCoverLoadingFailureHold();
         _isCoverLoadingVeilShown = false;
         _coverLoadingVeilImage = null;
         var epoch = ++_coverLoadingVeilEpoch;
@@ -308,6 +395,8 @@ public partial class MainWindow
                 root.Opacity = 0;
                 root.Visibility = Visibility.Collapsed;
                 image.Source = null;
+                spinner.Stretch = Stretch.Uniform;
+                RenderOptions.SetBitmapScalingMode(spinner, BitmapScalingMode.HighQuality);
                 spinner.Source = null;
             };
             root.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);

@@ -570,14 +570,16 @@ public sealed class MediaSessionService : IDisposable
                     ? snapshot with
                     {
                         OnlineCoverArtUrl = cached.OnlineUrl,
-                        OnlineCoverArtResolved = true
+                        OnlineCoverArtResolved = true,
+                        CoverArtFailureIcon = cached.FailureIcon
                     }
                     : snapshot with
                     {
                         CoverArt = cached.Image,
                         CoverArtFingerprint = cached.Fingerprint,
                         OnlineCoverArtUrl = cached.OnlineUrl,
-                        OnlineCoverArtResolved = true
+                        OnlineCoverArtResolved = true,
+                        CoverArtFailureIcon = LoadingStatusIcon.None
                     };
             }
 
@@ -638,7 +640,11 @@ public sealed class MediaSessionService : IDisposable
                 if (lookupResult is { HasImageBytes: true })
                 {
                     var decoded = DecodeCoverArt(lookupResult.Data!);
-                    result = decoded with { OnlineUrl = lookupResult.ImageUrl ?? string.Empty };
+                    result = decoded with
+                    {
+                        OnlineUrl = lookupResult.ImageUrl ?? string.Empty,
+                        FailureIcon = decoded.Image is null ? LoadingStatusIcon.Error : LoadingStatusIcon.None
+                    };
                     if (decoded.Image is not null)
                     {
                         WriteDiskOnlineCoverArt(key, lookupResult);
@@ -658,11 +664,15 @@ public sealed class MediaSessionService : IDisposable
         {
             return;
         }
-        catch
+        catch (Exception ex)
         {
             // Online art is optional; remember the miss so polling does not retry
             // the lookup, and keep showing the media session thumbnail.
-            result = CoverArtResult.Empty;
+            result = new CoverArtResult(
+                null,
+                string.Empty,
+                string.Empty,
+                LoadingFailureClassifier.ClassifyException(ex));
         }
 
         lock (_onlineCoverArtSync)
@@ -924,9 +934,10 @@ public sealed class MediaSessionService : IDisposable
     private readonly record struct CoverArtResult(
         BitmapImage? Image,
         string Fingerprint,
-        string OnlineUrl = "")
+        string OnlineUrl = "",
+        LoadingStatusIcon FailureIcon = LoadingStatusIcon.None)
     {
-        public static CoverArtResult Empty { get; } = new(null, string.Empty, string.Empty);
+        public static CoverArtResult Empty { get; } = new(null, string.Empty, string.Empty, LoadingStatusIcon.None);
     }
 
     public void Dispose()

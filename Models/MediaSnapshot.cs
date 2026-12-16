@@ -54,6 +54,12 @@ public sealed record MediaSnapshot(
     /// </summary>
     public bool OnlineCoverArtResolved { get; init; }
 
+    /// <summary>
+    /// Non-none when the track's online cover lookup ended in a timeout/transient warning
+    /// or hard error (distinct from a normal no-cover miss).
+    /// </summary>
+    public LoadingStatusIcon CoverArtFailureIcon { get; init; } = LoadingStatusIcon.None;
+
     public static MediaSnapshot Empty { get; } = new(
         HasSession: false,
         Title: "No active track",

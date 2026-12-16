@@ -2763,11 +2763,11 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                Lyrics = LyricsResult.Error("Lyrics timed out");
+                Lyrics = LyricsResult.TimedOut();
                 RenderLyricsState();
             });
         }
-        catch
+        catch (Exception ex)
         {
             await Dispatcher.InvokeAsync(() =>
             {
@@ -2776,7 +2776,7 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                Lyrics = LyricsResult.Error("Lyrics unavailable");
+                Lyrics = LyricsResult.Error("Lyrics unavailable", LoadingFailureClassifier.ClassifyException(ex));
                 RenderLyricsState();
             });
         }
@@ -3455,7 +3455,7 @@ public partial class MainWindow : Window
         _lastLyricsPosition = GetEffectiveLyricPosition(TimeSpan.Zero);
         StopLyricsScrollAnimation();
         LyricsScrollViewer.ScrollToVerticalOffset(0);
-        SetLyricsMessageIcon(Lyrics.Status);
+        SetLyricsMessageIcon(Lyrics);
 
         RenderFullscreenLyricsState();
         _isMusicInfoLyricsContentDirty = true;
@@ -3780,15 +3780,26 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetLyricsMessageIcon(LyricsStatus status)
+    private void SetLyricsMessageIcon(LyricsResult lyrics)
     {
-        var isLoading = status == LyricsStatus.Loading && _loadingIconFrames.Count > 0;
+        var isLoading = lyrics.Status == LyricsStatus.Loading && _loadingIconFrames.Count > 0;
+        var statusIcon = isLoading ? null : LoadingVeilAssets.GetStatusIcon(lyrics.EffectiveStatusIcon);
+        var statusVisibility = statusIcon is not null ? Visibility.Visible : Visibility.Collapsed;
+
         LyricsLoadingIcon.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        LyricsWarningIcon.Visibility = status == LyricsStatus.NotFound ? Visibility.Visible : Visibility.Collapsed;
         MusicInfoLyricsLoadingIcon.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        MusicInfoLyricsWarningIcon.Visibility = status == LyricsStatus.NotFound ? Visibility.Visible : Visibility.Collapsed;
         FullscreenLyricsLoadingIcon.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
-        FullscreenLyricsWarningIcon.Visibility = status == LyricsStatus.NotFound ? Visibility.Visible : Visibility.Collapsed;
+
+        if (statusIcon is not null)
+        {
+            LyricsWarningIcon.Source = statusIcon;
+            MusicInfoLyricsWarningIcon.Source = statusIcon;
+            FullscreenLyricsWarningIcon.Source = statusIcon;
+        }
+
+        LyricsWarningIcon.Visibility = statusVisibility;
+        MusicInfoLyricsWarningIcon.Visibility = statusVisibility;
+        FullscreenLyricsWarningIcon.Visibility = statusVisibility;
 
         if (isLoading)
         {
@@ -9789,6 +9800,7 @@ public partial class MainWindow : Window
         StopLyricsScrollAnimation();
         StopMusicInfoLyricsScrollAnimation();
         _loadingIconTimer.Stop();
+        StopCoverLoadingTimers();
         _seekToolTipHideTimer.Stop();
         _volumeToolTipHideTimer.Stop();
         _lyricsRefreshCts?.Cancel();

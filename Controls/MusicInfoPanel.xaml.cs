@@ -25,7 +25,8 @@ internal enum MusicInfoPage
 internal readonly record struct MusicInfoLookupFailure(
     string Message,
     bool CanRetry,
-    bool IsTransient);
+    bool IsTransient,
+    LoadingStatusIcon StatusIcon = LoadingStatusIcon.Warning);
 
 internal readonly record struct CachedMusicInfoLookupFailure(
     MusicInfoLookupFailure Failure,
@@ -423,9 +424,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var snapshot = _snapshot;
         if (!snapshot.HasSession || string.IsNullOrWhiteSpace(snapshot.Title))
         {
-            SetTrackStatus("Play a track to see its information.", isLoading: false, canRetry: false, showWarning: false);
-            SetArtistStatus("Play a track to see artist information.", isLoading: false, canRetry: false, showWarning: false);
-            SetAlbumStatus("Play a track to see album information.", isLoading: false, canRetry: false, showWarning: false);
+            SetTrackStatus("Play a track to see its information.", isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
+            SetArtistStatus("Play a track to see artist information.", isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
+            SetAlbumStatus("Play a track to see album information.", isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
             return;
         }
 
@@ -547,6 +548,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
             var failure = ClassifyLookupFailure(ex, isEntityLookup: false);
             _trackLookupFailure = failure;
+            _pendingArtistPictureFailureIcon = failure.StatusIcon;
             if (failure.IsTransient)
             {
                 _trackLookupCompletedKey = string.Empty;
@@ -563,7 +565,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
             else
             {
-                SetTrackStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
+                SetTrackStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
             }
 
             if (CanUseGlobeArtistFallback(snapshot))
@@ -572,7 +574,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
             else
             {
-                SetArtistStatus("Artist information could not be loaded.", isLoading: false, canRetry: failure.CanRetry);
+                SetArtistStatus("Artist information could not be loaded.", isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
             }
 
             if (CanUseGlobeAlbumFallback(snapshot))
@@ -581,7 +583,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
             else
             {
-                SetAlbumStatus("Album information could not be loaded.", isLoading: false, canRetry: failure.CanRetry);
+                SetAlbumStatus("Album information could not be loaded.", isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
             }
         }
         finally
@@ -687,7 +689,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 SetArtistStatus(
                     previousError.Failure.Message,
                     isLoading: false,
-                    canRetry: previousError.Failure.CanRetry);
+                    canRetry: previousError.Failure.CanRetry,
+                    statusIcon: previousError.Failure.StatusIcon);
                 return;
             }
 
@@ -751,7 +754,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
             var failure = ClassifyLookupFailure(ex);
             _artistLookupErrors[artistId] = CacheLookupFailure(failure);
-            SetArtistStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
+            _pendingArtistPictureFailureIcon = failure.StatusIcon;
+            SetArtistStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
             UpdateHeroForSelectedPage();
         }
         finally
@@ -829,7 +833,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
         try
         {
-            var details = await artistArtworkService.FetchAsync(
+            var fetchResult = await artistArtworkService.FetchWithOutcomeAsync(
                 artistId,
                 info.ImagePageUrl,
                 info.WikidataUrl,
@@ -839,8 +843,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 return;
             }
 
-            if (details is null)
+            if (fetchResult.Value is not { } details)
             {
+                _pendingArtistPictureFailureIcon = fetchResult.FailureIcon;
                 DeferArtistPhotoRetry(artistId);
                 UpdateHeroForSelectedPage();
                 return;
@@ -852,6 +857,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 return;
             }
 
+            _pendingArtistPictureFailureIcon = LoadingStatusIcon.None;
             CacheArtistPhoto(
                 artistId,
                 new ArtistHeroPhoto(
@@ -875,11 +881,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                                    or IOException
                                    or InvalidDataException
                                    or NotSupportedException
-                                   or ObjectDisposedException)
+                                   or ObjectDisposedException
+                                   or TimeoutException
+                                   or OperationCanceledException)
         {
             // Artist details remain useful even when the optional photo cannot be shown.
             if (IsCurrentArtistLookup(cancellation, generation, trackGeneration, artistId))
             {
+                _pendingArtistPictureFailureIcon = LoadingFailureClassifier.ClassifyException(ex);
                 DeferArtistPhotoRetry(artistId);
                 UpdateHeroForSelectedPage();
             }
@@ -985,7 +994,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 SetAlbumStatus(
                     previousFailure.Failure.Message,
                     isLoading: false,
-                    canRetry: previousFailure.Failure.CanRetry);
+                    canRetry: previousFailure.Failure.CanRetry,
+                    statusIcon: previousFailure.Failure.StatusIcon);
                 return;
             }
 
@@ -1046,7 +1056,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
 
             var failure = ClassifyLookupFailure(ex);
             _albumLookupFailure = CacheLookupFailure(failure);
-            SetAlbumStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry);
+            SetAlbumStatus(failure.Message, isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
         }
         finally
         {
@@ -1909,7 +1919,11 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         AlbumScrollViewer.Visibility = Visibility.Visible;
     }
 
-    private void SetTrackStatus(string message, bool isLoading, bool canRetry, bool showWarning = true)
+    private void SetTrackStatus(
+        string message,
+        bool isLoading,
+        bool canRetry,
+        LoadingStatusIcon statusIcon = LoadingStatusIcon.Warning)
     {
         ApplyPageStatus(
             TrackScrollViewer,
@@ -1921,10 +1935,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             message,
             isLoading,
             canRetry,
-            showWarning);
+            statusIcon);
     }
 
-    private void SetArtistStatus(string message, bool isLoading, bool canRetry, bool showWarning = true)
+    private void SetArtistStatus(
+        string message,
+        bool isLoading,
+        bool canRetry,
+        LoadingStatusIcon statusIcon = LoadingStatusIcon.Warning)
     {
         ApplyPageStatus(
             ArtistScrollViewer,
@@ -1936,10 +1954,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             message,
             isLoading,
             canRetry,
-            showWarning);
+            statusIcon);
     }
 
-    private void SetAlbumStatus(string message, bool isLoading, bool canRetry, bool showWarning = true)
+    private void SetAlbumStatus(
+        string message,
+        bool isLoading,
+        bool canRetry,
+        LoadingStatusIcon statusIcon = LoadingStatusIcon.Warning)
     {
         ApplyPageStatus(
             AlbumScrollViewer,
@@ -1951,20 +1973,20 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             message,
             isLoading,
             canRetry,
-            showWarning);
+            statusIcon);
     }
 
     private static void ApplyPageStatus(
         ScrollViewer scrollViewer,
         FrameworkElement statusPanel,
         BusyWheelImage loadingWheel,
-        Image warningIcon,
+        Image statusIconImage,
         TextBlock statusText,
         FrameworkElement retryHost,
         string message,
         bool isLoading,
         bool canRetry,
-        bool showWarning)
+        LoadingStatusIcon statusIcon)
     {
         scrollViewer.Visibility = Visibility.Collapsed;
         statusPanel.Visibility = Visibility.Visible;
@@ -1973,7 +1995,18 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var showWheel = isLoading && LoadingVeilAssets.BusyWheelFrames.Count > 0;
         loadingWheel.IsAnimating = showWheel;
         loadingWheel.Visibility = showWheel ? Visibility.Visible : Visibility.Collapsed;
-        warningIcon.Visibility = !isLoading && showWarning ? Visibility.Visible : Visibility.Collapsed;
+
+        var iconSource = isLoading ? null : LoadingVeilAssets.GetStatusIcon(statusIcon);
+        if (iconSource is not null)
+        {
+            statusIconImage.Source = iconSource;
+            statusIconImage.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            statusIconImage.Visibility = Visibility.Collapsed;
+        }
+
         retryHost.Visibility = canRetry ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -2442,6 +2475,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _albumTrackBatchGeneration++;
         _hasAppliedBackdropTint = false;
         _lastBackdropArtwork = null;
+        HideArtistPictureLoading(immediately: true);
         CancelLookups();
         DisposeGlobeLookups();
         DisposeArtistCatalogResources();
@@ -2550,6 +2584,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         bool isEntityLookup = true)
     {
         ArgumentNullException.ThrowIfNull(exception);
+        var statusIcon = LoadingFailureClassifier.ClassifyException(exception);
         HttpRequestException? requestFailure = null;
         var cause = exception;
         while (true)
@@ -2569,7 +2604,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details took too long to load. Try again.",
                 CanRetry: true,
-                IsTransient: true);
+                IsTransient: true,
+                StatusIcon: statusIcon);
         }
 
         if (exception is IOException || cause is IOException)
@@ -2577,7 +2613,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details aren't available right now. Try again.",
                 CanRetry: true,
-                IsTransient: true);
+                IsTransient: true,
+                StatusIcon: statusIcon);
         }
 
         if (requestFailure?.StatusCode == HttpStatusCode.NotFound)
@@ -2587,13 +2624,15 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 return new MusicInfoLookupFailure(
                     "These details aren't available right now. Try again.",
                     CanRetry: true,
-                    IsTransient: true);
+                    IsTransient: true,
+                    StatusIcon: statusIcon);
             }
 
             return new MusicInfoLookupFailure(
                 "These details are no longer available.",
                 CanRetry: false,
-                IsTransient: false);
+                IsTransient: false,
+                StatusIcon: statusIcon);
         }
 
         if (requestFailure?.StatusCode is { } statusCode
@@ -2602,7 +2641,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details aren't available right now. Try again.",
                 CanRetry: true,
-                IsTransient: true);
+                IsTransient: true,
+                StatusIcon: statusIcon);
         }
 
         if (requestFailure?.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -2610,7 +2650,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details aren't available right now. Try again.",
                 CanRetry: true,
-                IsTransient: true);
+                IsTransient: true,
+                StatusIcon: statusIcon);
         }
 
         if (requestFailure is { StatusCode: null })
@@ -2618,7 +2659,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details aren't available right now. Try again.",
                 CanRetry: true,
-                IsTransient: true);
+                IsTransient: true,
+                StatusIcon: statusIcon);
         }
 
         if (requestFailure?.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError)
@@ -2626,7 +2668,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details couldn't be loaded.",
                 CanRetry: false,
-                IsTransient: false);
+                IsTransient: false,
+                StatusIcon: statusIcon);
         }
 
         if (exception is InvalidDataException || cause is InvalidDataException)
@@ -2634,12 +2677,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return new MusicInfoLookupFailure(
                 "These details couldn't be read. Try again.",
                 CanRetry: true,
-                IsTransient: true);
+                IsTransient: true,
+                StatusIcon: statusIcon);
         }
 
         return new MusicInfoLookupFailure(
             "These details couldn't be loaded. Try again.",
             CanRetry: true,
-            IsTransient: false);
+            IsTransient: false,
+            StatusIcon: statusIcon);
     }
 }

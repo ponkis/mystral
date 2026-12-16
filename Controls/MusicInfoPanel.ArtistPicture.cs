@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -9,12 +10,14 @@ namespace Mystral.Controls;
 /// <summary>
 /// Artist-tab hero while the selected artist's photo loads: the previous artist
 /// picture stays, grayed and dimmed under the busy wheel, then fades to the new
-/// photo. An artist without a photo shows the composed initials tile.
+/// photo (or swaps in a warning/error icon briefly before settling to the initials
+/// tile when the lookup times out or fails).
 /// </summary>
 public partial class MusicInfoPanel
 {
     private const int ArtistPictureVeilFadeInMilliseconds = 160;
     private const int ArtistPictureVeilFadeOutMilliseconds = 340;
+    private const int ArtistPictureFailureHoldMilliseconds = 1350;
 
     /// <summary>
     /// Same delay as the cover veil: a photo that arrives sooner simply replaces
@@ -26,8 +29,11 @@ public partial class MusicInfoPanel
     private string _lastArtistPictureArtistId = string.Empty;
     private string _lastArtistPictureArtistName = string.Empty;
     private DispatcherTimer? _artistPictureSpinnerTimer;
+    private DispatcherTimer? _artistPictureFailureHoldTimer;
     private bool _isArtistPictureLoading;
     private bool _isArtistPictureVeilShown;
+    private bool _isArtistPictureFailureHolding;
+    private LoadingStatusIcon _pendingArtistPictureFailureIcon = LoadingStatusIcon.None;
     private readonly System.Diagnostics.Stopwatch _artistPictureLoadingClock = new();
     private int _artistPictureSpinnerFrame;
     private int _artistPictureVeilEpoch;
@@ -115,12 +121,36 @@ public partial class MusicInfoPanel
     {
         if (!isLoading)
         {
+            var failureIcon = _pendingArtistPictureFailureIcon;
+            _pendingArtistPictureFailureIcon = LoadingStatusIcon.None;
+
             // Nothing more is coming; the initials tile is now what the hero shows.
             _lastArtistPicture = null;
             _lastArtistPictureArtistId = string.Empty;
             _lastArtistPictureArtistName = string.Empty;
+
+            if (_isArtistPictureVeilShown
+                && failureIcon != LoadingStatusIcon.None
+                && LoadingVeilAssets.GetStatusIcon(failureIcon) is { } statusIcon)
+            {
+                HoldArtistPictureVeilFailure(statusIcon);
+                return;
+            }
+
+            if (_isArtistPictureFailureHolding)
+            {
+                return;
+            }
+
             HideArtistPictureLoading(immediately: false);
             return;
+        }
+
+        _pendingArtistPictureFailureIcon = LoadingStatusIcon.None;
+        if (_isArtistPictureFailureHolding)
+        {
+            StopArtistPictureFailureHold();
+            CollapseArtistPictureVeil();
         }
 
         if (_isArtistPictureLoading)
@@ -161,9 +191,12 @@ public partial class MusicInfoPanel
 
     private void ShowArtistPictureVeil()
     {
+        StopArtistPictureFailureHold();
         _isArtistPictureVeilShown = true;
         var frames = LoadingVeilAssets.BusyWheelFrames;
         ArtistPictureLoadingImage.Source = LoadingVeilAssets.CreateGrayscale(_lastArtistPicture);
+        ArtistPictureLoadingSpinner.Stretch = Stretch.Uniform;
+        RenderOptions.SetBitmapScalingMode(ArtistPictureLoadingSpinner, BitmapScalingMode.HighQuality);
         ArtistPictureLoadingSpinner.Source = frames.Count > 0
             ? frames[_artistPictureSpinnerFrame % frames.Count]
             : null;
@@ -176,8 +209,50 @@ public partial class MusicInfoPanel
         }, HandoffBehavior.SnapshotAndReplace);
     }
 
+    private void HoldArtistPictureVeilFailure(ImageSource statusIcon)
+    {
+        StopArtistPictureFailureHold();
+        _isArtistPictureLoading = false;
+        _artistPictureSpinnerTimer?.Stop();
+        _isArtistPictureFailureHolding = true;
+        var epoch = ++_artistPictureVeilEpoch;
+
+        ArtistPictureLoadingSpinner.Stretch = Stretch.None;
+        RenderOptions.SetBitmapScalingMode(ArtistPictureLoadingSpinner, BitmapScalingMode.NearestNeighbor);
+        ArtistPictureLoadingSpinner.Source = statusIcon;
+        ArtistPictureLoadingVeil.Visibility = Visibility.Visible;
+        ArtistPictureLoadingVeil.BeginAnimation(OpacityProperty, null);
+        ArtistPictureLoadingVeil.Opacity = 1;
+
+        _artistPictureFailureHoldTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(ArtistPictureFailureHoldMilliseconds)
+        };
+        _artistPictureFailureHoldTimer.Tick += (_, _) =>
+        {
+            StopArtistPictureFailureHold();
+            if (epoch == _artistPictureVeilEpoch && _isArtistPictureVeilShown)
+            {
+                HideArtistPictureLoading(immediately: false);
+            }
+        };
+        _artistPictureFailureHoldTimer.Start();
+    }
+
+    private void StopArtistPictureFailureHold()
+    {
+        _isArtistPictureFailureHolding = false;
+        if (_artistPictureFailureHoldTimer is not null)
+        {
+            _artistPictureFailureHoldTimer.Stop();
+            _artistPictureFailureHoldTimer = null;
+        }
+    }
+
     private void HideArtistPictureLoading(bool immediately)
     {
+        StopArtistPictureFailureHold();
+        _pendingArtistPictureFailureIcon = LoadingStatusIcon.None;
         if (!_isArtistPictureLoading && ArtistPictureLoadingVeil.Visibility != Visibility.Visible)
         {
             return;
@@ -211,10 +286,14 @@ public partial class MusicInfoPanel
 
     private void CollapseArtistPictureVeil()
     {
+        StopArtistPictureFailureHold();
+        _isArtistPictureVeilShown = false;
         ArtistPictureLoadingVeil.BeginAnimation(OpacityProperty, null);
         ArtistPictureLoadingVeil.Opacity = 0;
         ArtistPictureLoadingVeil.Visibility = Visibility.Collapsed;
         ArtistPictureLoadingImage.Source = null;
+        ArtistPictureLoadingSpinner.Stretch = Stretch.Uniform;
+        RenderOptions.SetBitmapScalingMode(ArtistPictureLoadingSpinner, BitmapScalingMode.HighQuality);
         ArtistPictureLoadingSpinner.Source = null;
     }
 

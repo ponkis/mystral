@@ -128,6 +128,15 @@ public sealed class ArtistArtworkService : IDisposable
         string wikidataUrl,
         CancellationToken cancellationToken = default)
     {
+        return (await FetchWithOutcomeAsync(artistId, imagePageUrl, wikidataUrl, cancellationToken)).Value;
+    }
+
+    internal async Task<AssetFetchResult<ArtistArtworkInfo>> FetchWithOutcomeAsync(
+        string artistId,
+        string imagePageUrl,
+        string wikidataUrl,
+        CancellationToken cancellationToken = default)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -138,14 +147,14 @@ public sealed class ArtistArtworkService : IDisposable
             || normalizedArtistId.Length > 128
             || (!hasCommonsPage && wikidataEntityId.Length == 0))
         {
-            return null;
+            return AssetFetchResult<ArtistArtworkInfo>.Empty;
         }
 
         lock (_cacheSync)
         {
             if (_cache.TryGetValue(normalizedArtistId, out var cached))
             {
-                return cached;
+                return AssetFetchResult<ArtistArtworkInfo>.Success(cached);
             }
         }
 
@@ -178,7 +187,7 @@ public sealed class ArtistArtworkService : IDisposable
             if (diskPhoto is not null)
             {
                 CachePrimaryPhoto(normalizedArtistId, diskPhoto);
-                return diskPhoto;
+                return AssetFetchResult<ArtistArtworkInfo>.Success(diskPhoto);
             }
         }
 
@@ -186,10 +195,15 @@ public sealed class ArtistArtworkService : IDisposable
         {
             if (!hasCommonsPage)
             {
-                var commonsPageUrl = await ResolveWikidataImagePageAsync(wikidataEntityId, cancellationToken);
-                if (!TryParseCommonsFilePage(commonsPageUrl, out sourcePage, out fileTitle))
+                var wikidataResolution = await ResolveWikidataImagePageWithOutcomeAsync(wikidataEntityId, cancellationToken);
+                if (wikidataResolution.FailureIcon != LoadingStatusIcon.None)
                 {
-                    return null;
+                    return AssetFetchResult<ArtistArtworkInfo>.Failure(wikidataResolution.FailureIcon);
+                }
+
+                if (!TryParseCommonsFilePage(wikidataResolution.Value ?? string.Empty, out sourcePage, out fileTitle))
+                {
+                    return AssetFetchResult<ArtistArtworkInfo>.Empty;
                 }
             }
 
@@ -199,10 +213,15 @@ public sealed class ArtistArtworkService : IDisposable
                 RequestKind.Metadata,
                 "application/json",
                 cancellationToken);
-            if (!metadataResponse.IsSuccessStatusCode
-                || !IsJsonContentType(metadataResponse.Content.Headers.ContentType?.MediaType))
+            if (!metadataResponse.IsSuccessStatusCode)
             {
-                return null;
+                return AssetFetchResult<ArtistArtworkInfo>.Failure(
+                    LoadingFailureClassifier.ClassifyHttpStatus(metadataResponse.StatusCode));
+            }
+
+            if (!IsJsonContentType(metadataResponse.Content.Headers.ContentType?.MediaType))
+            {
+                return AssetFetchResult<ArtistArtworkInfo>.Failure(LoadingStatusIcon.Error);
             }
 
             var metadataBytes = await ReadBoundedWithDeadlineAsync(
@@ -221,13 +240,13 @@ public sealed class ArtistArtworkService : IDisposable
                 || (long)imageInfo.ThumbWidth.Value * imageInfo.ThumbHeight.Value > MaxArtworkPixels
                 || !TryNormalizeUploadUri(imageInfo.ThumbUrl, out var artworkUri))
             {
-                return null;
+                return AssetFetchResult<ArtistArtworkInfo>.Empty;
             }
 
             var expectedMime = NormalizeSupportedImageMime(imageInfo.ThumbMime ?? imageInfo.Mime);
             if (expectedMime.Length == 0)
             {
-                return null;
+                return AssetFetchResult<ArtistArtworkInfo>.Empty;
             }
 
             using var artworkResponse = await SendWithRetriesAsync(
@@ -237,14 +256,15 @@ public sealed class ArtistArtworkService : IDisposable
                 cancellationToken);
             if (!artworkResponse.IsSuccessStatusCode)
             {
-                return null;
+                return AssetFetchResult<ArtistArtworkInfo>.Failure(
+                    LoadingFailureClassifier.ClassifyHttpStatus(artworkResponse.StatusCode));
             }
 
             var actualMime = NormalizeSupportedImageMime(
                 artworkResponse.Content.Headers.ContentType?.MediaType);
             if (actualMime.Length == 0 || !string.Equals(actualMime, expectedMime, StringComparison.Ordinal))
             {
-                return null;
+                return AssetFetchResult<ArtistArtworkInfo>.Failure(LoadingStatusIcon.Error);
             }
 
             var data = await ReadBoundedWithDeadlineAsync(
@@ -256,7 +276,7 @@ public sealed class ArtistArtworkService : IDisposable
                 || decoded.PixelHeight > MaxArtworkDimension
                 || (long)decoded.PixelWidth * decoded.PixelHeight > MaxArtworkPixels)
             {
-                return null;
+                return AssetFetchResult<ArtistArtworkInfo>.Failure(LoadingStatusIcon.Error);
             }
 
             var result = new ArtistArtworkInfo(
@@ -281,7 +301,7 @@ public sealed class ArtistArtworkService : IDisposable
                     AssetCacheService.ArtistPhotoTtl);
             }
 
-            return result;
+            return AssetFetchResult<ArtistArtworkInfo>.Success(result);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -289,7 +309,7 @@ public sealed class ArtistArtworkService : IDisposable
         }
         catch (Exception ex) when (IsOptionalFailure(ex))
         {
-            return null;
+            return AssetFetchResult<ArtistArtworkInfo>.Failure(LoadingFailureClassifier.ClassifyException(ex));
         }
     }
 
@@ -674,12 +694,36 @@ public sealed class ArtistArtworkService : IDisposable
                && !fileName.Any(character => char.IsControl(character) || UnsafeCommonsFileNameCharacters.Contains(character));
     }
 
-    private async Task<string> ResolveWikidataImagePageAsync(
+    private async Task<AssetFetchResult<string>> ResolveWikidataImagePageWithOutcomeAsync(
         string entityId,
         CancellationToken cancellationToken)
     {
-        var urls = await ResolveWikidataImagePagesAsync(entityId, cancellationToken);
-        return urls.FirstOrDefault() ?? string.Empty;
+        var claimsUri = new Uri(
+            $"https://{WikidataHost}/w/api.php?action=wbgetclaims&format=json&property=P18&entity={entityId}");
+        using var response = await SendWithRetriesAsync(
+            claimsUri,
+            RequestKind.Wikidata,
+            "application/json",
+            cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return AssetFetchResult<string>.Failure(
+                LoadingFailureClassifier.ClassifyHttpStatus(response.StatusCode));
+        }
+
+        if (!IsJsonContentType(response.Content.Headers.ContentType?.MediaType))
+        {
+            return AssetFetchResult<string>.Failure(LoadingStatusIcon.Error);
+        }
+
+        var claimsBytes = await ReadBoundedWithDeadlineAsync(
+            response.Content,
+            MaxMetadataBytes,
+            cancellationToken);
+        var url = SelectWikidataImagePageUrls(claimsBytes).FirstOrDefault() ?? string.Empty;
+        return url.Length > 0
+            ? AssetFetchResult<string>.Success(url)
+            : AssetFetchResult<string>.Empty;
     }
 
     private async Task<IReadOnlyList<string>> ResolveWikidataImagePagesAsync(

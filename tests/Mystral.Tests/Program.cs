@@ -121,7 +121,8 @@ internal static class Program
             ("asset cache persists envelopes, expires entries, tolerates corruption, and normalizes settings", AssetCacheServiceTests.PersistsExpiresPrunesAndToleratesCorruption),
             ("asset cache enforces LRU storage caps, animated sub-budget, locked-file resilience, and clear hooks", AssetCacheServiceTests.EnforcesStorageLimitsLruAnimatedSubBudgetAndClearHooks),
             ("asset cache persists lyrics, Wikimedia summaries, iTunes assets, and Globe avatars across restarts", AssetCacheServiceTests.PersistsLyricsWikimediaItunesAndGlobeAvatarsAcrossRestarts),
-            ("asset cache persists artist photos, MusicBrainz info, animated covers, and deduplicates album covers", AssetCacheServiceTests.PersistsArtistPhotosMusicBrainzAndDeduplicatesAlbumCovers)
+            ("asset cache persists artist photos, MusicBrainz info, animated covers, and deduplicates album covers", AssetCacheServiceTests.PersistsArtistPhotosMusicBrainzAndDeduplicatesAlbumCovers),
+            ("loading failures classify warning vs error icons across banners, artwork policy, veils, and asset fetchers", LoadingStatusIconTests.ClassifiesAndAppliesWarningAndErrorIcons)
         };
 
         var failures = new List<string>();
@@ -2443,7 +2444,7 @@ static class WmpStarRatingTests
         Check.NotNull(grayscale);
         var imageVeil = new ImageLoadingVeil(grayscale, spinnerSize: 26);
         Check.True(imageVeil.IsLoading);
-        Check.Equal(3, imageVeil.Children.Count);
+        Check.Equal(4, imageVeil.Children.Count);
         imageVeil.Reveal(animate: false);
         Check.False(imageVeil.IsLoading);
         Check.Equal(System.Windows.Visibility.Collapsed, imageVeil.Visibility);
@@ -4490,6 +4491,73 @@ static class ArtworkLoadingPolicyTests
         Check.False(Accept(3000, hasArt: false, pending: true));
         Check.True(Accept(6000, hasArt: false, pending: true));
         Check.True(Accept(6000, fingerprint: "OLD", pending: true));
+
+        // Evaluate distinguishes clean settles from timeouts (Warning) and online errors (Error).
+        var cleanCover = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(500),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "NEW",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromMilliseconds(450),
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(cleanCover.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.None, cleanCover.FailureIcon);
+
+        var coverlessTrack = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(1600),
+            hasIncomingArtwork: false,
+            incomingFingerprint: string.Empty,
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.Zero,
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(coverlessTrack.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.None, coverlessTrack.FailureIcon);
+
+        var onlineTimeout = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(4100),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "NEW",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromMilliseconds(1000),
+            isOnlineLookupPending: true,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(onlineTimeout.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.Warning, onlineTimeout.FailureIcon);
+
+        var onlineError = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromMilliseconds(500),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "NEW",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromMilliseconds(450),
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false,
+            onlineFailureIcon: LoadingStatusIcon.Error);
+        Check.True(onlineError.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.Error, onlineError.FailureIcon);
+
+        var staleMaxWait = ArtworkLoadingPolicy.Evaluate(
+            TimeSpan.FromSeconds(6),
+            hasIncomingArtwork: true,
+            incomingFingerprint: "OLD",
+            isOnlineCover: false,
+            incomingStableFor: TimeSpan.FromSeconds(6),
+            isOnlineLookupPending: false,
+            outgoingFingerprint: "OLD-ONLINE",
+            outgoingSessionFingerprint: "OLD",
+            isSameAlbum: false);
+        Check.True(staleMaxWait.ShouldAccept);
+        Check.Equal(LoadingStatusIcon.Warning, staleMaxWait.FailureIcon);
     }
 }
 
@@ -5687,6 +5755,10 @@ static class MusicBrainzServiceTests
             Check.Equal("These details aren't available right now. Try again.", failure.Message);
             Check.True(failure.CanRetry);
             Check.True(failure.IsTransient);
+            var expectedIcon = status is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway
+                ? LoadingStatusIcon.Error
+                : LoadingStatusIcon.Warning;
+            Check.Equal(expectedIcon, failure.StatusIcon);
         }
 
         foreach (var status in new[]
@@ -5705,6 +5777,7 @@ static class MusicBrainzServiceTests
         Check.Equal("These details are no longer available.", missing.Message);
         Check.False(missing.CanRetry);
         Check.False(missing.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, missing.StatusIcon);
 
         var missingSearch = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Missing search route.", null, HttpStatusCode.NotFound),
@@ -5712,39 +5785,46 @@ static class MusicBrainzServiceTests
         Check.Equal("These details aren't available right now. Try again.", missingSearch.Message);
         Check.True(missingSearch.CanRetry);
         Check.True(missingSearch.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, missingSearch.StatusIcon);
 
         var blocked = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Blocked.", null, HttpStatusCode.Forbidden));
         Check.Equal("These details aren't available right now. Try again.", blocked.Message);
         Check.True(blocked.CanRetry);
         Check.True(blocked.IsTransient);
+        Check.Equal(LoadingStatusIcon.Error, blocked.StatusIcon);
 
         var connection = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Connection reset."));
         Check.Equal("These details aren't available right now. Try again.", connection.Message);
         Check.True(connection.CanRetry);
         Check.True(connection.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, connection.StatusIcon);
 
         var timeout = MusicInfoPanel.ClassifyLookupFailure(new TaskCanceledException());
         Check.Equal("These details took too long to load. Try again.", timeout.Message);
         Check.True(timeout.CanRetry);
         Check.True(timeout.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, timeout.StatusIcon);
 
         var interrupted = MusicInfoPanel.ClassifyLookupFailure(new IOException("The response ended early."));
         Check.Equal("These details aren't available right now. Try again.", interrupted.Message);
         Check.True(interrupted.CanRetry);
         Check.True(interrupted.IsTransient);
+        Check.Equal(LoadingStatusIcon.Warning, interrupted.StatusIcon);
 
         var invalid = MusicInfoPanel.ClassifyLookupFailure(new InvalidDataException());
         Check.Equal("These details couldn't be read. Try again.", invalid.Message);
         Check.True(invalid.CanRetry);
         Check.True(invalid.IsTransient);
+        Check.Equal(LoadingStatusIcon.Error, invalid.StatusIcon);
 
         var rejected = MusicInfoPanel.ClassifyLookupFailure(
             new HttpRequestException("Rejected.", null, HttpStatusCode.BadRequest));
         Check.Equal("These details couldn't be loaded.", rejected.Message);
         Check.False(rejected.CanRetry);
         Check.False(rejected.IsTransient);
+        Check.Equal(LoadingStatusIcon.Error, rejected.StatusIcon);
 
         var retryAt = DateTimeOffset.UtcNow.AddSeconds(10);
         var cachedTransient = new CachedMusicInfoLookupFailure(connection, retryAt);
@@ -11218,6 +11298,170 @@ static class AssetCacheServiceTests
         catch
         {
         }
+    }
+}
+
+static class LoadingStatusIconTests
+{
+    public static void ClassifiesAndAppliesWarningAndErrorIcons()
+    {
+        // 1. Bundled WarningIcon.png and ErrorIcon.png both load as 16x16 bitmaps.
+        var warningIcon = LoadingVeilAssets.WarningIcon;
+        var errorIcon = LoadingVeilAssets.ErrorIcon;
+        Check.NotNull(warningIcon);
+        Check.NotNull(errorIcon);
+        Check.Equal(16, warningIcon!.PixelWidth);
+        Check.Equal(16, warningIcon.PixelHeight);
+        Check.Equal(16, errorIcon!.PixelWidth);
+        Check.Equal(16, errorIcon.PixelHeight);
+        Check.Null(LoadingVeilAssets.GetStatusIcon(LoadingStatusIcon.None));
+        Check.Same(warningIcon, LoadingVeilAssets.GetStatusIcon(LoadingStatusIcon.Warning));
+        Check.Same(errorIcon, LoadingVeilAssets.GetStatusIcon(LoadingStatusIcon.Error));
+
+        // 2. LoadingFailureClassifier maps timeouts/offline/rate-limit/not-found to Warning and hard errors to Error.
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new TimeoutException("slow")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new TaskCanceledException()));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new InvalidOperationException("wrapped", new TimeoutException())));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new IOException("reset")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new HttpRequestException("offline")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new GlobeUnavailableException("offline")));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.NotFound));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.RequestTimeout));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.TooManyRequests));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.ServiceUnavailable));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.GatewayTimeout));
+        Check.Equal(LoadingStatusIcon.Warning, LoadingFailureClassifier.ClassifyException(new GlobeApiException("busy", HttpStatusCode.ServiceUnavailable)));
+
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.BadRequest));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.Unauthorized));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.Forbidden));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.InternalServerError));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyHttpStatus(HttpStatusCode.BadGateway));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new InvalidDataException("corrupt")));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new JsonException("bad json")));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new NotSupportedException("bad image")));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new GlobeApiException("server error", HttpStatusCode.InternalServerError)));
+        Check.Equal(LoadingStatusIcon.Error, LoadingFailureClassifier.ClassifyException(new InvalidOperationException("boom")));
+
+        // 3. LyricsResult exposes distinct Warning (NotFound/TimedOut/offline) vs Error icons.
+        Check.Equal(LoadingStatusIcon.None, LyricsResult.Empty.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.None, LyricsResult.Loading.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.None, LyricsResult.Instrumental.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.Warning, LyricsResult.NotFound.EffectiveStatusIcon);
+        var timedOutLyrics = LyricsResult.TimedOut();
+        Check.Equal(LyricsStatus.Error, timedOutLyrics.Status);
+        Check.Equal("Lyrics timed out", timedOutLyrics.Message);
+        Check.Equal(LoadingStatusIcon.Warning, timedOutLyrics.EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.Error, LyricsResult.Error("Lyrics unavailable").EffectiveStatusIcon);
+        Check.Equal(LoadingStatusIcon.Warning, LyricsResult.Error("Lyrics unavailable", LoadingStatusIcon.Warning).EffectiveStatusIcon);
+
+        // 4. ImageLoadingVeil swaps the wheel for warning/error icons and clears cleanly on Reveal.
+        var veil = new ImageLoadingVeil(null, spinnerSize: 26);
+        Check.True(veil.IsLoading);
+        Check.Equal(LoadingStatusIcon.None, veil.DisplayedFailureIcon);
+        veil.RevealWithFailure(LoadingStatusIcon.Warning, animate: true);
+        Check.False(veil.IsLoading);
+        Check.Equal(LoadingStatusIcon.Warning, veil.DisplayedFailureIcon);
+        veil.RevealWithFailure(LoadingStatusIcon.Error, animate: true);
+        Check.Equal(LoadingStatusIcon.Error, veil.DisplayedFailureIcon);
+        veil.Reveal(animate: false);
+        Check.Equal(LoadingStatusIcon.None, veil.DisplayedFailureIcon);
+        Check.Equal(System.Windows.Visibility.Collapsed, veil.Visibility);
+
+        // 5. GlobeTrackRatingCard handles both warning and error icons for submission failures.
+        var ratingCard = new GlobeTrackRatingCard();
+        ratingCard.Update(
+            GlobeRatingSummary.Empty,
+            canRate: true,
+            isBusy: false,
+            errorMessage: "globe is offline right now.",
+            animateBars: false,
+            errorIcon: LoadingStatusIcon.Warning);
+        ratingCard.Update(
+            GlobeRatingSummary.Empty,
+            canRate: true,
+            isBusy: false,
+            errorMessage: "Couldn't save your rating right now.",
+            animateBars: false,
+            errorIcon: LoadingStatusIcon.Error);
+
+        // 6. Outcome-preserving optional asset fetchers distinguish miss vs warning vs error.
+        using (var itunesTimeout = new ItunesCoverArtService(
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new TaskCanceledException())),
+            ownsHttpClient: true,
+            enforceTrustedHosts: false))
+        {
+            var catalogTimeout = itunesTimeout.FetchArtistCatalogWithOutcomeAsync("Test Artist").GetAwaiter().GetResult();
+            Check.Null(catalogTimeout.Value);
+            Check.Equal(LoadingStatusIcon.Warning, catalogTimeout.FailureIcon);
+
+            var thumbTimeout = itunesTimeout.DownloadThumbnailWithOutcomeAsync("https://is1-ssl.mzstatic.com/image/thumb/a.jpg").GetAwaiter().GetResult();
+            Check.Null(thumbTimeout.Value);
+            Check.Equal(LoadingStatusIcon.Warning, thumbTimeout.FailureIcon);
+        }
+
+        using (var itunesError = new ItunesCoverArtService(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError))),
+            ownsHttpClient: true,
+            enforceTrustedHosts: false))
+        {
+            var catalogError = itunesError.FetchArtistCatalogWithOutcomeAsync("Test Artist").GetAwaiter().GetResult();
+            Check.Null(catalogError.Value);
+            Check.Equal(LoadingStatusIcon.Error, catalogError.FailureIcon);
+
+            var thumbError = itunesError.DownloadThumbnailWithOutcomeAsync("https://is1-ssl.mzstatic.com/image/thumb/a.jpg").GetAwaiter().GetResult();
+            Check.Null(thumbError.Value);
+            Check.Equal(LoadingStatusIcon.Error, thumbError.FailureIcon);
+        }
+
+        using (var itunesMiss = new ItunesCoverArtService(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"resultCount":0,"results":[]}""", Encoding.UTF8, "application/json")
+            })),
+            ownsHttpClient: true,
+            enforceTrustedHosts: false))
+        {
+            var catalogMiss = itunesMiss.FetchArtistCatalogWithOutcomeAsync("Nobody").GetAwaiter().GetResult();
+            Check.Null(catalogMiss.Value);
+            Check.Equal(LoadingStatusIcon.None, catalogMiss.FailureIcon);
+        }
+
+        using (var artistTimeout = new ArtistArtworkService(
+            new HttpClient(new FakeHttpMessageHandler(_ => throw new TimeoutException("slow"))),
+            ownsHttpClient: true))
+        {
+            var photoTimeout = artistTimeout.FetchWithOutcomeAsync(
+                "artist-1",
+                "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                string.Empty).GetAwaiter().GetResult();
+            Check.Null(photoTimeout.Value);
+            Check.Equal(LoadingStatusIcon.Warning, photoTimeout.FailureIcon);
+        }
+
+        using (var artistError = new ArtistArtworkService(
+            new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError))),
+            ownsHttpClient: true))
+        {
+            var photoError = artistError.FetchWithOutcomeAsync(
+                "artist-1",
+                "https://commons.wikimedia.org/wiki/File:Example.jpg",
+                string.Empty).GetAwaiter().GetResult();
+            Check.Null(photoError.Value);
+            Check.Equal(LoadingStatusIcon.Error, photoError.FailureIcon);
+        }
+
+        using var globeWarnHttp = new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        using var globeClientTimeout = new GlobeApiClient(globeWarnHttp, new Uri("https://globe.example/"));
+        var avatarWarn = globeClientTimeout.DownloadAvatarWithOutcomeAsync("https://globe.example/avatars/u.png").GetAwaiter().GetResult();
+        Check.Null(avatarWarn.Value);
+        Check.Equal(LoadingStatusIcon.Warning, avatarWarn.FailureIcon);
+
+        using var globeErrHttp = new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)));
+        using var globeClientError = new GlobeApiClient(globeErrHttp, new Uri("https://globe.example/"));
+        var avatarErr = globeClientError.DownloadAvatarWithOutcomeAsync("https://globe.example/avatars/u.png").GetAwaiter().GetResult();
+        Check.Null(avatarErr.Value);
+        Check.Equal(LoadingStatusIcon.Error, avatarErr.FailureIcon);
     }
 }
 

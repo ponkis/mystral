@@ -69,12 +69,23 @@ public sealed record LyricsResult(
     string Message,
     LyricsTrackInfo? TrackInfo = null,
     string? SyncedText = null,
-    string? PlainText = null)
+    string? PlainText = null,
+    LoadingStatusIcon StatusIcon = LoadingStatusIcon.None)
 {
     public static LyricsResult Empty { get; } = new(LyricsStatus.Empty, [], [], "Lyrics will appear when a track is playing");
     public static LyricsResult Loading { get; } = new(LyricsStatus.Loading, [], [], "Looking for lyrics");
     public static LyricsResult Instrumental { get; } = new(LyricsStatus.Instrumental, [], [], "Instrumental track");
-    public static LyricsResult NotFound { get; } = new(LyricsStatus.NotFound, [], [], "No lyrics found");
+    public static LyricsResult NotFound { get; } = new(LyricsStatus.NotFound, [], [], "No lyrics found", StatusIcon: LoadingStatusIcon.Warning);
+
+    public LoadingStatusIcon EffectiveStatusIcon =>
+        StatusIcon != LoadingStatusIcon.None
+            ? StatusIcon
+            : Status switch
+            {
+                LyricsStatus.NotFound => LoadingStatusIcon.Warning,
+                LyricsStatus.Error => LoadingStatusIcon.Error,
+                _ => LoadingStatusIcon.None
+            };
 
     public bool HasSecondaryVocals => SyncedLines.Any(line => line.IsSecondaryVocal);
 
@@ -115,8 +126,13 @@ public sealed record LyricsResult(
         return new LyricsResult(LyricsStatus.Instrumental, [], [], "Instrumental track", trackInfo);
     }
 
-    public static LyricsResult Error(string message)
+    public static LyricsResult TimedOut(string message = "Lyrics timed out")
     {
-        return new LyricsResult(LyricsStatus.Error, [], [], message);
+        return new LyricsResult(LyricsStatus.Error, [], [], message, StatusIcon: LoadingStatusIcon.Warning);
+    }
+
+    public static LyricsResult Error(string message, LoadingStatusIcon statusIcon = LoadingStatusIcon.Error)
+    {
+        return new LyricsResult(LyricsStatus.Error, [], [], message, StatusIcon: statusIcon);
     }
 }

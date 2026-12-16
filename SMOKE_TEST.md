@@ -88,7 +88,8 @@ For packaged development builds:
 - Open information for similarly named recordings or releases and confirm the current artist, album, and duration guide the match.
 - Play a track with missing optional fields and confirm the available details remain readable with no blank-field clutter or layout clipping.
 - Try incomplete metadata or a track with no confident MusicBrainz match and confirm a clear empty state appears.
-- Disconnect the network, retry a lookup, and confirm the information surface reports a readable availability or timeout error and offers `Try again`; reconnect and confirm the same track recovers after retrying instead of retaining the failure.
+- Disconnect the network, retry a lookup, and confirm the information surface reports a readable availability or timeout state with the yellow warning icon (`WarningIcon.png`) and `Try again` (and shows the red error icon `ErrorIcon.png` on hard HTTP/server/parse errors across Music Info tabs, Artist Catalog sections, and Globe ratings); reconnect and confirm the same track recovers after retrying instead of retaining the failure.
+- Confirm artwork, artist photo, album gallery, and avatar loading veils dissolve cleanly on normal loads and coverless tracks, and swap the spinning wheel for the warning or error icon briefly (~1.35 s) before dissolving to the fallback placeholder when a download times out or errors.
 - If the information lookup receives a temporary busy or server response, confirm the message does not blame the network and the lookup tries again after a short pause.
 - Change tracks rapidly while a lookup is running, then collapse the information surface during another lookup; confirm stale details never replace the current track and the app does not crash.
 - Open information from compact, expanded, lyrics, and fullscreen modes; with and without its attached lyrics pane open, collapse it, minimize, and restore, confirming the player returns to a valid mode with working controls and no stale sidecar.
@@ -115,7 +116,7 @@ For packaged development builds:
 - Leave lyrics mode back to the regular and expanded views and confirm the background artwork appears in its final position without shifting sideways during the transition.
 - Switch tracks and confirm old lyrics do not remain stuck.
 - Test lyrics mode, back navigation, scrolling, and fullscreen lyrics if artwork is present.
-- Play a track with no lyrics and confirm the empty/not-found state is readable.
+- Play a track with no lyrics and confirm the empty/not-found state shows the yellow warning icon (`WarningIcon.png`) and stays readable. If a lyrics lookup times out or loses network connectivity, confirm the banner shows the yellow warning icon; if the lyrics provider returns a hard error, confirm it shows the red error icon (`ErrorIcon.png`) in regular, Music Information sidecar, and fullscreen lyrics views.
 - In Apple Music for Windows, play a synced song, pause for 10–15 seconds, resume, and skip to the next track; confirm playback progress and lyrics do not jump ahead by the paused duration, drift progressively faster than the audio, or inherit the previous song's timestamp.
 - Under `Settings → Behavior`, switch the Player lyrics provider between `Auto (default)`, `LyricsPlus (Apple Music)`, and `LRCLIB`, save, and confirm the playing track's lyrics refresh immediately from the chosen provider and persist across restart.
 - Set a non-zero `Default lyric timing offset` under `Settings → Behavior` (with `−` / `+`, typed value, and `Reset`), save, and confirm synced lyrics shift immediately across tracks even when `Show lyric timing offset on hover` is off, and stack cleanly with per-track hover offsets when enabled.

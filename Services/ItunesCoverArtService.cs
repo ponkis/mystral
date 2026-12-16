@@ -226,17 +226,26 @@ public sealed partial class ItunesCoverArtService : IDisposable
         string artistName,
         CancellationToken cancellationToken = default)
     {
+        return (await FetchArtistCatalogWithOutcomeAsync(artistName, cancellationToken)).Value;
+    }
+
+    internal async Task<AssetFetchResult<ArtistCatalogInfo>> FetchArtistCatalogWithOutcomeAsync(
+        string artistName,
+        CancellationToken cancellationToken = default)
+    {
         var cleanArtist = artistName?.Trim() ?? string.Empty;
         if (cleanArtist.Length == 0)
         {
-            return null;
+            return AssetFetchResult<ArtistCatalogInfo>.Empty;
         }
 
         lock (_cacheSync)
         {
             if (_artistCatalogCache.TryGetValue(cleanArtist, out var cached))
             {
-                return cached;
+                return cached is not null
+                    ? AssetFetchResult<ArtistCatalogInfo>.Success(cached)
+                    : AssetFetchResult<ArtistCatalogInfo>.Empty;
             }
         }
 
@@ -245,7 +254,7 @@ public sealed partial class ItunesCoverArtService : IDisposable
         if (diskCatalog is not null && IsValidCachedArtistCatalog(diskCatalog))
         {
             CacheArtistCatalog(cleanArtist, diskCatalog);
-            return diskCatalog;
+            return AssetFetchResult<ArtistCatalogInfo>.Success(diskCatalog);
         }
 
         ArtistCatalogInfo? resolved;
@@ -255,7 +264,7 @@ public sealed partial class ItunesCoverArtService : IDisposable
             if (artistId is null)
             {
                 CacheArtistCatalog(cleanArtist, null);
-                return null;
+                return AssetFetchResult<ArtistCatalogInfo>.Empty;
             }
 
             var songsTask = LookupArtistItemsAsync(artistId.Value, "song", 40, cancellationToken);
@@ -276,7 +285,7 @@ public sealed partial class ItunesCoverArtService : IDisposable
         catch (Exception ex) when (IsOptionalFailure(ex))
         {
             // Transient failures must not poison the artist catalog cache.
-            return null;
+            return AssetFetchResult<ArtistCatalogInfo>.Failure(LoadingFailureClassifier.ClassifyException(ex));
         }
 
         CacheArtistCatalog(cleanArtist, resolved);
@@ -287,9 +296,10 @@ public sealed partial class ItunesCoverArtService : IDisposable
                 diskCatalogKey,
                 resolved,
                 AssetCacheService.ArtistCatalogTtl);
+            return AssetFetchResult<ArtistCatalogInfo>.Success(resolved);
         }
 
-        return resolved;
+        return AssetFetchResult<ArtistCatalogInfo>.Empty;
     }
 
     /// <summary>
@@ -299,22 +309,29 @@ public sealed partial class ItunesCoverArtService : IDisposable
         string imageUrl,
         CancellationToken cancellationToken = default)
     {
+        return (await DownloadThumbnailWithOutcomeAsync(imageUrl, cancellationToken)).Value;
+    }
+
+    internal async Task<AssetFetchResult<byte[]>> DownloadThumbnailWithOutcomeAsync(
+        string imageUrl,
+        CancellationToken cancellationToken = default)
+    {
         if (string.IsNullOrWhiteSpace(imageUrl)
             || !Uri.TryCreate(imageUrl.Trim(), UriKind.Absolute, out var uri))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Empty;
         }
 
         if (_enforceTrustedHosts && !IsTrustedArtworkUri(uri))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Empty;
         }
 
         var diskThumbKey = $"itunes-thumb:{uri.AbsoluteUri}";
         var diskBytes = _assetCache?.TryGetBytes(AssetCacheCategory.AlbumCovers, diskThumbKey, MaxThumbnailBytes);
         if (diskBytes is { Length: > 0 })
         {
-            return diskBytes;
+            return AssetFetchResult<byte[]>.Success(diskBytes);
         }
 
         try
@@ -322,7 +339,8 @@ public sealed partial class ItunesCoverArtService : IDisposable
             using var response = await SendWithRetryAsync(uri, "image/*", isArtworkDownload: true, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                return null;
+                return AssetFetchResult<byte[]>.Failure(
+                    LoadingFailureClassifier.ClassifyHttpStatus(response.StatusCode));
             }
 
             var bytes = await ReadBoundedBytesAsync(
@@ -337,10 +355,10 @@ public sealed partial class ItunesCoverArtService : IDisposable
                     diskThumbKey,
                     bytes,
                     AssetCacheService.AlbumCoverTtl);
-                return bytes;
+                return AssetFetchResult<byte[]>.Success(bytes);
             }
 
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -348,7 +366,7 @@ public sealed partial class ItunesCoverArtService : IDisposable
         }
         catch (Exception ex) when (IsOptionalFailure(ex))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingFailureClassifier.ClassifyException(ex));
         }
     }
 
@@ -357,9 +375,17 @@ public sealed partial class ItunesCoverArtService : IDisposable
         var uri = new Uri(
             $"https://itunes.apple.com/search?term={Uri.EscapeDataString(artistName)}&media=music&entity=musicArtist&limit=8");
         using var response = await SendWithRetryAsync(uri, "application/json", isArtworkDownload: false, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"iTunes artist search failed with {(int)response.StatusCode}.",
+                null,
+                response.StatusCode);
         }
 
         var payloadBytes = await ReadBoundedBytesAsync(response, MaxSearchPayloadBytes, requireImageContentType: false, cancellationToken);
@@ -380,9 +406,17 @@ public sealed partial class ItunesCoverArtService : IDisposable
     {
         var uri = new Uri($"https://itunes.apple.com/lookup?id={artistId}&entity={entity}&limit={limit}");
         using var response = await SendWithRetryAsync(uri, "application/json", isArtworkDownload: false, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return [];
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HttpRequestException(
+                $"iTunes catalog lookup failed with {(int)response.StatusCode}.",
+                null,
+                response.StatusCode);
         }
 
         var payloadBytes = await ReadBoundedBytesAsync(response, MaxSearchPayloadBytes, requireImageContentType: false, cancellationToken);

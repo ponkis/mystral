@@ -731,9 +731,16 @@ public sealed class GlobeApiClient : IDisposable
         string avatarUrl,
         CancellationToken cancellationToken = default)
     {
+        return (await DownloadAvatarWithOutcomeAsync(avatarUrl, cancellationToken)).Value;
+    }
+
+    internal async Task<AssetFetchResult<byte[]>> DownloadAvatarWithOutcomeAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
         if (!TryNormalizeTrustedAvatarUri(avatarUrl, out var avatarUri))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Empty;
         }
 
         var client = _avatarHttpClient ?? _httpClient;
@@ -744,13 +751,14 @@ public sealed class GlobeApiClient : IDisposable
             cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(
+                LoadingFailureClassifier.ClassifyHttpStatus(response.StatusCode));
         }
 
         if (response.RequestMessage?.RequestUri is { } finalUri
             && !AppMetadata.IsTrustedGlobeAvatarUri(finalUri, BaseUri))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
 
         var mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -758,12 +766,12 @@ public sealed class GlobeApiClient : IDisposable
             && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
             && !mediaType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
 
         if (response.Content.Headers.ContentLength is > MaximumAvatarDownloadBytes)
         {
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
         }
 
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -774,12 +782,14 @@ public sealed class GlobeApiClient : IDisposable
             var read = await input.ReadAsync(buffer.AsMemory(), cancellationToken);
             if (read == 0)
             {
-                return output.Length > 0 ? output.ToArray() : null;
+                return output.Length > 0
+                    ? AssetFetchResult<byte[]>.Success(output.ToArray())
+                    : AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
             }
 
             if (output.Length + read > MaximumAvatarDownloadBytes)
             {
-                return null;
+                return AssetFetchResult<byte[]>.Failure(LoadingStatusIcon.Error);
             }
 
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);

@@ -1239,20 +1239,27 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         }
     }
 
-    public Task<byte[]?> DownloadAvatarBytesAsync(
+    public async Task<byte[]?> DownloadAvatarBytesAsync(
+        string avatarUrl,
+        CancellationToken cancellationToken = default)
+    {
+        return (await DownloadAvatarWithOutcomeAsync(avatarUrl, cancellationToken)).Value;
+    }
+
+    internal Task<AssetFetchResult<byte[]>> DownloadAvatarWithOutcomeAsync(
         string avatarUrl,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
         if (string.IsNullOrWhiteSpace(avatarUrl))
         {
-            return Task.FromResult<byte[]?>(null);
+            return Task.FromResult(AssetFetchResult<byte[]>.Empty);
         }
 
-        return DownloadAvatarBytesCoreAsync(avatarUrl, cancellationToken);
+        return DownloadAvatarWithOutcomeCoreAsync(avatarUrl, cancellationToken);
     }
 
-    private async Task<byte[]?> DownloadAvatarBytesCoreAsync(
+    private async Task<AssetFetchResult<byte[]>> DownloadAvatarWithOutcomeCoreAsync(
         string avatarUrl,
         CancellationToken cancellationToken)
     {
@@ -1260,7 +1267,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         {
             if (!_apiClient.TryNormalizeTrustedAvatarUri(avatarUrl, out var normalizedUri))
             {
-                return null;
+                return AssetFetchResult<byte[]>.Empty;
             }
 
             var diskKey = $"globe-avatar:{normalizedUri.AbsoluteUri}";
@@ -1270,16 +1277,16 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                 MaximumCachedAvatarBytes);
             if (cached is { Length: > 0 })
             {
-                return cached;
+                return AssetFetchResult<byte[]>.Success(cached);
             }
 
-            var downloaded = await _apiClient.DownloadAvatarBytesAsync(avatarUrl, cancellationToken);
-            if (downloaded is { Length: > 0 } && downloaded.Length <= MaximumCachedAvatarBytes)
+            var downloaded = await _apiClient.DownloadAvatarWithOutcomeAsync(avatarUrl, cancellationToken);
+            if (downloaded.Value is { Length: > 0 } && downloaded.Value.Length <= MaximumCachedAvatarBytes)
             {
                 _assetCache?.SetBytes(
                     AssetCacheCategory.ProfileAvatars,
                     diskKey,
-                    downloaded,
+                    downloaded.Value,
                     AssetCacheService.ProfileAvatarTtl);
             }
 
@@ -1289,10 +1296,10 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
             // A broken or unreachable peer avatar must never affect link state.
-            return null;
+            return AssetFetchResult<byte[]>.Failure(LoadingFailureClassifier.ClassifyException(ex));
         }
     }
 

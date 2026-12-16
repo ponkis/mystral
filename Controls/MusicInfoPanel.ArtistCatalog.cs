@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -39,6 +40,9 @@ public partial class MusicInfoPanel
     private int _artistAlbumThumbsGeneration;
     private string _artistCatalogInFlightKey = string.Empty;
     private string _artistCatalogCurrentKey = string.Empty;
+    private string _artistCatalogCurrentName = string.Empty;
+    private string _artistCatalogFailureKey = string.Empty;
+    private LoadingStatusIcon _artistCatalogFailureIcon = LoadingStatusIcon.None;
     private ArtistAlbumSortOrder _artistAlbumSortOrder = ArtistAlbumSortOrder.Popular;
     private StackPanel? _artistTopSongsSlot;
     private StackPanel? _artistAlbumsSlot;
@@ -56,6 +60,9 @@ public partial class MusicInfoPanel
     {
         CancelArtistCatalogLookups();
         _artistCatalogCurrentKey = string.Empty;
+        _artistCatalogCurrentName = string.Empty;
+        _artistCatalogFailureKey = string.Empty;
+        _artistCatalogFailureIcon = LoadingStatusIcon.None;
         _artistAlbumSortOrder = ArtistAlbumSortOrder.Popular;
         _artistTopSongsSlot = null;
         _artistAlbumsSlot = null;
@@ -80,7 +87,8 @@ public partial class MusicInfoPanel
         string cacheKey,
         string artistName,
         MusicBrainzArtistInfo? artistInfo,
-        int trackGeneration)
+        int trackGeneration,
+        bool force = false)
     {
         var itunesService = _itunesCoverArtService;
         if (!_isActive || itunesService is null || string.IsNullOrWhiteSpace(artistName))
@@ -91,14 +99,22 @@ public partial class MusicInfoPanel
         cacheKey = cacheKey.Trim();
         artistName = artistName.Trim();
         _artistCatalogCurrentKey = cacheKey;
+        _artistCatalogCurrentName = artistName;
 
-        if (_artistCatalogCache.ContainsKey(cacheKey))
+        if (!force && _artistCatalogCache.ContainsKey(cacheKey))
         {
+            if (string.Equals(_artistCatalogFailureKey, cacheKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _artistCatalogFailureKey = string.Empty;
+                _artistCatalogFailureIcon = LoadingStatusIcon.None;
+            }
+
             RenderArtistCatalogSlots(cacheKey, artistInfo);
             return;
         }
 
-        if (string.Equals(_artistCatalogInFlightKey, cacheKey, StringComparison.OrdinalIgnoreCase)
+        if (!force
+            && string.Equals(_artistCatalogInFlightKey, cacheKey, StringComparison.OrdinalIgnoreCase)
             && _artistCatalogCts is { IsCancellationRequested: false })
         {
             return;
@@ -110,6 +126,11 @@ public partial class MusicInfoPanel
         _artistCatalogCts = cts;
         var generation = ++_artistCatalogGeneration;
         _artistCatalogInFlightKey = cacheKey;
+        if (string.Equals(_artistCatalogFailureKey, cacheKey, StringComparison.OrdinalIgnoreCase))
+        {
+            _artistCatalogFailureKey = string.Empty;
+            _artistCatalogFailureIcon = LoadingStatusIcon.None;
+        }
 
         RenderArtistCatalogSlots(cacheKey, artistInfo);
 
@@ -123,13 +144,24 @@ public partial class MusicInfoPanel
 
         try
         {
-            var catalog = await itunesService.FetchArtistCatalogAsync(artistName, cts.Token);
+            var result = await itunesService.FetchArtistCatalogWithOutcomeAsync(artistName, cts.Token);
             if (!IsStillCurrent())
             {
                 return;
             }
 
-            CacheArtistCatalog(cacheKey, catalog);
+            if (result.FailureIcon != LoadingStatusIcon.None)
+            {
+                _artistCatalogFailureKey = cacheKey;
+                _artistCatalogFailureIcon = result.FailureIcon;
+            }
+            else
+            {
+                _artistCatalogFailureKey = string.Empty;
+                _artistCatalogFailureIcon = LoadingStatusIcon.None;
+                CacheArtistCatalog(cacheKey, result.Value);
+            }
+
             RenderArtistCatalogSlots(cacheKey, artistInfo);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -137,6 +169,17 @@ public partial class MusicInfoPanel
         }
         catch (ObjectDisposedException) when (cts.IsCancellationRequested)
         {
+        }
+        catch (Exception ex)
+        {
+            if (!IsStillCurrent())
+            {
+                return;
+            }
+
+            _artistCatalogFailureKey = cacheKey;
+            _artistCatalogFailureIcon = LoadingFailureClassifier.ClassifyException(ex);
+            RenderArtistCatalogSlots(cacheKey, artistInfo);
         }
         finally
         {
@@ -157,12 +200,21 @@ public partial class MusicInfoPanel
         _artistCatalogCache.TryGetValue(_artistCatalogCurrentKey, out var catalog);
         var isLoading = string.Equals(_artistCatalogInFlightKey, _artistCatalogCurrentKey, StringComparison.OrdinalIgnoreCase)
                         && _artistCatalogCts is { IsCancellationRequested: false };
+        var failureIcon = !isLoading
+                          && string.Equals(_artistCatalogFailureKey, _artistCatalogCurrentKey, StringComparison.OrdinalIgnoreCase)
+            ? _artistCatalogFailureIcon
+            : LoadingStatusIcon.None;
 
-        RenderArtistTopSongsSlot(catalog, isLoading);
-        RenderArtistAlbumsSlot(_artistCatalogCurrentKey, artistInfo, catalog, isLoading);
+        RenderArtistTopSongsSlot(_artistCatalogCurrentKey, artistInfo, catalog, isLoading, failureIcon);
+        RenderArtistAlbumsSlot(_artistCatalogCurrentKey, artistInfo, catalog, isLoading, failureIcon);
     }
 
-    private void RenderArtistTopSongsSlot(ArtistCatalogInfo? catalog, bool isLoading)
+    private void RenderArtistTopSongsSlot(
+        string cacheKey,
+        MusicBrainzArtistInfo? artistInfo,
+        ArtistCatalogInfo? catalog,
+        bool isLoading,
+        LoadingStatusIcon failureIcon)
     {
         if (_artistTopSongsSlot is null)
         {
@@ -177,6 +229,18 @@ public partial class MusicInfoPanel
             {
                 AddSection(_artistTopSongsSlot, "Top songs");
                 _artistTopSongsSlot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading popular songs..."));
+            }
+            else if (failureIcon != LoadingStatusIcon.None)
+            {
+                AddSection(_artistTopSongsSlot, "Top songs");
+                AddArtistCatalogStatusCard(
+                    _artistTopSongsSlot,
+                    failureIcon == LoadingStatusIcon.Warning
+                        ? "Popular songs aren't available right now."
+                        : "Couldn't load popular songs right now.",
+                    failureIcon,
+                    cacheKey,
+                    artistInfo);
             }
 
             return;
@@ -279,7 +343,8 @@ public partial class MusicInfoPanel
         string cacheKey,
         MusicBrainzArtistInfo? artistInfo,
         ArtistCatalogInfo? catalog,
-        bool isLoading)
+        bool isLoading,
+        LoadingStatusIcon failureIcon = LoadingStatusIcon.None)
     {
         if (_artistAlbumsSlot is null)
         {
@@ -302,6 +367,18 @@ public partial class MusicInfoPanel
             {
                 AddSection(_artistAlbumsSlot, "Albums");
                 _artistAlbumsSlot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading albums..."));
+            }
+            else if (failureIcon != LoadingStatusIcon.None)
+            {
+                AddSection(_artistAlbumsSlot, "Albums");
+                AddArtistCatalogStatusCard(
+                    _artistAlbumsSlot,
+                    failureIcon == LoadingStatusIcon.Warning
+                        ? "Albums aren't available right now."
+                        : "Couldn't load albums right now.",
+                    failureIcon,
+                    cacheKey,
+                    artistInfo);
             }
 
             return;
@@ -329,6 +406,96 @@ public partial class MusicInfoPanel
         {
             _ = LoadAlbumGalleryThumbnailsAsync(pendingDownloads, _trackLookupGeneration);
         }
+    }
+
+    private void AddArtistCatalogStatusCard(
+        Panel panel,
+        string message,
+        LoadingStatusIcon statusIcon,
+        string cacheKey,
+        MusicBrainzArtistInfo? artistInfo)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var iconSource = LoadingVeilAssets.GetStatusIcon(statusIcon);
+        if (iconSource is not null)
+        {
+            var iconImage = new Image
+            {
+                Width = 16,
+                Height = 16,
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Stretch = Stretch.None,
+                Source = iconSource,
+                IsHitTestVisible = false
+            };
+            RenderOptions.SetBitmapScalingMode(iconImage, BitmapScalingMode.NearestNeighbor);
+            Grid.SetColumn(iconImage, 0);
+            row.Children.Add(iconImage);
+        }
+
+        var messageBlock = new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = PrimaryTextBrush,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Text = message
+        };
+        Grid.SetColumn(messageBlock, 1);
+        row.Children.Add(messageBlock);
+
+        var retryLinkHost = new TextBlock
+        {
+            Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 12
+        };
+        var retryLink = new Hyperlink(new Run("Try again"))
+        {
+            Foreground = LinkBrush,
+            TextDecorations = null,
+            Cursor = Cursors.Hand
+        };
+        retryLink.MouseEnter += (_, _) =>
+        {
+            retryLink.Foreground = Brushes.White;
+            retryLink.TextDecorations = TextDecorations.Underline;
+        };
+        retryLink.MouseLeave += (_, _) =>
+        {
+            retryLink.Foreground = LinkBrush;
+            retryLink.TextDecorations = null;
+        };
+        retryLink.Click += (_, _) =>
+        {
+            var retryArtist = !string.IsNullOrWhiteSpace(artistInfo?.Name)
+                ? artistInfo.Name
+                : _artistCatalogCurrentName;
+            if (!string.IsNullOrWhiteSpace(retryArtist))
+            {
+                _ = LoadArtistCatalogAsync(cacheKey, retryArtist, artistInfo, _trackLookupGeneration, force: true);
+            }
+        };
+        retryLinkHost.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        retryLinkHost.Inlines.Add(retryLink);
+        Grid.SetColumn(retryLinkHost, 2);
+        row.Children.Add(retryLinkHost);
+
+        panel.Children.Add(new Border
+        {
+            Margin = new Thickness(0, 1, 0, 8),
+            Padding = new Thickness(12, 11, 12, 11),
+            CornerRadius = new CornerRadius(7),
+            Background = GlobeStatusCardBackgroundBrush,
+            BorderBrush = GlobeStatusCardBorderBrush,
+            BorderThickness = new Thickness(1),
+            Child = row
+        });
     }
 
     private void AddAlbumsHeaderWithSortSwitcher(
@@ -626,12 +793,21 @@ public partial class MusicInfoPanel
                 }
 
                 BitmapSource? decoded = null;
+                var failureIcon = LoadingStatusIcon.None;
                 try
                 {
-                    var bytes = await itunesService.DownloadThumbnailBytesAsync(item.Url, cts.Token);
-                    if (bytes is { Length: > 0 } && IsStillCurrent())
+                    var fetchResult = await itunesService.DownloadThumbnailWithOutcomeAsync(item.Url, cts.Token);
+                    if (fetchResult.Value is { Length: > 0 } && IsStillCurrent())
                     {
-                        decoded = await Task.Run(() => DecodeAlbumThumbnail(bytes), cts.Token);
+                        decoded = await Task.Run(() => DecodeAlbumThumbnail(fetchResult.Value), cts.Token);
+                        if (decoded is null)
+                        {
+                            failureIcon = LoadingStatusIcon.Error;
+                        }
+                    }
+                    else if (fetchResult.FailureIcon != LoadingStatusIcon.None)
+                    {
+                        failureIcon = fetchResult.FailureIcon;
                     }
                 }
                 catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -642,9 +818,10 @@ public partial class MusicInfoPanel
                 {
                     throw;
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
                     decoded = null;
+                    failureIcon = LoadingFailureClassifier.ClassifyException(ex);
                 }
 
                 if (!IsStillCurrent())
@@ -664,9 +841,16 @@ public partial class MusicInfoPanel
                         CacheAlbumThumbnail(item.Url, decoded);
                         item.TargetImage.Source = decoded;
                         item.TargetImage.Opacity = 1;
+                        item.Veil.Reveal(animate: true);
                     }
-
-                    item.Veil.Reveal(animate: true);
+                    else if (failureIcon != LoadingStatusIcon.None)
+                    {
+                        item.Veil.RevealWithFailure(failureIcon, animate: true);
+                    }
+                    else
+                    {
+                        item.Veil.Reveal(animate: true);
+                    }
                 });
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
