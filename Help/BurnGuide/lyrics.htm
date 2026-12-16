@@ -1,0 +1,48 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>Plain &amp; Synchronized Lyrics</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head>
+<body>
+<div class="banner">
+    <h1>Plain &amp; Synchronized Lyrics</h1>
+    <p class="subtitle">Embed readable plain lyrics and timestamped LRC/SYLT lyrics directly into your burned copy.</p>
+</div>
+<div class="content">
+    <h2 class="first">Two Lyric Formats</h2>
+    <p>
+        The <strong>Lyrics</strong> tab lets you edit both untimed and synchronized lyrics independently:
+    </p>
+    <ul>
+        <li><strong>Unsynced (USLT):</strong> Plain, untimed text lyrics for players that display static lyrics.</li>
+        <li><strong>Synced (SYLT / LRC):</strong> Timestamped lyrics using standard LRC lines, for example:<br>
+            <code>[00:12.34]First line of the song</code><br>
+            <code>[00:16.80]Second line of the song</code>
+        </li>
+    </ul>
+
+    <h2>Format-Aware Tag Writing</h2>
+    <p>
+        When you save, Mystral writes synchronized lyrics as native synchronized tags (such as ID3v2 <code>SYLT</code>)
+        whenever the audio container supports them, or as portable timestamped LRC text otherwise.
+        Plain lyrics are saved alongside them when provided.
+    </p>
+
+    <h2>Tips for Editing &amp; Clearing Lyrics</h2>
+    <ul>
+        <li><strong>Fetched lyrics stay editable:</strong> After clicking <strong>Fetch song data</strong>, you can fix typos or adjust timestamps in either sub-tab before saving.</li>
+        <li><strong>Timestamp validation:</strong> Any text entered in <strong>Synced (SYLT / LRC)</strong> must include valid LRC timestamps (such as <code>[00:12.34]</code>) before Mystral will save.</li>
+        <li><strong>Instrumental tracks:</strong> If LyricsPlus or LRCLIB marks a fetched track as instrumental, both lyric boxes are cleared automatically.</li>
+        <li><strong>Removing lyrics:</strong> Clear both sub-tabs and save to strip lyrical tags from the new copy while keeping all other metadata intact.</li>
+    </ul>
+
+    <div class="nav-links">
+        <strong>Next:</strong> <a href="saving.htm">Saving, Disc Gestures &amp; Sharing</a> &nbsp;|&nbsp;
+        <a href="artwork.htm">Previous: Cover &amp; CD Artwork</a>
+    </div>
+</div>
+</body>
+</html>

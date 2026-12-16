@@ -98,6 +98,12 @@ public sealed record class BehaviorSettings
     public PlayerLyricsProvider PlayerLyricsProvider { get; set; } = PlayerLyricsProvider.Auto;
 
     public BurnLyricsProvider BurnLyricsProvider { get; set; } = BurnLyricsProvider.MusicBrainzAssisted;
+
+    /// <summary>
+    /// Tracks whether the user has already been shown the first-time Burn Mode
+    /// welcome guide (Microsoft HTML Help).
+    /// </summary>
+    public bool HasSeenBurnWelcomeGuide { get; set; }
 }
 
 public enum PlayerLyricsProvider

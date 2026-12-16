@@ -1,0 +1,23 @@
+[OPTIONS]
+Compatibility=1.1 or later
+Compiled file=..\..\Resources\Help\MystralBurnGuide.chm
+Contents file=Toc.hhc
+Default Window=Main
+Default topic=welcome.htm
+Display compile progress=No
+Full-text search=Yes
+Index file=Index.hhk
+Language=0x409 English (United States)
+Title=Mystral Burn Guide
+
+[WINDOWS]
+Main="Mystral Burn Guide","Toc.hhc","Index.hhk","welcome.htm","welcome.htm",,,,,0x60520,215,0x304e,[140,100,900,660],,,,,,,0
+
+[FILES]
+welcome.htm
+lookup.htm
+details.htm
+artwork.htm
+lyrics.htm
+saving.htm
+style.css

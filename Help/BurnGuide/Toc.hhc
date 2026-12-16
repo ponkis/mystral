@@ -1,0 +1,36 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML//EN">
+<HTML>
+<HEAD>
+<meta name="GENERATOR" content="Mystral">
+<!-- Sitemap 1.0 -->
+</HEAD><BODY>
+<OBJECT type="text/site properties">
+    <param name="ImageType" value="Folder">
+</OBJECT>
+<UL>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Welcome to Burn Mode">
+        <param name="Local" value="welcome.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Smart Metadata &amp; Lyrics Lookup">
+        <param name="Local" value="lookup.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Editing Track Details &amp; Preview">
+        <param name="Local" value="details.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Cover Art, CD Art &amp; Alignment Guide">
+        <param name="Local" value="artwork.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Plain &amp; Synchronized Lyrics">
+        <param name="Local" value="lyrics.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Saving, Disc Gestures &amp; Sharing">
+        <param name="Local" value="saving.htm">
+        </OBJECT>
+</UL>
+</BODY></HTML>

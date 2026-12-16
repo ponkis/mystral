@@ -194,7 +194,9 @@ For packaged development builds:
 
 ## Burn Editor
 
+- Open Burn Mode for the first time (with `HasSeenBurnWelcomeGuide` unset/false) and confirm the native Microsoft HTML Help window (`Mystral Burn Guide`) opens automatically with working Contents, Index, Search, and topic navigation while active playback/scrobbling continues uninterrupted. Close and reopen Burn Mode (and restart Mystral) to confirm it does not auto-open a second time, then press `F1` in the Burn Editor to confirm it reopens the guide on demand.
 - Open an audio file that already contains plain and synchronized lyrics; confirm both fields appear in the Lyrics tab without changing the source file.
+- Test multi-field lookup precision: enter an album, year, track number, and track total for a song that has multiple releases/reissues (for example, original studio album vs. deluxe reissue) and click `Fetch song data`; confirm the matching edition's year, track numbering, and artwork are chosen. Clear the Title and search with Artist + Album + Track # (titleless lookup) to confirm Mystral still resolves the title, metadata, artwork, and lyrics.
 - Add or edit plain lyrics and timestamped LRC lyrics such as `[00:12.34]First line`, save the burned copy, reopen that copy, and confirm both lyric forms round-trip.
 - Clear both lyric fields, save another copy, reopen it, and confirm the lyrics were removed while unrelated metadata remains intact.
 - Enter synchronized text without a valid LRC timestamp and confirm Save reports a readable validation error instead of creating the burned copy.

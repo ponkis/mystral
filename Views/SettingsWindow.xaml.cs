@@ -725,7 +725,8 @@ public partial class SettingsWindow : Window
                     3 => BurnLyricsProvider.LyricsPlus,
                     4 => BurnLyricsProvider.Lrclib,
                     _ => BurnLyricsProvider.MusicBrainzAssisted
-                }
+                },
+                HasSeenBurnWelcomeGuide = _settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide
             },
             Appearance = new AppearanceSettings
             {

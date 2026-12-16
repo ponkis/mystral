@@ -114,7 +114,10 @@ internal static class Program
             ("Discord Rich Presence pauses when Discord is down or App ID is invalid and recovers on recheck", DiscordRichPresenceTests.ServicePausesOnInvalidOrUnavailableAppIdAndRecoversOnRecheck),
             ("taskbar playback buttons hide when idle, track capabilities, and render native themed glyphs", TaskbarPlaybackPolicyTests.MapsStatesAndRendersNativeGlyphs),
             ("glass tool windows enforce non-topmost taskbar defaults, transparency sync, and gallery identity", GlassToolWindowTests.EnforcesSharedToolWindowDefaultsAndSync),
-            ("scrobbling server rows render separators only between multiple servers", ScrobblingRowSeparatorTests.SeparatorsAppearOnlyBetweenMultipleServers)
+            ("scrobbling server rows render separators only between multiple servers", ScrobblingRowSeparatorTests.SeparatorsAppearOnlyBetweenMultipleServers),
+            ("burn lookup builds progressive multi-field queries and validates identifying criteria", BurnPrecisionLookupTests.BuildsProgressiveMultiFieldQueriesAndCriteria),
+            ("burn lookup uses year, genre, track number/total, titleless clues, and ISRC fallback", BurnPrecisionLookupTests.UsesAllFieldsForEditionPrecisionTitlelessAndIsrcFallback),
+            ("burn help extracts bundled CHM guide and tracks first-time launch silently", BurnHelpServiceTests.ExtractsBundledChmAndTracksFirstTimeSilently)
         };
 
         var failures = new List<string>();
@@ -10131,6 +10134,369 @@ static class ScrobblingRowSeparatorTests
         Check.True(SettingsWindow.ShouldShowScrobblingRowSeparator(1, 3));
         Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(2, 3));
         Check.False(SettingsWindow.ShouldShowScrobblingRowSeparator(-1, 2));
+    }
+}
+
+static class BurnPrecisionLookupTests
+{
+    public static void BuildsProgressiveMultiFieldQueriesAndCriteria()
+    {
+        // Reject empty or non-track-identifying inputs.
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery()));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Genre: "Rock")));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Year: "1997")));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk")));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Duration: TimeSpan.FromMinutes(3))));
+        Check.False(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk", Album: "Discovery")));
+
+        // Accept title, ISRC, or strong titleless combinations.
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Title: "Time")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Isrc: "GBAYE0601498")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Album: "Discovery", TrackNumber: "4")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk", Album: "Discovery", Duration: TimeSpan.FromSeconds(224))));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Artist: "Daft Punk", TrackNumber: "4", Year: "2001")));
+        Check.True(MusicBrainzService.HasSufficientLookupCriteria(new MusicBrainzTrackQuery(Album: "Discovery", TrackTotal: "14", Duration: TimeSpan.FromSeconds(224))));
+
+        var fullQueries = MusicBrainzService.BuildRecordingQueryStrings(new MusicBrainzTrackQuery(
+            Title: "Time",
+            Artist: "Pink Floyd",
+            Album: "The Dark Side of the Moon (2011 Remaster)",
+            Genre: "progressive rock",
+            Year: "1973",
+            TrackNumber: "04",
+            TrackTotal: "10"));
+        Check.True(fullQueries.Count is >= 2 and <= 4, $"Expected 2-4 queries, got {fullQueries.Count}.");
+        Check.Contains("recording:\"Time\"", fullQueries[0]);
+        Check.Contains("(creditname:\"Pink Floyd\" OR artistname:\"Pink Floyd\")", fullQueries[0]);
+        Check.Contains("release:\"The Dark Side of the Moon (2011 Remaster)\"", fullQueries[0]);
+        Check.Contains("date:1973*", fullQueries[0]);
+        Check.Contains("tnum:4", fullQueries[0]);
+        Check.Contains("tracks:10", fullQueries[0]);
+        Check.Contains("tag:\"progressive rock\"", fullQueries[0]);
+        // Tier 2 drops tag/tracks/edition suffix while preserving core identity.
+        Check.Contains("release:\"The Dark Side of the Moon\"", fullQueries[1]);
+        Check.False(fullQueries[1].Contains("tag:", StringComparison.Ordinal));
+        Check.False(fullQueries[1].Contains("tracks:", StringComparison.Ordinal));
+
+        var titlelessQueries = MusicBrainzService.BuildRecordingQueryStrings(new MusicBrainzTrackQuery(
+            Artist: "Daft Punk",
+            Album: "Discovery",
+            TrackNumber: "4",
+            TrackTotal: "14",
+            Year: "2001",
+            Duration: TimeSpan.FromSeconds(224)));
+        Check.True(titlelessQueries.Count >= 2);
+        Check.Contains("release:\"Discovery\"", titlelessQueries[0]);
+        Check.Contains("tnum:4", titlelessQueries[0]);
+        Check.Contains("tracks:14", titlelessQueries[0]);
+        Check.Contains("date:2001*", titlelessQueries[0]);
+        Check.Contains("dur:[209000 TO 239000]", titlelessQueries[0]);
+        Check.False(titlelessQueries[0].Contains("recording:", StringComparison.Ordinal));
+
+        var isrcWithMetadata = MusicBrainzService.BuildRecordingQueryStrings(new MusicBrainzTrackQuery(
+            Title: "Time",
+            Artist: "Pink Floyd",
+            Isrc: "GBAYE0601498"));
+        Check.True(isrcWithMetadata.Count >= 2);
+        Check.Equal("isrc:\"GBAYE0601498\"", isrcWithMetadata[0]);
+        Check.Contains("recording:\"Time\"", isrcWithMetadata[1]);
+    }
+
+    public static void UsesAllFieldsForEditionPrecisionTitlelessAndIsrcFallback()
+    {
+        var originalCover = new byte[] { 10, 20, 30, 40 };
+        var deluxeCover = new byte[] { 99, 98, 97, 96 };
+        var seenQueries = new List<string>();
+
+        var handler = new FakeHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri ?? throw new InvalidOperationException("Request URI was missing.");
+            if (uri.Host.Equals("musicbrainz.org", StringComparison.OrdinalIgnoreCase))
+            {
+                var query = Uri.UnescapeDataString(uri.Query);
+                seenQueries.Add(query);
+
+                // Scenario 1: strict tag misses in Tier 1, succeeds in Tier 2, and
+                // Year + TrackNumber + TrackTotal select the 1973 10-track edition over the 2011 16-track deluxe.
+                if (query.Contains("recording:\"Time\"", StringComparison.Ordinal))
+                {
+                    if (query.Contains("tag:\"Prog Rock\"", StringComparison.Ordinal))
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent("""{"recordings":[]}""", Encoding.UTF8, "application/json")
+                        };
+                    }
+
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [{
+                                "id": "rec-time",
+                                "score": 100,
+                                "title": "Time",
+                                "length": 413000,
+                                "first-release-date": "1973-03-01",
+                                "artist-credit": [{ "name": "Pink Floyd" }],
+                                "tags": [{ "count": 20, "name": "progressive rock" }],
+                                "releases": [
+                                  {
+                                    "id": "rel-2011-deluxe",
+                                    "title": "The Dark Side of the Moon",
+                                    "status": "Official",
+                                    "date": "2011-09-26",
+                                    "release-group": { "id": "rg-dsotm", "primary-type": "Album" },
+                                    "media": [{ "format": "CD", "track-count": 16, "track": [{ "number": "6", "position": 6 }] }]
+                                  },
+                                  {
+                                    "id": "rel-1973-orig",
+                                    "title": "The Dark Side of the Moon",
+                                    "status": "Official",
+                                    "date": "1973-03-01",
+                                    "release-group": { "id": "rg-dsotm", "primary-type": "Album" },
+                                    "media": [{ "format": "CD", "track-count": 10, "track": [{ "number": "4", "position": 4 }] }]
+                                  }
+                                ]
+                              }]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                // Scenario 2: titleless lookup via Artist + Album + Track # + Duration.
+                if (query.Contains("release:\"Discovery\"", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [
+                                {
+                                  "id": "rec-one-more-time",
+                                  "score": 100,
+                                  "title": "One More Time",
+                                  "length": 320000,
+                                  "artist-credit": [{ "name": "Daft Punk" }],
+                                  "releases": [{
+                                    "id": "rel-discovery",
+                                    "title": "Discovery",
+                                    "status": "Official",
+                                    "date": "2001-03-12",
+                                    "media": [{ "format": "CD", "track-count": 14, "track": [{ "number": "1", "position": 1 }] }]
+                                  }]
+                                },
+                                {
+                                  "id": "rec-hbfs",
+                                  "score": 92,
+                                  "title": "Harder, Better, Faster, Stronger",
+                                  "length": 224500,
+                                  "artist-credit": [{ "name": "Daft Punk" }],
+                                  "tags": [{ "count": 15, "name": "french house" }],
+                                  "releases": [{
+                                    "id": "rel-discovery",
+                                    "title": "Discovery",
+                                    "status": "Official",
+                                    "date": "2001-03-12",
+                                    "media": [{ "format": "CD", "track-count": 14, "track": [{ "number": "4", "position": 4 }] }]
+                                  }]
+                                }
+                              ]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                // Scenario 3: ISRC returns a recording that contradicts user-edited Title + Artist -> falls back!
+                if (query.Contains("isrc:\"OLDISRC00001\"", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [{
+                                "id": "rec-old-file",
+                                "score": 100,
+                                "title": "Completely Different Song",
+                                "artist-credit": [{ "name": "Original File Artist" }],
+                                "releases": [{ "id": "rel-old", "title": "Old Album", "media": [] }]
+                              }]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (query.Contains("recording:\"Edited Song\"", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {
+                              "recordings": [{
+                                "id": "rec-edited",
+                                "score": 98,
+                                "title": "Edited Song",
+                                "artist-credit": [{ "name": "Edited Artist" }],
+                                "releases": [{ "id": "rel-edited", "title": "Edited Album", "date": "2024", "media": [] }]
+                              }]
+                            }
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                throw new InvalidOperationException("Unexpected MusicBrainz query: " + query);
+            }
+
+            if (uri.Host.Equals("coverartarchive.org", StringComparison.OrdinalIgnoreCase))
+            {
+                if (uri.AbsolutePath.Equals("/release/rel-1973-orig/", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {"images":[{"approved":true,"front":true,"types":["Front"],"image":"https://assets.test/orig-1973","thumbnails":{}}]}
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                if (uri.AbsolutePath.Equals("/release/rel-2011-deluxe/", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""
+                            {"images":[{"approved":true,"front":true,"types":["Front"],"image":"https://assets.test/deluxe-2011","thumbnails":{}}]}
+                            """, Encoding.UTF8, "application/json")
+                    };
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (uri.Equals(new Uri("https://assets.test/orig-1973")))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(originalCover) };
+            }
+
+            if (uri.Equals(new Uri("https://assets.test/deluxe-2011")))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(deluxeCover) };
+            }
+
+            throw new InvalidOperationException("Unexpected request: " + uri);
+        });
+
+        using var client = new HttpClient(handler);
+        using var service = new MusicBrainzService(client);
+
+        // 1. Edition disambiguation + genre fallback
+        var editionMatch = service.FetchTrackDataAsync(new MusicBrainzTrackQuery(
+                Title: "Time",
+                Artist: "Pink Floyd",
+                Album: "The Dark Side of the Moon",
+                Genre: "Prog Rock",
+                Year: "1973",
+                TrackNumber: "4",
+                TrackTotal: "10",
+                Duration: TimeSpan.FromSeconds(413)))
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(editionMatch);
+        Check.Equal("1973", editionMatch!.Year);
+        Check.Equal("4", editionMatch.TrackNumber);
+        Check.Equal("10", editionMatch.TrackTotal);
+        Check.Equal("progressive rock", editionMatch.Genre);
+        Check.Sequence(originalCover, editionMatch.CoverArtwork!);
+
+        // 2. Titleless lookup via Artist + Album + Track # + Duration
+        var titlelessMatch = service.FetchTrackDataAsync(new MusicBrainzTrackQuery(
+                Artist: "Daft Punk",
+                Album: "Discovery",
+                TrackNumber: "4",
+                Duration: TimeSpan.FromSeconds(224)))
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(titlelessMatch);
+        Check.Equal("Harder, Better, Faster, Stronger", titlelessMatch!.Title);
+        Check.Equal("Daft Punk", titlelessMatch.Artist);
+        Check.Equal("Discovery", titlelessMatch.Album);
+        Check.Equal("2001", titlelessMatch.Year);
+        Check.Equal("4", titlelessMatch.TrackNumber);
+        Check.Equal("14", titlelessMatch.TrackTotal);
+
+        // 3. Stale/contradicted ISRC falls through to user-edited Title + Artist
+        var overriddenMatch = service.FetchTrackDataAsync(new MusicBrainzTrackQuery(
+                Title: "Edited Song",
+                Artist: "Edited Artist",
+                Isrc: "OLDISRC00001"))
+            .GetAwaiter()
+            .GetResult();
+        Check.NotNull(overriddenMatch);
+        Check.Equal("Edited Song", overriddenMatch!.Title);
+        Check.Equal("Edited Artist", overriddenMatch.Artist);
+        Check.Equal("2024", overriddenMatch.Year);
+    }
+}
+
+static class BurnHelpServiceTests
+{
+    public static void ExtractsBundledChmAndTracksFirstTimeSilently()
+    {
+        using var temp = TempDir.Create();
+        var cacheDir = Path.Combine(temp.Path, "help");
+        Directory.CreateDirectory(cacheDir);
+        var stalePath = Path.Combine(cacheDir, "MystralBurnGuide-stale0000000.chm");
+        File.WriteAllBytes(stalePath, "stale"u8.ToArray());
+
+        var launchedPaths = new List<string>();
+        var failingService = new BurnHelpService(
+            cacheDir,
+            launchHelpViewer: _ => false);
+
+        var settingsPath = Path.Combine(temp.Path, "settings.json");
+        var settingsService = new AppSettingsService(settingsPath, new MemorySecureCredentialStore());
+        var settingsChangedCount = 0;
+        settingsService.SettingsChanged += (_, _) => settingsChangedCount++;
+
+        Check.False(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
+
+        // A failed viewer launch must not consume the first-time welcome state.
+        Check.False(failingService.TryShowFirstTimeWelcome(settingsService));
+        Check.False(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
+        Check.Equal(0, settingsChangedCount);
+
+        var service = new BurnHelpService(
+            cacheDir,
+            launchHelpViewer: path =>
+            {
+                launchedPaths.Add(path);
+                return true;
+            });
+
+        // First open extracts the bundled CHM, launches once, removes stale cache files,
+        // and persists HasSeenBurnWelcomeGuide without raising SettingsChanged.
+        Check.True(service.TryShowFirstTimeWelcome(settingsService));
+        Check.Equal(1, launchedPaths.Count);
+        Check.True(File.Exists(launchedPaths[0]), "Extracted CHM file should exist.");
+        var chmBytes = File.ReadAllBytes(launchedPaths[0]);
+        Check.True(chmBytes.Length > 10_000, "Bundled CHM guide should contain compiled help topics.");
+        Check.Equal((byte)'I', chmBytes[0]);
+        Check.Equal((byte)'T', chmBytes[1]);
+        Check.Equal((byte)'S', chmBytes[2]);
+        Check.Equal((byte)'F', chmBytes[3]);
+        Check.False(File.Exists(stalePath));
+        Check.True(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
+        Check.Equal(0, settingsChangedCount);
+
+        // Persisted across restarts.
+        var reloaded = new AppSettingsService(settingsPath, new MemorySecureCredentialStore());
+        Check.True(reloaded.Settings.Behavior.HasSeenBurnWelcomeGuide);
+
+        // Second entry does not auto-open again, while explicit Help button / F1 still opens.
+        Check.False(service.TryShowFirstTimeWelcome(reloaded));
+        Check.Equal(1, launchedPaths.Count);
+        Check.True(service.TryOpenGuide());
+        Check.Equal(2, launchedPaths.Count);
+        Check.Equal(launchedPaths[0], launchedPaths[1]);
     }
 }
 

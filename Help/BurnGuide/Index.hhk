@@ -1,0 +1,81 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML//EN">
+<HTML>
+<HEAD>
+<meta name="GENERATOR" content="Mystral">
+<!-- Sitemap 1.0 -->
+</HEAD><BODY>
+<UL>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Album artwork">
+        <param name="Local" value="artwork.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Burn Mode overview">
+        <param name="Local" value="welcome.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="CD artwork alignment guide">
+        <param name="Local" value="artwork.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="CD slot gestures">
+        <param name="Local" value="saving.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Cover Art Archive">
+        <param name="Local" value="artwork.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Details tab">
+        <param name="Local" value="details.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Fetch song data">
+        <param name="Local" value="lookup.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="globe sharing">
+        <param name="Local" value="saving.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="ISRC">
+        <param name="Local" value="lookup.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="LRC timestamps">
+        <param name="Local" value="lyrics.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Lyrics providers">
+        <param name="Local" value="lookup.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="MusicBrainz lookup">
+        <param name="Local" value="lookup.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Private CD artwork tag">
+        <param name="Local" value="artwork.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Replace song">
+        <param name="Local" value="details.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Saving burned copies">
+        <param name="Local" value="saving.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Synchronized lyrics (SYLT)">
+        <param name="Local" value="lyrics.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Titleless lookup">
+        <param name="Local" value="lookup.htm">
+        </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Unsynchronized lyrics (USLT)">
+        <param name="Local" value="lyrics.htm">
+        </OBJECT>
+</UL>
+</BODY></HTML>

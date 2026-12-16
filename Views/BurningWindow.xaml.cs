@@ -25,6 +25,7 @@ public partial class BurningWindow : GlassToolWindow
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly MusicBrainzService _musicBrainzService = new();
     private readonly LyricsService _lyricsService = new();
+    private readonly BurnHelpService _burnHelpService = new();
     private readonly BitmapSource _placeholderArtwork;
     private readonly BitmapSource _defaultDiscArtwork;
     private CancellationTokenSource? _operationCts;
@@ -84,9 +85,13 @@ public partial class BurningWindow : GlassToolWindow
         ApplyArtworkTint(_lastArtworkTintSource, immediate);
     }
 
-    protected override Task OnGlassWindowLoadedAsync()
+    protected override async Task OnGlassWindowLoadedAsync()
     {
-        return RefreshArtworkUiAsync();
+        await RefreshArtworkUiAsync();
+        if (!IsClosed && !IsClosingOrClosed)
+        {
+            _burnHelpService.TryShowFirstTimeWelcome(SettingsService);
+        }
     }
 
     protected override async Task<bool> ConfirmCloseAsync()
@@ -143,6 +148,26 @@ public partial class BurningWindow : GlassToolWindow
         if (!_isSaving)
         {
             Close();
+        }
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F1)
+        {
+            e.Handled = true;
+            OpenBurnGuide();
+        }
+    }
+
+    private void OpenBurnGuide()
+    {
+        if (!_burnHelpService.TryOpenGuide())
+        {
+            AppDialogWindow.ShowWarning(
+                this,
+                "Burn guide unavailable",
+                "Mystral couldn't open the Burn Mode help guide.");
         }
     }
 
@@ -469,12 +494,13 @@ public partial class BurningWindow : GlassToolWindow
         }
 
         SyncDraftFromForm();
-        if (string.IsNullOrWhiteSpace(_draft.Title) && string.IsNullOrWhiteSpace(_draft.Isrc))
+        var lookupQuery = MusicBrainzTrackQuery.FromDraft(_draft);
+        if (!MusicBrainzService.HasSufficientLookupCriteria(lookupQuery))
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Title needed",
-                "Enter a song title before fetching song data and lyrics.");
+                "More details needed",
+                "Enter a song title, or combine identifying details such as artist, album, and track number, before fetching song data and lyrics.");
             TitleBox.Focus();
             return;
         }
@@ -512,6 +538,7 @@ public partial class BurningWindow : GlassToolWindow
         progressWindow.ContentRendered += async (_, _) =>
         {
             Task<LyricsResult>? directLyricsTask = !useMusicBrainzRefinement
+                && !string.IsNullOrWhiteSpace(lookupTitle)
                 ? _lyricsService.GetLyricsAsync(
                     lookupTitle,
                     lookupArtist,
@@ -523,11 +550,7 @@ public partial class BurningWindow : GlassToolWindow
             try
             {
                 result = await _musicBrainzService.FetchTrackDataAsync(
-                    _draft.Title,
-                    _draft.Artist,
-                    _draft.Album,
-                    _draft.Isrc,
-                    _draft.Duration,
+                    lookupQuery,
                     fetchToken);
                 if (result?.CoverArtwork is { Length: > 0 } coverBytes)
                 {
@@ -560,13 +583,25 @@ public partial class BurningWindow : GlassToolWindow
                 }
                 else if (!fetchToken.IsCancellationRequested)
                 {
-                    lyricsResult = await _lyricsService.GetLyricsAsync(
-                        PreferFetched(result?.Title, lookupTitle),
-                        PreferFetched(result?.Artist, lookupArtist),
-                        PreferFetched(result?.Album, lookupAlbum),
-                        _draft.Duration,
-                        targetLyricsProvider,
-                        fetchToken);
+                    var lyricsTitle = useMusicBrainzRefinement
+                        ? PreferFetched(result?.Title, lookupTitle)
+                        : PreferFetched(lookupTitle, result?.Title ?? string.Empty);
+                    if (!string.IsNullOrWhiteSpace(lyricsTitle))
+                    {
+                        var lyricsArtist = useMusicBrainzRefinement
+                            ? PreferFetched(result?.Artist, lookupArtist)
+                            : PreferFetched(lookupArtist, result?.Artist ?? string.Empty);
+                        var lyricsAlbum = useMusicBrainzRefinement
+                            ? PreferFetched(result?.Album, lookupAlbum)
+                            : PreferFetched(lookupAlbum, result?.Album ?? string.Empty);
+                        lyricsResult = await _lyricsService.GetLyricsAsync(
+                            lyricsTitle,
+                            lyricsArtist,
+                            lyricsAlbum,
+                            _draft.Duration,
+                            targetLyricsProvider,
+                            fetchToken);
+                    }
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

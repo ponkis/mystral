@@ -104,6 +104,35 @@ public sealed class AppSettingsService
         Save(Settings with { Social = social });
     }
 
+    /// <summary>
+    /// Persists that the Burn Mode welcome guide has been shown without raising
+    /// <see cref="SettingsChanged"/> so active playback, scrobbling, and Rich
+    /// Presence are not disrupted on first entry to Burn Mode.
+    /// </summary>
+    public void MarkBurnWelcomeGuideSeen()
+    {
+        if (Settings.Behavior.HasSeenBurnWelcomeGuide)
+        {
+            return;
+        }
+
+        var updated = Settings with
+        {
+            Behavior = Settings.Behavior with { HasSeenBurnWelcomeGuide = true }
+        };
+        try
+        {
+            WriteSettingsFile(updated);
+        }
+        catch
+        {
+            // Keep the in-memory flag set so the guide does not reopen repeatedly
+            // during the same session if disk storage is temporarily unavailable.
+        }
+
+        Settings = updated;
+    }
+
     private AppSettings LoadSettings()
     {
         var settings = new AppSettings();

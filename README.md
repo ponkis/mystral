@@ -279,11 +279,23 @@ native synchronized tag when the file's tagging format supports one and fall
 back to portable timestamped LRC text otherwise.
 
 `Fetch song data` retrieves metadata and artwork through MusicBrainz and the
-Cover Art Archive, and retrieves plain or synchronized lyrics through LRCLIB.
-Fetched lyrics remain editable before the copy is saved. The whole fetch runs
-under one connection deadline, so a dropped connection surfaces a timeout
-message instead of stalling. The CD artwork tile's right-click menu can also
-save the transparent disc guide image for aligning artwork in an editor.
+Cover Art Archive, and retrieves plain or synchronized lyrics through the
+configured Burn lyrics provider (LyricsPlus / LRCLIB). Every supplied detail —
+title, artist, album, genre, year, track number, and track count, alongside the
+audio file's duration and embedded ISRC — narrows the search and release
+selection so richer input yields more precise editions, numbering, and artwork.
+When a song title is unknown, strong combinations such as artist, album, and
+track number (or album and track number) can still identify the recording and
+fetch matching lyrics. If a narrow tag, reissue year, or embedded ISRC misses or
+contradicts edited fields, the lookup widens automatically. Fetched lyrics
+remain editable before the copy is saved. The whole fetch runs under one
+connection deadline, so a dropped connection surfaces a timeout message instead
+of stalling. The CD artwork tile's right-click menu can also save the
+transparent disc guide image for aligning artwork in an editor.
+
+The first time you enter Burn Mode, Mystral opens a native Microsoft HTML Help
+welcome guide covering all Burn features and tips. You can reopen it anytime
+from the Burn Editor by pressing `F1`.
 
 ## Updates
 
@@ -327,7 +339,7 @@ The test suite covers the vital headless app logic:
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
-- burn metadata validation, lyric-tag round trips, and preservation of the source audio
+- burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), bundled HTML Help Burn Guide extraction and silent first-time tracking, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
@@ -357,7 +369,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.4.11</VersionPrefix>
+<VersionPrefix>2.4.12</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

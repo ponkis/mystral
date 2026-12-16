@@ -1,0 +1,54 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<title>Cover Art, CD Art &amp; Alignment Guide</title>
+<link rel="stylesheet" type="text/css" href="style.css">
+</head>
+<body>
+<div class="banner">
+    <h1>Cover Art, CD Art &amp; Alignment Guide</h1>
+    <p class="subtitle">Customize both front album cover art and CD disc label artwork.</p>
+</div>
+<div class="content">
+    <h2 class="first">Uploading &amp; Removing Artwork</h2>
+    <p>
+        Open the <strong>Artwork</strong> tab to manage both images side by side.
+        Mystral supports PNG, JPEG, BMP, GIF, TIFF, and WebP images and validates the actual image data on load.
+    </p>
+    <ul>
+        <li><strong>Cover artwork:</strong> Click the left tile (or the jewel case in the header) to choose an album cover image.</li>
+        <li><strong>CD artwork:</strong> Click the right tile to choose a custom disc label image. Mystral composites it onto a glossy CD preview automatically.</li>
+        <li><strong>Delete artwork:</strong> Right-click either artwork tile and select <strong>Delete artwork</strong> to remove it.</li>
+    </ul>
+
+    <div class="tip">
+        <div class="tip-title">Pro tip: Export the CD artwork alignment guide</div>
+        Right-click the <strong>CD artwork</strong> tile and choose <strong>Save artwork guide...</strong> to save
+        <code>cd-artwork-guide.png</code>. Open it in any image editor and align your design inside the transparent disc area
+        so logos and text fit cleanly around the center spindle ring!
+    </div>
+
+    <h2>Automatic Artwork Fetching</h2>
+    <p>
+        When you click <strong>Fetch song data</strong>, Mystral checks the Cover Art Archive for the matched MusicBrainz release
+        and downloads both the <strong>Front</strong> cover and any approved <strong>Medium</strong> (CD/disc) scan when available.
+        Because release matching uses your Album, Year, and Track # details, supplying those fields helps pull the exact edition's artwork.
+    </p>
+
+    <h2>How Artwork Is Stored Safely</h2>
+    <div class="callout">
+        <div class="callout-title">CD art never replaces your album cover</div>
+        Your front cover is saved as the primary embedded cover picture so Windows Explorer, phones, and music players display it properly.
+        CD disc artwork is stored separately in a private Mystral tag instead of an extra embedded picture,
+        so other players will never accidentally show the disc scan as your album cover while Mystral restores it whenever you reopen the file.
+    </div>
+
+    <div class="nav-links">
+        <strong>Next:</strong> <a href="lyrics.htm">Plain &amp; Synchronized Lyrics</a> &nbsp;|&nbsp;
+        <a href="details.htm">Previous: Editing Details</a>
+    </div>
+</div>
+</body>
+</html>
