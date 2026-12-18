@@ -168,64 +168,6 @@
             </Setter>
         </Style>
 
-        <Style x:Key="GlassButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="38" />
-            <Setter Property="Margin" Value="4,0" />
-            <Setter Property="Foreground" Value="#F7FAF7" />
-            <Setter Property="BorderBrush" Value="#7CDCE9EE" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="ButtonShell"
-                                CornerRadius="22"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#74FFFFFF" Offset="0" />
-                                    <GradientStop Color="#29FFFFFF" Offset="0.44" />
-                                    <GradientStop Color="#21000000" Offset="0.45" />
-                                    <GradientStop Color="#38000000" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Grid>
-                                <Border Margin="1"
-                                        CornerRadius="21"
-                                        Opacity="0.65">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#68FFFFFF" Offset="0" />
-                                            <GradientStop Color="#12FFFFFF" Offset="0.52" />
-                                            <GradientStop Color="#00000000" Offset="0.53" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <ContentPresenter HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonShell" Property="BorderBrush" Value="#E7FFFFFF" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonShell" Property="Opacity" Value="0.78" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonShell" Property="Opacity" Value="0.38" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="GlassSliderStyle" TargetType="Slider">
             <Setter Property="Height" Value="18" />
             <Setter Property="Cursor" Value="Hand" />
@@ -532,6 +474,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition x:Name="CompactTitleRow" Height="25" />
                 <RowDefinition x:Name="CompactMediaRow" Height="90" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition x:Name="CompactControlsRow" Height="*" />
             </Grid.RowDefinitions>
 
@@ -801,7 +744,7 @@
                                         BorderBrush="#80FFFFFF"
                                         BorderThickness="1"
                                         Background="#6F1A2023">
-                                    <Path Width="13"
+                                    <Path x:Name="AlbumActionGlyph" Width="13"
                                           Height="13"
                                           Stretch="Uniform"
                                           Stroke="#F7FAF7"
@@ -873,7 +816,7 @@
             </Border>
 
             <Border x:Name="ActionBar"
-                    Grid.Row="2"
+                    Grid.Row="3"
                     Grid.Column="1"
                     Panel.ZIndex="5"
                     ClipToBounds="True"
@@ -891,7 +834,7 @@
             </Border>
 
             <Border x:Name="ExpandedPanel"
-                    Grid.RowSpan="3"
+                    Grid.RowSpan="4"
                     Grid.Column="1"
                     Margin="1"
                     CornerRadius="8"
@@ -1036,15 +979,19 @@
                 </Grid>
             </Border>
 
+            <!-- The media card and floating transport stay in the same window.
+                 Only the lyric sheet expands between them. -->
             <Border x:Name="LyricsPanel"
-                    Grid.RowSpan="3"
+                    Grid.Row="2"
                     Grid.Column="1"
-                    Margin="1"
-                    CornerRadius="8"
-                    Background="Transparent"
+                    Margin="0,6,0,0"
+                    CornerRadius="9"
+                    BorderThickness="1"
+                    BorderBrush="{Binding BorderBrush, ElementName=PlayerCardBorder}"
+                    Background="{Binding Background, ElementName=PlayerCardBorder}"
                     Visibility="Collapsed"
                     Opacity="0"
-                    RenderTransformOrigin="0.5,0.5"
+                    RenderTransformOrigin="0.5,0"
                     Panel.ZIndex="35">
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="LyricsPanelScale" ScaleX="1" ScaleY="1" />
@@ -1109,237 +1056,83 @@
                             BorderThickness="1"
                             IsHitTestVisible="False" />
 
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="98" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="118" />
-                        </Grid.RowDefinitions>
+                    <Grid x:Name="LyricsViewport"
+                          Margin="30,10,30,12"
+                          Background="Transparent"
+                          ClipToBounds="True"
+                          MouseEnter="LyricsSection_MouseEnter"
+                          MouseLeave="LyricsSection_MouseLeave"
+                          PreviewMouseWheel="LyricsViewport_PreviewMouseWheel">
+                        <ScrollViewer x:Name="LyricsScrollViewer"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Hidden"
+                                      CanContentScroll="False"
+                                      PanningMode="VerticalOnly">
+                            <StackPanel x:Name="LyricsStackPanel"
+                                        Margin="0,10,0,132"
+                                        VerticalAlignment="Top" />
+                        </ScrollViewer>
 
-                        <Grid Grid.Row="0"
-                              Margin="16,28,22,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="38" />
-                                <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="58" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <Button x:Name="LyricsBackButton"
-                                    Grid.Column="0"
-                                    Style="{StaticResource GlassButtonStyle}"
-                                    Width="34"
-                                    Height="34"
-                                    Margin="0"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Click="CloseLyricsModeButton_Click">
-                                <Path Width="14"
-                                      Height="14"
-                                      Stretch="Uniform"
-                                      Stroke="#F7FAF7"
-                                      StrokeThickness="2"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"
-                                      Data="M 9,1 L 2,8 L 9,15 M 3,8 L 16,8" />
-                            </Button>
-
-                            <Border Grid.Column="2"
-                                    Width="58"
-                                    Height="58"
-                                    CornerRadius="5"
-                                    BorderBrush="#AEEAF5F1"
-                                    BorderThickness="1"
-                                    Background="#242D3230"
-                                    ClipToBounds="True">
-                                <Grid SizeChanged="RoundedSurface_SizeChanged">
-                                    <Image x:Name="LyricsHeaderArtPlaceholderText"
-                                           Source="pack://siteoforigin:,,,/Resources/Images/unknown.png"
-                                           Stretch="UniformToFill"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <Image x:Name="LyricsHeaderArtImage"
-                                           Stretch="UniformToFill" />
-                                    <Image x:Name="LyricsHeaderArtVideoImage"
-                                           Stretch="UniformToFill"
-                                           Opacity="0"
-                                           IsHitTestVisible="False" />
-                                    <Image x:Name="LyricsHeaderArtFrozenFrameImage"
-                                           Stretch="UniformToFill"
-                                           Opacity="0"
-                                           IsHitTestVisible="False" />
-                                    <!-- Track-change loading: the outgoing cover, grayed and dimmed, under the busy wheel. -->
-                                    <Grid x:Name="LyricsHeaderArtLoadingVeil"
-                                          Visibility="Collapsed"
-                                          Opacity="0"
-                                          IsHitTestVisible="False">
-                                        <Image x:Name="LyricsHeaderArtLoadingVeilImage"
-                                               Stretch="UniformToFill"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <Rectangle Fill="#80101418" />
-                                        <Image x:Name="LyricsHeaderArtLoadingSpinner"
-                                               Width="20"
-                                               Height="20"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                    </Grid>
-                                    <Rectangle Height="24"
-                                               VerticalAlignment="Top"
-                                               Opacity="0.30">
-                                        <Rectangle.Fill>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                <GradientStop Color="#FFFFFFFF" Offset="0" />
-                                                <GradientStop Color="#00FFFFFF" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Rectangle.Fill>
-                                    </Rectangle>
-                                </Grid>
-                            </Border>
-
-                            <StackPanel Grid.Column="4"
-                                        VerticalAlignment="Center">
-                                <controls:MarqueeText x:Name="LyricsTitleText"
-                                                      Foreground="#F8FBF7"
-                                                      FontSize="16"
-                                                      FontWeight="Bold"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="No active track" />
-                                <controls:MarqueeText x:Name="LyricsArtistText"
-                                                      Margin="0,1,0,0"
-                                                      Foreground="#BCC9C1"
-                                                      FontSize="12.6"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="Start playback in any media app" />
-                                <TextBlock x:Name="LyricsStatusText"
-                                           Margin="0,6,0,0"
-                                           Foreground="#8ED9A8"
-                                           FontSize="10.5"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis"
-                                           Visibility="Collapsed"
-                                           Text="" />
-                            </StackPanel>
-                        </Grid>
-
-                        <Grid x:Name="LyricsViewport"
-                              Grid.Row="1"
-                              Margin="30,4,30,12"
-                              Background="Transparent"
-                              ClipToBounds="True"
-                              MouseEnter="LyricsSection_MouseEnter"
-                              MouseLeave="LyricsSection_MouseLeave"
-                              PreviewMouseWheel="LyricsViewport_PreviewMouseWheel">
-                            <ScrollViewer x:Name="LyricsScrollViewer"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          VerticalScrollBarVisibility="Hidden"
-                                          CanContentScroll="False"
-                                          PanningMode="VerticalOnly">
-                                <StackPanel x:Name="LyricsStackPanel"
-                                            Margin="0,10,0,132"
-                                            VerticalAlignment="Top" />
-                            </ScrollViewer>
-
-                            <Border x:Name="LyricsMessagePanel"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Center"
-                                    Padding="18,16"
-                                    CornerRadius="8"
-                                    BorderBrush="#34FFFFFF"
-                                    BorderThickness="1"
-                                    Background="#26000000">
-                                <Grid HorizontalAlignment="Center"
-                                      MinHeight="32">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="10" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Image x:Name="LyricsLoadingIcon"
-                                           Width="32"
-                                           Height="32"
-                                           VerticalAlignment="Center"
-                                           Stretch="Uniform"
-                                           Visibility="Collapsed"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <Image x:Name="LyricsWarningIcon"
-                                           Width="16"
-                                           Height="16"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Stretch="None"
-                                           Source="pack://siteoforigin:,,,/Resources/Images/WarningIcon.png"
-                                           Visibility="Collapsed"
-                                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
-
-                                    <TextBlock x:Name="LyricsMessageText"
-                                               Grid.Column="2"
-                                               MaxWidth="210"
-                                               VerticalAlignment="Center"
-                                               Foreground="#E6F3EB"
-                                               FontSize="18"
-                                               FontWeight="Bold"
-                                               TextAlignment="Center"
-                                               TextWrapping="Wrap"
-                                               Effect="{StaticResource TextShadow}"
-                                               Text="Looking for lyrics" />
-                                </Grid>
-                            </Border>
-
-                            <controls:LyricOffsetOverlay x:Name="LyricsOffsetOverlay"
-                                                         HorizontalAlignment="Center"
-                                                         VerticalAlignment="Bottom"
-                                                         Margin="0,0,0,6"
-                                                         Visibility="Collapsed"
-                                                         Opacity="0"
-                                                         IsHitTestVisible="False" />
-                        </Grid>
-
-                        <Grid Grid.Row="2"
-                              Margin="30,0,30,13"
-                              VerticalAlignment="Bottom">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="12" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <Grid Grid.Row="0">
+                        <Border x:Name="LyricsMessagePanel"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"
+                                Padding="18,16"
+                                CornerRadius="8"
+                                BorderBrush="#34FFFFFF"
+                                BorderThickness="1"
+                                Background="#26000000">
+                            <Grid HorizontalAlignment="Center"
+                                  MinHeight="32">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="45" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="54" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
-                                <TextBlock x:Name="LyricsElapsedText"
-                                           Foreground="#DCE7DD"
-                                           FontSize="12"
-                                           VerticalAlignment="Center"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="0:00" />
-                                <Slider x:Name="LyricsProgressSlider"
-                                        Grid.Column="1"
-                                        Style="{StaticResource TimelineSliderStyle}" />
-                                <TextBlock x:Name="LyricsDurationText"
-                                           Grid.Column="2"
-                                           HorizontalAlignment="Right"
-                                           Foreground="#DCE7DD"
-                                           FontSize="12"
-                                           VerticalAlignment="Center"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="-0:00" />
-                            </Grid>
+                                <Image x:Name="LyricsLoadingIcon"
+                                       Width="32"
+                                       Height="32"
+                                       VerticalAlignment="Center"
+                                       Stretch="Uniform"
+                                       Visibility="Collapsed"
+                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                <Image x:Name="LyricsWarningIcon"
+                                       Width="16"
+                                       Height="16"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Stretch="None"
+                                       Source="pack://siteoforigin:,,,/Resources/Images/WarningIcon.png"
+                                       Visibility="Collapsed"
+                                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
 
-                            <controls:PlaybackPill x:Name="LyricsPill" Grid.Row="2" Margin="-19,0" />
-                        </Grid>
+                                <TextBlock x:Name="LyricsMessageText"
+                                           Grid.Column="2"
+                                           MaxWidth="210"
+                                           VerticalAlignment="Center"
+                                           Foreground="#E6F3EB"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
+                                           Effect="{StaticResource TextShadow}"
+                                           Text="Looking for lyrics" />
+                            </Grid>
+                        </Border>
+
+                        <controls:LyricOffsetOverlay x:Name="LyricsOffsetOverlay"
+                                                     HorizontalAlignment="Center"
+                                                     VerticalAlignment="Bottom"
+                                                     Margin="0,0,0,6"
+                                                     Visibility="Collapsed"
+                                                     Opacity="0"
+                                                     IsHitTestVisible="False" />
                     </Grid>
                 </Grid>
             </Border>
  
             <Border x:Name="FullscreenPanel"
-                    Grid.RowSpan="3"
+                    Grid.RowSpan="4"
                     Grid.Column="1"
                     Background="Transparent"
                     Visibility="Collapsed"

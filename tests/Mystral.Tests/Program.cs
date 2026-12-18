@@ -42,6 +42,7 @@ internal static class Program
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
+            ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
             ("playback accent recolors blue while preserving gloss, transparency and mute red", PlaybackPillTests.TintsBlueControls),
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
@@ -749,6 +750,7 @@ static class AppSettingsServiceTests
             {
                 PlayerThemeColor = "  #a1b2c3  ",
                 GlassTransparency = 78,
+                TintPlaybackControls = true,
                 CompactSideActionButtons = true
             },
             Social = new SocialSettings
@@ -768,6 +770,7 @@ static class AppSettingsServiceTests
         Check.Equal(BurnLyricsProvider.Lrclib, service.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", service.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, service.Settings.Appearance.GlassTransparency);
+        Check.True(service.Settings.Appearance.TintPlaybackControls);
         Check.True(service.Settings.Appearance.CompactSideActionButtons);
         Check.True(service.Settings.Social.IsAccountLinked);
         Check.True(service.Settings.Social.AutomaticallyShareBurns);
@@ -787,6 +790,7 @@ static class AppSettingsServiceTests
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, reloaded.Settings.Appearance.GlassTransparency);
+        Check.True(reloaded.Settings.Appearance.TintPlaybackControls);
         Check.True(reloaded.Settings.Appearance.CompactSideActionButtons);
         Check.False(reloaded.Settings.Social.IsAccountLinked);
         Check.True(reloaded.Settings.Social.AutomaticallyShareBurns);
@@ -804,6 +808,7 @@ static class AppSettingsServiceTests
         Check.NotNull(nullNested.Settings.Appearance);
         Check.Equal(string.Empty, nullNested.Settings.Appearance.PlayerThemeColor);
         Check.Equal(AppearanceSettings.DefaultGlassTransparency, nullNested.Settings.Appearance.GlassTransparency);
+        Check.False(nullNested.Settings.Appearance.TintPlaybackControls);
         Check.False(nullNested.Settings.Appearance.CompactSideActionButtons);
         Check.NotNull(nullNested.Settings.Social);
         Check.Equal(
@@ -846,6 +851,7 @@ static class AppSettingsServiceTests
         Check.True(invalidProvider.Settings.Behavior.PreferOnlineCoverArt);
         Check.Equal(string.Empty, invalidProvider.Settings.Appearance.PlayerThemeColor);
         Check.Equal(AppearanceSettings.MaximumGlassTransparency, invalidProvider.Settings.Appearance.GlassTransparency);
+        Check.False(invalidProvider.Settings.Appearance.TintPlaybackControls);
         Check.False(invalidProvider.Settings.Appearance.CompactSideActionButtons);
 
         var negativeTransparencyPath = Path.Combine(temp.Path, "negative-transparency-settings.json");
@@ -2331,6 +2337,18 @@ static class GlobeConnectionServiceTests
 
 static class PlaybackPillTests
 {
+    public static void RegularLyricsLayout()
+    {
+        var origin = new System.Windows.Point(150, 100);
+        var desktop = new System.Windows.Rect(0, 0, 1200, 800);
+        Check.Equal(new System.Windows.Rect(150, 75, 352, 620), MainWindow.GetLyricsBounds(origin, false, desktop));
+        Check.Equal(new System.Windows.Rect(116, 100, 420, 595), MainWindow.GetLyricsBounds(origin, true, desktop));
+
+        var shortDisplay = new System.Windows.Rect(-1200, 0, 1200, 500);
+        Check.Equal(new System.Windows.Rect(-420, 0, 420, 500),
+            MainWindow.GetLyricsBounds(new System.Windows.Point(-60, 480), true, shortDisplay));
+    }
+
     public static void TintsBlueControls()
     {
         var effect = new PlaybackAccentEffect();
@@ -4512,6 +4530,7 @@ static class ModelTests
         Check.Equal(0, AppearanceSettings.NormalizeGlassTransparency(-15));
         Check.Equal(65, AppearanceSettings.NormalizeGlassTransparency(65));
         Check.Equal(100, AppearanceSettings.NormalizeGlassTransparency(150));
+        Check.False(new AppearanceSettings().TintPlaybackControls);
         Check.False(new AppearanceSettings().CompactSideActionButtons);
         Check.Equal(
             "#0A7FFF",

@@ -131,20 +131,24 @@ text, lyrics, and controls sharp; fullscreen stays opaque and track
 notifications keep their default look.
 `Appearance` also includes an experimental `Side window controls` option (off by
 default) that places `Close` and `Minimize` vertically on the left side of the
-regular player and `Always on top` and `Fullscreen` vertically on the right.
+media card and `Always on top` and `Fullscreen` vertically on the right in
+both compact and regular lyrics views.
 
 Mystral's custom title bars place the available Close and Minimize controls on
 the left, keep window-specific actions such as Always on top and Fullscreen on
 the right, and center the app icon and name where that identity is shown. In
 fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
-The Windows Media Player–style playback pill follows the current artwork or
-theme tint in compact, expanded, lyrics, Music Information, and fullscreen views.
-The glossy Play/Pause button, transport and menu icons, hover highlights,
-volume controls, and seek bar change color together. The controls keep their
-white highlights and red mute mark. The original blue returns when the chosen
-color has no hue or automatic mode has no usable artwork.
-Hover over the compact player to reveal it. Play/Pause stays centered between
+The Windows Media Player–style playback pill has tinted glass and glossy blue
+controls by default. Turn on `Settings → Appearance → Tint playback controls`
+to match Play/Pause, transport and menu icons, hover highlights, volume controls,
+and the seek bar to the artwork or custom theme in every player view. The
+setting previews immediately. Save to keep it or close without saving to revert.
+Colors transition smoothly while preserving the white highlights and red mute
+mark. A gray theme or missing artwork in Automatic mode restores the original blue.
+
+Hover over the compact player or regular lyrics to reveal the playback pill.
+Play/Pause stays centered between
 Previous and Next. On the left, use the speech bubble to show or hide lyrics
 and the three bars to open More. Stop sits beside them and is enabled when
 the source app supports it. The speaker and volume slider are on the right.
@@ -196,6 +200,11 @@ turn disk caching on or off, choose a storage limit (`100 MB`, `250 MB` default,
 and per-category sizes, open the cache folder, or clear all or selected cache
 categories at any time. Clearing the cache never removes playback history,
 accounts, settings, or saved lyric timing offsets.
+
+Regular lyrics open on a separate glass card below the mini player's cover,
+track details, and timeline. The window buttons and playback pill fade away
+when the pointer leaves. Click the cover or the Lyrics button, or press
+`Escape`, to return to the previous player view.
 
 Synchronized lyric lines become seek targets when the active media session
 allows seeking; plain lyrics remain read-only text. For playback, Mystral first
@@ -252,10 +261,10 @@ back around it. The existing playback pill stays in its
 upper-right position, while the playback timeline moves into
 the open space directly beneath the details without a surrounding panel,
 divider, or a large empty footer. Equal 12-DIP spacing separates the timeline
-from both the information box and the rounded lower edge. In automatic mode
-the pill and timeline follow the selected page's artwork, including an
-available artist portrait. A custom theme keeps the playback controls in the
-chosen color as you switch pages. While information remains open,
+from both the information box and the rounded lower edge. With `Tint playback
+controls` enabled, Automatic follows the selected page's artwork, including
+an available artist portrait. A custom theme keeps the playback controls in
+the chosen color as you switch pages. While information remains open,
 the Lyrics control slides a narrow glass pane out from beneath its right side without
 changing the selected Track, Artist, or Album page. Its left edge stays tucked
 beneath the information sheet, so the pane meets it cleanly while retaining its
@@ -389,7 +398,7 @@ The test suite covers the vital headless app logic:
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
-- playback pill layout, tint brushes, Lyrics and More icons and hover shapes, and media command availability
+- regular lyrics window placement, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)

@@ -140,6 +140,9 @@ public sealed record class AppearanceSettings
     /// </summary>
     public string PlayerThemeColor { get; set; } = string.Empty;
 
+    /// <summary>Recolor the blue transport and slider details to match the player theme.</summary>
+    public bool TintPlaybackControls { get; set; }
+
     /// <summary>
     /// Glass background transparency on a 0–100 scale (0 = solid, 50 = default
     /// Aero glass, 100 = most transparent).
