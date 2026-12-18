@@ -277,6 +277,9 @@
 
     <Grid x:Name="WindowSurface"
           ClipToBounds="False">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="InformationSlide" />
+        </Grid.RenderTransform>
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="MusicInfoSurfaceScale" ScaleX="1" ScaleY="1" />
         </Grid.LayoutTransform>
@@ -327,6 +330,9 @@
                        Opacity="0.13"
                        IsHitTestVisible="False"
                        RenderOptions.BitmapScalingMode="LowQuality">
+                    <Image.CacheMode>
+                        <BitmapCache />
+                    </Image.CacheMode>
                     <Image.Effect>
                         <BlurEffect Radius="24" KernelType="Gaussian" />
                     </Image.Effect>
@@ -845,11 +851,7 @@
                     Background="#FF141719"
                     Visibility="Collapsed"
                     Opacity="0"
-                    RenderTransformOrigin="0.5,0.5"
                     Panel.ZIndex="30">
-                <Border.RenderTransform>
-                    <ScaleTransform x:Name="ExpandedPanelScale" ScaleX="1" ScaleY="1" />
-                </Border.RenderTransform>
                 <Grid x:Name="ExpandedSurface"
                       ClipToBounds="True"
                       SizeChanged="RoundedSurface_SizeChanged">
@@ -881,7 +883,7 @@
                                RenderOptions.BitmapScalingMode="HighQuality" />
                     </Grid>
 
-                    <Border Opacity="0.92">
+                    <Border x:Name="ExpandedScrim" Opacity="0.92">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                 <GradientStop x:Name="ExpandedTintTopStop" Color="#08000000" Offset="0" />
@@ -1157,49 +1159,51 @@
                     Grid.Column="1"
                     Background="Transparent"
                     Visibility="Collapsed"
-                    Opacity="0"
                     Panel.ZIndex="50">
                 <Grid x:Name="FullscreenSurface"
                       SizeChanged="FullscreenLayout_SizeChanged"
                       ClipToBounds="True">
                     
-                    <!-- Solid Opaque Base to prevent desktop showing through -->
-                    <Border Background="#FF0C0F12" />
-                    
-                    <!-- Background: blurred art + color overlay -->
-                    <Image x:Name="FullscreenBlurredArtImage"
-                           Stretch="UniformToFill"
-                           Opacity="0.4"
-                           RenderOptions.BitmapScalingMode="LowQuality">
-                        <Image.CacheMode>
-                            <BitmapCache RenderAtScale="1" />
-                        </Image.CacheMode>
-                        <Image.Effect>
-                            <BlurEffect Radius="60" KernelType="Gaussian" />
-                        </Image.Effect>
-                    </Image>
+                    <Grid x:Name="FullscreenBackdrop">
+                        <!-- Solid Opaque Base to prevent desktop showing through -->
+                        <Border Background="#FF0C0F12" />
 
-                    <Border Opacity="0.8">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop x:Name="FullscreenTintTopStop" Color="#161A22" Offset="0" />
-                                <GradientStop x:Name="FullscreenTintMidStop" Color="#0D1115" Offset="0.5" />
-                                <GradientStop x:Name="FullscreenTintBottomStop" Color="#070A0C" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        <!-- Cache the blurred result at reduced resolution. The
+                             foreground cover, text and controls stay at native DPI. -->
+                        <Grid>
+                            <Grid.CacheMode>
+                                <BitmapCache RenderAtScale="0.5" />
+                            </Grid.CacheMode>
+                            <Image x:Name="FullscreenBlurredArtImage"
+                                   Stretch="UniformToFill"
+                                   Opacity="0.4"
+                                   RenderOptions.BitmapScalingMode="LowQuality">
+                                <Image.Effect>
+                                    <BlurEffect Radius="60" KernelType="Gaussian" />
+                                </Image.Effect>
+                            </Image>
+                        </Grid>
 
-                    <!-- Subtle colored glow overlay -->
-                    <Border Opacity="0.35">
-                        <Border.Background>
-                            <RadialGradientBrush Center="0.5,0.5" RadiusX="0.8" RadiusY="0.8">
-                                <GradientStop x:Name="FullscreenGlowStop" Color="#E6F4FA" Offset="0" />
-                                <GradientStop Color="#00000000" Offset="1" />
-                            </RadialGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        <Border Opacity="0.8">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop x:Name="FullscreenTintTopStop" Color="#161A22" Offset="0" />
+                                    <GradientStop x:Name="FullscreenTintMidStop" Color="#0D1115" Offset="0.5" />
+                                    <GradientStop x:Name="FullscreenTintBottomStop" Color="#070A0C" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
 
-
+                        <!-- Subtle colored glow overlay -->
+                        <Border Opacity="0.35">
+                            <Border.Background>
+                                <RadialGradientBrush Center="0.5,0.5" RadiusX="0.8" RadiusY="0.8">
+                                    <GradientStop x:Name="FullscreenGlowStop" Color="#E6F4FA" Offset="0" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
 
                     <!-- Content container with two views: Lyrics view and Single view -->
                     <Grid x:Name="FullscreenContentGrid"
@@ -1208,13 +1212,13 @@
                             <!-- Column 0: Music Info (Album Art, title, controls) -->
                             <ColumnDefinition x:Name="FullscreenInfoColumn" Width="*" />
                             <!-- Column 1: Spacer (when lyrics are visible) -->
-                            <ColumnDefinition x:Name="FullscreenSpacerColumn" Width="0" />
+                            <ColumnDefinition Width="80" />
                             <!-- Column 2: Lyrics View -->
-                            <ColumnDefinition x:Name="FullscreenLyricsColumn" Width="0" />
+                            <ColumnDefinition Width="1.5*" />
                         </Grid.ColumnDefinitions>
 
                         <!-- Music Info Pane -->
-                        <Grid x:Name="FullscreenInfoPanel"
+                        <Grid x:Name="FullscreenInfoPanel" Grid.ColumnSpan="3"
                               Grid.Column="0"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Center">
@@ -1294,60 +1298,62 @@
                                      </Grid>
                                  </Border>
 
-                                <!-- Title, Artist/Album Info -->
-                                <controls:MarqueeText x:Name="FullscreenTitleText"
-                                                      Margin="0,28,0,0"
-                                                      Foreground="#FBFCF7"
-                                                      FontSize="26"
-                                                      FontWeight="Bold"
-                                                      HorizontalAlignment="Center"
-                                                      TextAlignment="Center"
-                                                      MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="No active track" />
+                                <StackPanel x:Name="FullscreenDetails">
+                                    <!-- Title, Artist/Album Info -->
+                                    <controls:MarqueeText x:Name="FullscreenTitleText"
+                                                          Margin="0,28,0,0"
+                                                          Foreground="#FBFCF7"
+                                                          FontSize="26"
+                                                          FontWeight="Bold"
+                                                          HorizontalAlignment="Center"
+                                                          TextAlignment="Center"
+                                                          MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                          Effect="{StaticResource TextShadow}"
+                                                          Text="No active track" />
 
-                                <controls:MarqueeText x:Name="FullscreenArtistText"
-                                                      Margin="0,6,0,0"
-                                                      Foreground="#CCFFFFFF"
-                                                      FontSize="18"
-                                                      HorizontalAlignment="Center"
-                                                      TextAlignment="Center"
-                                                      MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="Start playback in any media app" />
+                                    <controls:MarqueeText x:Name="FullscreenArtistText"
+                                                          Margin="0,6,0,0"
+                                                          Foreground="#CCFFFFFF"
+                                                          FontSize="18"
+                                                          HorizontalAlignment="Center"
+                                                          TextAlignment="Center"
+                                                          MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                          Effect="{StaticResource TextShadow}"
+                                                          Text="Start playback in any media app" />
 
-                                <!-- Progress Slider & Times -->
-                                <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="FullscreenElapsedText"
-                                               Grid.Column="0"
-                                               VerticalAlignment="Center"
-                                               Foreground="#CCFFFFFF"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Effect="{StaticResource TextShadow}"
-                                               Text="0:00" />
-                                    <Slider x:Name="FullscreenProgressSlider"
-                                            Grid.Column="1"
-                                            Margin="10,0"
-                                            Style="{StaticResource TimelineSliderStyle}" />
-                                    <TextBlock x:Name="FullscreenDurationText"
-                                               Grid.Column="2"
-                                               VerticalAlignment="Center"
-                                               Foreground="#CCFFFFFF"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Effect="{StaticResource TextShadow}"
-                                               Text="-0:00" />
-                                </Grid>
+                                    <!-- Progress Slider & Times -->
+                                    <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="FullscreenElapsedText"
+                                                   Grid.Column="0"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="#CCFFFFFF"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Effect="{StaticResource TextShadow}"
+                                                   Text="0:00" />
+                                        <Slider x:Name="FullscreenProgressSlider"
+                                                Grid.Column="1"
+                                                Margin="10,0"
+                                                Style="{StaticResource TimelineSliderStyle}" />
+                                        <TextBlock x:Name="FullscreenDurationText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="#CCFFFFFF"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Effect="{StaticResource TextShadow}"
+                                                   Text="-0:00" />
+                                    </Grid>
 
-                                <controls:PlaybackPill x:Name="FullscreenPill" Margin="0,18,0,0"
-                                                       Width="{Binding Width, ElementName=FullscreenArtBorder}"
-                                                       HorizontalAlignment="Center" />
+                                    <controls:PlaybackPill x:Name="FullscreenPill" Margin="0,18,0,0"
+                                                           Width="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                           HorizontalAlignment="Center" />
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
 

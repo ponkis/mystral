@@ -139,6 +139,11 @@ the left, keep window-specific actions such as Always on top and Fullscreen on
 the right, and center the app icon and name where that identity is shown. In
 fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
+Click the compact cover to expand it. The artwork grows from its thumbnail
+and returns there when you collapse the player. Fullscreen carries the cover
+into the center of the screen. Toggle Lyrics there to move the cover and
+playback controls to the left and bring the lyrics in beside them.
+
 The Windows Media Player–style playback pill has tinted glass and glossy blue
 controls by default. Turn on `Settings → Appearance → Tint playback controls`
 to match Play/Pause, transport and menu icons, hover highlights, volume controls,
@@ -256,9 +261,9 @@ setting is turned off.
 
 While a track is playing, open `More` and choose `Track information`, `Artist
 information`, or `Album information`. The player unfolds into an attached Aero
-information surface: the current cover lifts out and grows, then retraces that
-motion to its exact compact position while the compact glass dissolves smoothly
-back around it. The existing playback pill stays in its
+information surface. The cover moves into the large artwork tile as the sheet,
+window controls and timeline slide into place together. When you close the
+sheet, the cover returns to the player. The existing playback pill stays in its
 upper-right position, while the playback timeline moves into
 the open space directly beneath the details without a surrounding panel,
 divider, or a large empty footer. Equal 12-DIP spacing separates the timeline
@@ -272,7 +277,7 @@ beneath the information sheet, so the pane meets it cleanly while retaining its
 own cover-tinted glass. The attached pane follows
 synchronized lines, supports scrolling and seekable line clicks, and retracts
 under the sheet with the reverse slide. Its lines begin at the same compact top
-inset as regular lyrics, shares their active-line glow, and the
+inset as regular lyrics, share their active-line glow, and the
 last line moves up so its song details remain visible below it. The window
 controls remain visible and move into a squared-bottom tab whose bottom edge sits on the top border rather than
 overlapping the sheet. The tab samples the sheet's rendered, cover-derived glass
@@ -404,7 +409,7 @@ The test suite covers the vital headless app logic:
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
-- regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
+- player transition geometry and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -442,7 +447,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.0.3</VersionPrefix>
+<VersionPrefix>3.0.4</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

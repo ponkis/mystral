@@ -43,6 +43,7 @@ internal static class Program
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
+            ("player motion starts at the rendered cover and reverses without resizing layout", PlayerMotionTests.ReversesInPlace),
             ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
             ("lyrics glow and highlight extend past both text edges in every player view", PlaybackPillTests.LyricsGlow),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
@@ -2334,6 +2335,45 @@ static class GlobeConnectionServiceTests
             connection.RateMusicAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go", 3).GetAwaiter().GetResult());
         Check.False(connection.HasStoredToken);
         Check.Equal(GlobeLinkRevocationSource.RatingRequest, revokedArgs!.Source);
+    }
+}
+
+static class PlayerMotionTests
+{
+    public static void ReversesInPlace()
+    {
+        var host = new Wpf.Canvas();
+        var art = new Wpf.Border { Width = 350, Height = 350 };
+        Wpf.Canvas.SetLeft(art, 25);
+        Wpf.Canvas.SetTop(art, 10);
+        host.Children.Add(art);
+        var size = new System.Windows.Size(800, 600);
+        void Layout()
+        {
+            host.Measure(size);
+            host.Arrange(new System.Windows.Rect(size));
+            // A disconnected Canvas has no presentation source to flush
+            // child-only arrange invalidations between frames.
+            art.Arrange(new System.Windows.Rect(25, 10, 350, 350));
+        }
+
+        Layout();
+        var cover = new System.Windows.Rect(41, 48, 64, 64);
+        PlayerMotion.Move(art, host, 340, from: cover);
+        Layout();
+        Check.Equal(cover, PlayerMotion.Bounds(art, host));
+        Check.Equal(new System.Windows.Size(350, 350), art.RenderSize);
+
+        // Simulate a partially completed entrance, then reverse from that
+        // exact frame. The new endpoint must use the original layout offset.
+        art.RenderTransform = new MatrixTransform(0.5, 0, 0, 0.5, 8, 18);
+        Layout();
+        var current = PlayerMotion.Bounds(art, host);
+        Check.Equal(new System.Windows.Rect(33, 28, 175, 175), current);
+        PlayerMotion.Move(art, host, 280, to: cover);
+        Layout();
+        Check.Equal(current, PlayerMotion.Bounds(art, host));
+        Check.Equal(new System.Windows.Size(350, 350), art.RenderSize);
     }
 }
 
