@@ -43,7 +43,7 @@ internal static class Program
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
             ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
-            ("regular lyrics glow and highlight extend beyond the text", PlaybackPillTests.RegularLyricsGlow),
+            ("lyrics glow and highlight extend past both text edges in every player view", PlaybackPillTests.LyricsGlow),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
             ("playback accent recolors blue while preserving gloss, transparency and mute red", PlaybackPillTests.TintsBlueControls),
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
@@ -2350,12 +2350,22 @@ static class PlaybackPillTests
             MainWindow.GetLyricsBounds(new System.Windows.Point(-60, 480), true, shortDisplay));
     }
 
-    public static void RegularLyricsGlow()
+    public static void LyricsGlow()
     {
-        const int width = 310, height = 160, gutter = 22;
+        foreach (var secondary in new[] { false, true })
+        {
+            CheckLyricsGlow(310, 22, 22, 22, 13, secondary);
+            CheckLyricsGlow(251, 16, 14, 15.5, 8, secondary);
+            CheckLyricsGlow(944, 40, 40, 38, 22, secondary);
+        }
+    }
+
+    private static void CheckLyricsGlow(int width, int left, int right, double fontSize, int padding, bool secondary)
+    {
+        const int height = 200;
         var stack = new System.Windows.Controls.StackPanel
         {
-            Margin = new System.Windows.Thickness(gutter, 16, gutter, 132)
+            Margin = new System.Windows.Thickness(left, 16, right, 132)
         };
         var viewer = new System.Windows.Controls.ScrollViewer
         {
@@ -2364,30 +2374,36 @@ static class PlaybackPillTests
             VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Hidden
         };
         var visuals = new List<MainWindow.LyricVisual>();
-        var line = new LyricLine(TimeSpan.Zero, "Holding a note over two lines");
+        var line = new LyricLine(TimeSpan.Zero, "Holding a note over two lines")
+        {
+            Alignment = secondary ? LyricVocalAlignment.Secondary : LyricVocalAlignment.Primary
+        };
         MainWindow.AddHighlightedLyricBlock(stack, new List<System.Windows.Controls.TextBlock>(), visuals,
-            line.Text, 22, 0.3, new System.Windows.Thickness(0, 13, 0, 13), Colors.White, line);
+            line.Text, fontSize, 0.3, new System.Windows.Thickness(0, padding, 0, padding), Colors.White, line);
         var visual = visuals.Single();
         var text = visual.Karaoke!.Main;
         text.Overlay.Visibility = System.Windows.Visibility.Visible;
         text.Overlay.Opacity = 1;
-        text.Glow.BlurRadius = 17.6;
+        text.Glow.BlurRadius = text.GlowRadius * 1.6;
         text.Glow.Opacity = 0.74;
         viewer.Measure(new System.Windows.Size(width, height));
         viewer.Arrange(new System.Windows.Rect(0, 0, width, height));
         viewer.UpdateLayout();
-        Check.Equal((double)width, visual.Row.ActualWidth);
-        Check.Equal((double)gutter, text.Base.TranslatePoint(new System.Windows.Point(), viewer).X);
+        Check.True(Math.Abs(visual.Row.ActualWidth - width) < 0.01);
+        Check.True(Math.Abs(text.Base.TranslatePoint(new System.Windows.Point(), viewer).X - left) < 0.01);
+        Check.True(Math.Abs(text.Base.ActualWidth - (width - left - right)) < 0.01);
 
         // With the band still hidden, only the karaoke glow can light the gutter.
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(viewer);
         var pixels = new byte[width * height * 4];
         bitmap.CopyPixels(pixels, width * 4, 0);
-        Check.True(Enumerable.Range(0, height).Any(y => pixels[(y * width + gutter - 4) * 4 + 3] > 0));
+        var sampleX = secondary ? width - right + 3 : left - 4;
+        Check.True(Enumerable.Range(0, height).Any(y => pixels[(y * width + sampleX) * 4 + 3] > 0),
+            $"Missing glow outside the {line.Alignment} text at font size {fontSize}.");
         foreach (var layer in new[] { visual.FillLayer, visual.TopEdgeLayer, visual.BottomEdgeLayer })
         {
-            Check.Equal((double)width, layer.ActualWidth);
+            Check.True(Math.Abs(layer.ActualWidth - width) < 0.01);
             Check.True(layer.OpacityMask is LinearGradientBrush fade
                 && fade.GradientStops.First().Color.A == 0 && fade.GradientStops.Last().Color.A == 0);
         }

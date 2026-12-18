@@ -203,20 +203,19 @@ accounts, settings, or saved lyric timing offsets.
 
 Regular lyrics slide out from behind the mini player in a narrower glass
 drawer. The cover, track details, and timeline stay above it while the
-playback pill follows the drawer's bottom edge. The active line's glow and
-highlight fade into the side margins. The window buttons and playback pill
-fade away when the pointer leaves. Click the cover or the Lyrics button, or press
+playback pill follows the drawer's bottom edge. The window buttons and
+playback pill fade away when the pointer leaves. Click the cover or the Lyrics button, or press
 `Escape`, to return to the previous player view.
 
 Synchronized lyric lines become seek targets when the active media session
 allows seeking; plain lyrics remain read-only text. For playback, Mystral first
 checks LyricsPlus for Apple Music–style word-timed and multi-singer lyrics
 (validating title, artist, and duration) and falls back automatically to LRCLIB
-when unmatched or unavailable. In the regular,
-information-side, and fullscreen views, the active synchronized line uses the
-same three-layer `cd_thing.png` glow as the playing row in an album track list;
-inactive and plain lines remain unframed. The active line lights with a soft
-glow. When the lyrics carry word timing (from LyricsPlus or enhanced LRC
+when unmatched or unavailable. In regular lyrics, Music Information, and
+fullscreen, the active line's glow and highlight fade into the margins on
+both sides of the text. The highlight uses the same three-layer `cd_thing.png`
+treatment as the playing row in an album track list. Inactive and plain lines
+remain unframed. When the lyrics carry word timing (from LyricsPlus or enhanced LRC
 `<mm:ss.xx>` tags), it
 fills karaoke style instead: each word brightens from left to right, character
 by character, at its own timestamp, and the glow swells on held notes.
@@ -400,7 +399,7 @@ The test suite covers the vital headless app logic:
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
-- regular lyrics placement and glow, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
+- regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -438,7 +437,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.0.1</VersionPrefix>
+<VersionPrefix>3.0.2</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

@@ -3662,15 +3662,12 @@ public partial class MainWindow : Window
         LyricLine? karaokeLine = null,
         double duetOppositeInset = 0)
     {
-        // The regular scroll surface includes the text gutters. Extend only
-        // the three highlight layers into them, keeping the words aligned.
+        // Each lyric view keeps its text insets inside the scroll viewer.
+        // Let the highlight span both margins without changing word wrapping.
         var gutters = targetPanel.Margin;
-        var extendHighlight = gutters.Left > 0 || gutters.Right > 0;
-        var left = extendHighlight ? gutters.Left : 6;
-        var right = extendHighlight ? gutters.Right : 4;
         var row = new Grid
         {
-            Margin = new Thickness(-left, 0, -right, 0),
+            Margin = new Thickness(-gutters.Left, 0, -gutters.Right, 0),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
 
@@ -3682,6 +3679,7 @@ public partial class MainWindow : Window
                 VerticalAlignment = alignment,
                 Source = ActiveLyricHighlightSource,
                 Stretch = Stretch.Fill,
+                OpacityMask = LyricHighlightFade,
                 Opacity = 0,
                 SnapsToDevicePixels = height.HasValue,
                 IsHitTestVisible = false
@@ -3697,17 +3695,13 @@ public partial class MainWindow : Window
         var fillLayer = CreateHighlightLayer(VerticalAlignment.Stretch);
         var topEdgeLayer = CreateHighlightLayer(VerticalAlignment.Top, 1);
         var bottomEdgeLayer = CreateHighlightLayer(VerticalAlignment.Bottom, 1);
-        if (extendHighlight)
-        {
-            fillLayer.OpacityMask = topEdgeLayer.OpacityMask = bottomEdgeLayer.OpacityMask = LyricHighlightFade;
-        }
         row.Children.Add(fillLayer);
         row.Children.Add(topEdgeLayer);
         row.Children.Add(bottomEdgeLayer);
 
         TextBlock block;
         KaraokeRow? karaoke = null;
-        var contentMargin = new Thickness(left, margin.Top, right, margin.Bottom);
+        var contentMargin = new Thickness(gutters.Left, margin.Top, gutters.Right, margin.Bottom);
         if (karaokeLine is not null)
         {
             (var content, block, karaoke) = CreateKaraokeLyricContent(

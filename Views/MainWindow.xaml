@@ -367,8 +367,10 @@
                         BorderThickness="0,1,1,1"
                         IsHitTestVisible="False" />
 
+                <!-- The first 8 DIPs sit behind the information sheet. The
+                     remaining width is available to the glow and row edges. -->
                 <Grid x:Name="MusicInfoLyricsViewport"
-                      Margin="24,12,14,12"
+                      Margin="8,12,0,12"
                       Background="Transparent"
                       ClipToBounds="True"
                       MouseEnter="LyricsSection_MouseEnter"
@@ -380,11 +382,12 @@
                                   CanContentScroll="False"
                                   PanningMode="VerticalOnly">
                         <StackPanel x:Name="MusicInfoLyricsStackPanel"
-                                    Margin="0,10,0,110"
+                                    Margin="16,10,14,110"
                                     VerticalAlignment="Top" />
                     </ScrollViewer>
 
                     <Border x:Name="MusicInfoLyricsMessagePanel"
+                            Margin="16,0,14,0"
                             HorizontalAlignment="Stretch"
                             VerticalAlignment="Center"
                             Padding="12,13"
@@ -433,7 +436,7 @@
                     <controls:LyricOffsetOverlay x:Name="MusicInfoLyricsOffsetOverlay"
                                                  HorizontalAlignment="Center"
                                                  VerticalAlignment="Bottom"
-                                                 Margin="0,0,0,4"
+                                                 Margin="16,0,14,4"
                                                  Visibility="Collapsed"
                                                  Opacity="0"
                                                  IsHitTestVisible="False" />
@@ -1348,9 +1351,11 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- Scrollable Lyrics Pane on the right -->
+                        <!-- Extend the glow into the spacer and outer margin
+                             without changing the width of the text column. -->
                         <Grid x:Name="FullscreenLyricsPanel"
                               Grid.Column="2"
+                              Margin="-40,0"
                               Background="Transparent"
                               Visibility="Collapsed"
                               Opacity="0"
@@ -1365,7 +1370,7 @@
                                           PreviewMouseWheel="FullscreenLyricsViewport_PreviewMouseWheel"
                                           SizeChanged="FullscreenLayout_SizeChanged">
                                 <StackPanel x:Name="FullscreenLyricsStackPanel"
-                                            Margin="0"
+                                            Margin="40,0"
                                             VerticalAlignment="Top" />
                             </ScrollViewer>
 
