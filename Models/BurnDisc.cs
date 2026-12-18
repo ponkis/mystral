@@ -124,13 +124,14 @@ internal sealed class BurnDisc
         }
     }
 
-    public void Move(BurnTrackDraft track, int offset)
+    public bool MoveTo(BurnTrackDraft track, int target)
     {
         var index = _tracks.IndexOf(track);
-        var target = index + offset;
-        if (index < 0 || target < 0 || target >= _tracks.Count) return;
-        (_tracks[index], _tracks[target]) = (_tracks[target], _tracks[index]);
+        if (index < 0 || target < 0 || target >= _tracks.Count || target == index) return false;
+        _tracks.RemoveAt(index);
+        _tracks.Insert(target, track);
         Renumber();
+        return true;
     }
 
     private void Renumber()

@@ -283,16 +283,23 @@ simple initials tile with the artist name.
 
 Use **Burn** to select one or more files, or **Burn folder…** from More or
 the tray to load the audio files directly inside a folder. One track opens the
-single-song editor. With 2–999 tracks, the editor opens a CD with a searchable
-burn list. You can skip unreadable files after reviewing the import warning.
+single-song editor. With 2–999 tracks, the editor opens a CD with a track
+list beside the editor. Drag the gap between the panes to resize them.
+You can skip unreadable files after reviewing the import warning.
 
 - **Edit CD** sets the album, album artist, year, genre and artwork. Editing a
   shared field applies it to every track. Each song keeps its own artist.
-- Select a row to edit that song, its lyrics or its ratings. In **Artwork**,
-  clear **Use the CD cover and disc artwork** to restore the file's original art.
-  Tracks from different albums keep their individual art when available.
-- Search by title, artist, album, genre or filename. Column headers sort the
-  view. **Move up** and **Move down** change the playlist and track numbers.
+- Select a row to edit that song, its lyrics or its ratings. To edit a single
+  song's artwork within a CD, enable **Options → Allow individual track artwork**
+  (off by default). In **Artwork**, clear **Use the CD cover and disc artwork**
+  to restore the song's original art. Turning the option off preserves existing
+  artwork choices, including artwork from mixed albums.
+- Mystral trims transparent padding and center-crops front covers to a square
+  for the preview and burned copies. Disc artwork keeps its original dimensions.
+- Click a column heading to sort the list. Select a song and use **Move up**
+  or **Move down** to change its track number and return to playback order.
+- Hover over a row's stars to preview a rating. Click to rate the song or click
+  the current star again to clear it. The header and **Ratings** tab stay in sync.
 - **Burn CD** creates a new album folder under the location you choose. It
   contains numbered copies, a relative `Play.m3u8` playlist, `Mystral.cd.json`
   and, when available, `Folder.png` and `Disc.png`. Existing folders are left
@@ -373,7 +380,7 @@ The test suite covers the vital headless app logic:
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
-- CD folder export and reopening, rating and artwork round trips, editor filtering and track order, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), bundled HTML Help Burn Guide extraction and silent first-time tracking, lyric-tag round trips, and preservation of the source audio
+- CD folder export and reopening, rating and artwork round trips, pane resizing limits, track ordering, interactive row ratings, artwork permissions and square cover cropping, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), bundled HTML Help Burn Guide extraction and silent first-time tracking, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
@@ -405,7 +412,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.0.0</VersionPrefix>
+<VersionPrefix>3.0.1</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

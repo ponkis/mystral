@@ -176,6 +176,7 @@ public sealed class AudioTagService
                 fallbackToAnyPicture: true,
                 cancellationToken,
                 out var coverPictureType);
+            var squareCover = cover == null ? null : ImageArtworkLoader.CropCover(cover);
             var disc = LoadDiscArtwork(track, cancellationToken);
             var (unsynchronizedLyrics, synchronizedLyrics) = LoadLyrics(track);
             var rating = ReadStars(track, "MYSTRAL_TRACK_RATING")
@@ -201,7 +202,8 @@ public sealed class AudioTagService
                 SynchronizedLyrics = synchronizedLyrics,
                 Isrc = track.ISRC?.Trim() ?? string.Empty,
                 Duration = TimeSpan.FromMilliseconds(track.DurationMs),
-                CoverArtwork = cover,
+                CoverArtwork = squareCover,
+                CoverArtworkWasCropped = squareCover != cover,
                 DiscArtwork = disc,
                 CoverArtworkOriginalType = coverPictureType,
                 CoverArtworkOriginalData = cover?.Data
@@ -341,7 +343,7 @@ public sealed class AudioTagService
         track.TrackTotal = ParseTrackTotal(draft.TrackTotal, draft.TrackNumber);
         ApplyYear(track, draft.Year);
 
-        if (draft.CoverArtworkChanged)
+        if (draft.CoverArtworkChanged || draft.CoverArtworkWasCropped)
         {
             ReplacePicture(
                 track,

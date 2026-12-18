@@ -295,7 +295,7 @@ public partial class BurningWindow : GlassToolWindow
 
     private async void DeleteCoverArtwork_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || _draft.CoverArtwork is null)
+        if (_isBusy || !CanEditArtwork || _draft.CoverArtwork is null)
         {
             return;
         }
@@ -308,7 +308,7 @@ public partial class BurningWindow : GlassToolWindow
 
     private async void DeleteDiscArtwork_Click(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || _draft.DiscArtwork is null)
+        if (_isBusy || !CanEditArtwork || _draft.DiscArtwork is null)
         {
             return;
         }
@@ -356,7 +356,7 @@ public partial class BurningWindow : GlassToolWindow
 
     private async Task UploadArtworkAsync(bool isDiscArtwork)
     {
-        if (_isBusy)
+        if (_isBusy || !CanEditArtwork)
         {
             return;
         }
@@ -387,8 +387,8 @@ public partial class BurningWindow : GlassToolWindow
             }
             else
             {
-                _draft.CoverArtwork = artwork;
-                _coverArtworkHash = HashArtwork(artwork);
+                _draft.CoverArtwork = await Task.Run(() => ImageArtworkLoader.CropCover(artwork), cancellationToken);
+                _coverArtworkHash = HashArtwork(_draft.CoverArtwork);
             }
 
             UpdateDirtyState();
@@ -551,13 +551,13 @@ public partial class BurningWindow : GlassToolWindow
             if (result is not null)
             {
                 ApplyFetchedText(result);
-                if (fetchedCover is not null)
+                if (CanEditArtwork && fetchedCover is not null)
                 {
                     _draft.CoverArtwork = fetchedCover;
                     _coverArtworkHash = HashArtwork(fetchedCover);
                 }
 
-                if (fetchedDisc is not null)
+                if (CanEditArtwork && fetchedDisc is not null)
                 {
                     _draft.DiscArtwork = fetchedDisc;
                     _discArtworkHash = HashArtwork(fetchedDisc);
@@ -616,7 +616,7 @@ public partial class BurningWindow : GlassToolWindow
             // Warn when no cover ended up on the draft, distinguishing a temporary
             // download failure from artwork that genuinely does not exist — mirroring
             // the CD-artwork messaging below.
-            if (result is not null && _draft.CoverArtwork is null)
+            if (CanEditArtwork && result is not null && _draft.CoverArtwork is null)
             {
                 if (result.CoverOutcome == ArtworkFetchOutcome.Failed)
                 {
@@ -635,7 +635,7 @@ public partial class BurningWindow : GlassToolWindow
                 }
             }
 
-            if (result is not null && fetchedDisc is null && _draft.DiscArtwork is null)
+            if (CanEditArtwork && result is not null && fetchedDisc is null && _draft.DiscArtwork is null)
             {
                 if (result.DiscOutcome == ArtworkFetchOutcome.Failed)
                 {
@@ -1284,7 +1284,7 @@ public partial class BurningWindow : GlassToolWindow
     private void UpdateDirtyStatus()
     {
         DirtyStatusText.Text = _hasUnsavedChanges ? "Unsaved changes" : string.Empty;
-        SaveButton.IsEnabled = (_disc != null || _hasUnsavedChanges) && !_isBusy;
+        SaveButton.IsEnabled = (_disc != null || _draft.CoverArtworkWasCropped || _hasUnsavedChanges) && !_isBusy;
     }
 
     private static string? HashArtwork(ArtworkAsset? artwork)
@@ -1330,7 +1330,7 @@ public partial class BurningWindow : GlassToolWindow
         FetchButton.IsEnabled = !isBusy;
         ReplaceSongButton.IsEnabled = !isBusy;
         EditorTabs.IsEnabled = !isBusy;
-        JewelPreview.IsEnabled = !isBusy;
+        UpdateArtworkAccess();
         CoverUploadButton.IsEnabled = !isBusy;
         DiscUploadTile.IsEnabled = !isBusy;
         CloseButton.IsEnabled = !isBusy;

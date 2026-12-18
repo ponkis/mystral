@@ -103,7 +103,8 @@ internal static class Program
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
             ("CD burn preserves track order, artwork exceptions, ratings and sources", AudioTagServiceTests.BurnsDisc),
-            ("CD editor keeps track edits while filtering and switching", AudioTagServiceTests.EditsDisc),
+            ("CD editor bounds both panes, moves tracks, rates rows and gates artwork editing", AudioTagServiceTests.EditsDisc),
+            ("burn covers crop to the visible square and save to the copy only", AudioTagServiceTests.CropsCovers),
             ("automatic burn fetch respects missing fields and disc numbering", AudioTagServiceTests.MergesLookup),
             ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource),
             ("Discord Rich Presence settings validate application IDs and persist cleanly", DiscordRichPresenceTests.PersistsAndValidatesSettings),
@@ -8134,6 +8135,44 @@ static class AudioTagServiceTests
         Check.False(new BehaviorSettings().OverwriteBurnData);
     }
 
+    public static void CropsCovers()
+    {
+        var pixels = new byte[4 * 4 * 4];
+        for (int i = 4; i < 12; i++)
+        {
+            pixels[4 * i] = (byte)i;
+            pixels[4 * i + 3] = 255;
+        }
+        var padded = Png(4, 4, pixels);
+        var input = ImageArtworkLoader.Load(padded, default);
+        var cropped = Task.Run(() => ImageArtworkLoader.CropCover(input)).GetAwaiter().GetResult();
+        Check.True(cropped.Preview.IsFrozen);
+        Check.Equal(2, cropped.Preview.PixelWidth);
+        Check.Equal(2, cropped.Preview.PixelHeight);
+        var output = new byte[16];
+        cropped.Preview.CopyPixels(output, 8, 0);
+        Check.Sequence(new byte[] { 5, 6, 9, 10 }, new[] { output[0], output[4], output[8], output[12] });
+        Check.True(ReferenceEquals(cropped, ImageArtworkLoader.CropCover(cropped)));
+        var portrait = ImageArtworkLoader.Load(Png(2, 4, Enumerable.Repeat((byte)255, 32).ToArray()), default);
+        Check.Equal(2, ImageArtworkLoader.CropCover(portrait).Preview.PixelHeight);
+
+        using var temp = TempDir.Create();
+        var source = Path.Combine(temp.Path, "padded.wav");
+        var copy = Path.Combine(temp.Path, "square.wav");
+        File.WriteAllBytes(source, PcmWave(TimeSpan.FromSeconds(1)));
+        var native = new ATL.Track(source);
+        native.EmbeddedPictures.Add(ATL.PictureInfo.fromBinaryData(padded, ATL.PictureInfo.PIC_TYPE.Front));
+        Check.True(native.Save());
+        var tags = new AudioTagService();
+        var draft = tags.ReadAsync(source).GetAwaiter().GetResult();
+        Check.True(draft.CoverArtworkWasCropped);
+        tags.SaveCopyAsync(draft, copy).GetAwaiter().GetResult();
+        Check.Sequence(padded, new ATL.Track(source).EmbeddedPictures[0].PictureData);
+        var saved = ImageArtworkLoader.Load(new ATL.Track(copy).EmbeddedPictures[0].PictureData, default);
+        Check.Equal(2, saved.Preview.PixelWidth);
+        Check.Equal(2, saved.Preview.PixelHeight);
+    }
+
     public static void EditsDisc()
     {
         using var temp = TempDir.Create();
@@ -8145,7 +8184,7 @@ static class AudioTagServiceTests
             Artist = "Eileen", Album = "Silver skies", Rating = n % 6, Duration = TimeSpan.FromSeconds(175 + n)
         }).ToArray();
         var window = new BurningWindow(tracks[0], new BurnDisc(tracks), new AudioTagService(), new ImageArtworkLoader(), settings, globe);
-        var list = (System.Windows.Controls.DataGrid)window.FindName("TrackList");
+        var list = (System.Windows.Controls.ListView)window.FindName("TrackList");
         var album = (System.Windows.Controls.TextBox)window.FindName("AlbumBox");
         album.Text = "September";
         Check.True(tracks.All(t => t.Album == "September"));
@@ -8154,19 +8193,94 @@ static class AudioTagServiceTests
         title.Text = "New title";
         list.SelectedIndex = 2;
         Check.Equal("New title", tracks[1].Title);
-        var search = (System.Windows.Controls.TextBox)window.FindName("SearchBox");
-        search.Text = "new title";
-        Check.Equal(1, list.Items.Count);
-        search.Text = "";
+        var artwork = (System.Windows.Controls.TabItem)window.FindName("ArtworkTab");
+        var jewel = (JewelCasePreview)window.FindName("JewelPreview");
+        Check.False(artwork.IsEnabled);
+        Check.False(jewel.IsEnabled);
+        var allow = (System.Windows.Controls.CheckBox)window.FindName("IndividualArtwork");
+        allow.IsChecked = true;
+        allow.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.True(artwork.IsEnabled);
+        Check.True(jewel.IsEnabled);
+        Check.True(new AppSettingsService(Path.Combine(temp.Path, "settings.json"),
+            new MemorySecureCredentialStore()).Settings.Behavior.AllowIndividualBurnArtwork);
+        allow.IsChecked = false;
+        allow.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var editCd = (System.Windows.Controls.Button)window.FindName("DiscButton");
+        editCd.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.True(artwork.IsEnabled);
+        artwork.IsSelected = true;
         list.SelectedIndex = 1;
+        Check.False(artwork.IsSelected);
+        Check.False(artwork.IsEnabled);
         Check.Equal("New title", title.Text);
-        var move = (System.Windows.Controls.Button)window.FindName("MoveUp");
-        move.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.False(list.AllowDrop);
+        var up = (System.Windows.Controls.Button)window.FindName("MoveUp");
+        var down = (System.Windows.Controls.Button)window.FindName("MoveDown");
+        var number = (System.Windows.Controls.GridViewColumnHeader)window.FindName("NumberHeader");
+        number.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(10, list.SelectedIndex);
+        up.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Check.Equal("1", tracks[1].TrackNumber);
+        Check.Equal("2", tracks[0].TrackNumber);
         Check.Equal("New title", title.Text);
+        Check.Equal(0, list.SelectedIndex);
+        Check.False(up.IsEnabled);
+        down.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(1, list.SelectedIndex);
+
+        var root = (System.Windows.FrameworkElement)window.Content;
+        var splitter = (System.Windows.Controls.GridSplitter)window.FindName("PaneSplitter");
+        var size = new System.Windows.Size(window.Width, window.Height);
+        root.Measure(size);
+        root.Arrange(new System.Windows.Rect(size));
+        root.UpdateLayout();
+        static WmpStarRating? FindPicker(System.Windows.DependencyObject element)
+        {
+            if (element is WmpStarRating picker) return picker;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            {
+                if (FindPicker(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+            }
+            return null;
+        }
+
         var stars = (WmpStarRating)window.FindName("PreviewStars");
+        var rowStars = FindPicker(list.ItemContainerGenerator.ContainerFromIndex(0))!;
+        Check.Equal(1, rowStars.UserRating);
+        rowStars.SimulateHover(4);
+        Check.Equal(WmpStarSpriteState.HoverFilled, rowStars.GetDisplayedState(4));
+        Check.Equal(WmpStarSpriteState.HoverOutline, rowStars.GetDisplayedState(5));
+        rowStars.SimulateClick(4);
+        Check.Equal(4, tracks[0].Rating);
+        Check.Equal(2, tracks[1].Rating);
+        Check.Equal(4, stars.UserRating);
+        rowStars.SimulateClick(4);
+        Check.Equal(0, tracks[0].Rating);
         stars.SimulateClick(5);
-        Check.Equal(5, tracks[1].Rating);
+        Check.Equal(5, rowStars.UserRating);
+
+        var tabs = (System.Windows.Controls.TabControl)window.FindName("EditorTabs");
+        var panes = (System.Windows.Controls.Grid)splitter.Parent;
+        var initialWidth = list.ActualWidth;
+        void Drag(double distance)
+        {
+            splitter.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
+            splitter.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(distance, 0));
+            splitter.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(distance, 0, false));
+            root.UpdateLayout();
+            var right = tabs.TranslatePoint(new System.Windows.Point(tabs.ActualWidth, 0), panes).X;
+            Check.True(right <= panes.ActualWidth - tabs.Margin.Right + 1, "Editor must stay inside the right margin.");
+            Check.True(panes.ActualWidth <= size.Width, "Split panes must fit the window.");
+        }
+        Drag(-2000);
+        Check.True(list.ActualWidth < initialWidth && list.ActualWidth > 0);
+        Drag(2000);
+        Check.True(list.ActualWidth > initialWidth && tabs.ActualWidth > 0);
+        Drag(-2000);
+        Check.True(list.ActualWidth < initialWidth);
         var option = (System.Windows.Controls.CheckBox)window.FindName("AutoFetch");
         option.IsChecked = true;
         option.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -8206,7 +8320,7 @@ static class AudioTagServiceTests
         cd.Artist = "Artist";
         cd.CoverArtwork = cd.DiscArtwork = ImageArtworkLoader.Load(Png(1, 1, [40, 50, 60, 255]), default);
         disc.ApplyChanges(old);
-        disc.Move(second, -1);
+        Check.True(disc.MoveTo(second, 0));
         Directory.CreateDirectory(Path.Combine(temp.Path, "Set"));
         var folder = BurnDiscService.SaveAsync(disc, tags, temp.Path).GetAwaiter().GetResult();
         Check.Equal("Set (2)", Path.GetFileName(folder));

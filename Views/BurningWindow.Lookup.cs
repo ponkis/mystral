@@ -46,7 +46,9 @@ public partial class BurningWindow
                 fetchToken);
             if (result?.CoverArtwork is { Length: > 0 } coverBytes)
             {
-                fetchedCover = await TryLoadFetchedArtworkAsync(coverBytes, fetchToken);
+                var cover = await TryLoadFetchedArtworkAsync(coverBytes, fetchToken);
+                if (cover != null)
+                    fetchedCover = await Task.Run(() => ImageArtworkLoader.CropCover(cover), fetchToken);
             }
 
             if (result?.DiscArtwork is { Length: > 0 } discBytes)
@@ -114,6 +116,7 @@ public partial class BurningWindow
     private void LoadOptions()
     {
         var behavior = SettingsService.Settings.Behavior;
+        IndividualArtwork.IsChecked = behavior.AllowIndividualBurnArtwork;
         AutoFetch.IsChecked = behavior.AutomaticallyFetchBurnData;
         MissingOnly.IsChecked = !behavior.OverwriteBurnData;
         Overwrite.IsChecked = behavior.OverwriteBurnData;
@@ -128,6 +131,7 @@ public partial class BurningWindow
             {
                 Behavior = settings.Behavior with
                 {
+                    AllowIndividualBurnArtwork = IndividualArtwork.IsChecked == true,
                     AutomaticallyFetchBurnData = AutoFetch.IsChecked == true,
                     OverwriteBurnData = Overwrite.IsChecked == true
                 }
@@ -138,6 +142,7 @@ public partial class BurningWindow
             LoadOptions();
             AppDialogWindow.ShowWarning(this, "Could not save burn settings", ex.Message);
         }
+        UpdateArtworkAccess();
     }
 
     private Task FetchOnImportAsync() => SettingsService.Settings.Behavior.AutomaticallyFetchBurnData
@@ -181,8 +186,9 @@ public partial class BurningWindow
                 if (lookup.MetadataError != null || lookup.LyricsError != null) errors++;
                 if (lookup.Metadata != null || lookup.Lyrics?.Status is LyricsStatus.Plain or LyricsStatus.Synced) matched++;
                 var shared = _disc?.SharesArtwork(track) == true;
-                MergeLookup(track, lookup.Metadata, lookup.Lyrics, shared ? null : lookup.Cover,
-                    shared ? null : lookup.Disc, overwrite, _disc != null);
+                var allowTrackArt = _disc == null || (!shared && IndividualArtwork.IsChecked == true);
+                MergeLookup(track, lookup.Metadata, lookup.Lyrics, allowTrackArt ? lookup.Cover : null,
+                    allowTrackArt ? lookup.Disc : null, overwrite, _disc != null);
                 if (shared)
                 {
                     var cd = _disc!.Details;

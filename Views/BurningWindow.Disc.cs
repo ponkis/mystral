@@ -3,10 +3,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
-using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Services;
 
@@ -22,15 +20,18 @@ public partial class BurningWindow
     private bool EditingDisc => _disc?.Details == _draft;
     private string? _savedFolder;
 
-    private sealed class TrackRow(BurnTrackDraft track, BitmapSource placeholder) : INotifyPropertyChanged
+    private sealed class TrackRow(BurnTrackDraft track, BitmapSource placeholder, Action<TrackRow, int> rate) : INotifyPropertyChanged
     {
         public BurnTrackDraft Track => track;
         public int Number => int.Parse(track.TrackNumber);
         public string Title => track.Title.Length == 0 ? Path.GetFileNameWithoutExtension(track.SourcePath) : track.Title;
         public BitmapSource Cover => track.CoverArtwork?.Preview ?? placeholder;
         public string Length => FormatLength(track.Duration);
-        public IEnumerable<BitmapSource?> Stars => Enumerable.Range(1, 5).Select(i =>
-            WmpStarSprites.GetStarSprite(i <= track.Rating ? WmpStarSpriteState.UserFilled : WmpStarSpriteState.Empty));
+        public int Rating
+        {
+            get => track.Rating;
+            set => rate(this, value);
+        }
         public event PropertyChangedEventHandler? PropertyChanged;
         public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
@@ -40,7 +41,7 @@ public partial class BurningWindow
 
     private void InitializeLibrary()
     {
-        TrackStars.RatingSelected += n => { _draft.Rating = TrackStars.UserRating = n; UpdateDirtyState(); };
+        TrackStars.RatingSelected += SetTrackRating;
         AlbumStars.RatingSelected += n => { _draft.AlbumRating = AlbumStars.UserRating = n; UpdateDirtyState(); };
         ArtistStars.RatingSelected += n => { _draft.ArtistRating = ArtistStars.UserRating = n; UpdateDirtyState(); };
         LoadOptions();
@@ -49,31 +50,30 @@ public partial class BurningWindow
         RatingSummary.Visibility = Visibility.Visible;
         PreviewStars.RatingSelected += n =>
         {
-            if (EditingDisc) _draft.AlbumRating = AlbumStars.UserRating = n;
-            else _draft.Rating = TrackStars.UserRating = n;
-            UpdateDirtyState();
+            if (EditingDisc)
+            {
+                _draft.AlbumRating = AlbumStars.UserRating = n;
+                UpdateDirtyState();
+            }
+            else SetTrackRating(n);
         };
         Width = Math.Clamp(SystemParameters.WorkArea.Width - 12, 850, MaxWidth);
         Height = Math.Clamp(SystemParameters.WorkArea.Height - 12, 600, MaxHeight);
-        LibraryColumn.Width = new GridLength((Width - 30) * .49);
-        Library.Visibility = Visibility.Visible;
+        // Both panes must use star sizing so GridSplitter constrains the
+        // drag against both minimum widths and keeps the total width fixed.
+        LibraryColumn.Width = new GridLength(55, GridUnitType.Star);
+        EditorColumn.Width = new GridLength(45, GridUnitType.Star);
+        LibraryColumn.MinWidth = 255;
+        EditorColumn.MinWidth = 420;
+        EditorTabs.Margin = new Thickness(8, 12, 14, 8);
+        Library.Visibility = PaneSplitter.Visibility = IndividualArtwork.Visibility = Visibility.Visible;
         ReplaceSongButton.Visibility = Visibility.Collapsed;
         SaveButton.Content = "Burn CD";
         TrackNumberBox.IsReadOnly = TrackTotalBox.IsReadOnly = true;
         TrackNumbers.ToolTip = "Use Move up and Move down to change the track order.";
-        _rows = _disc.Tracks.Select(t => new TrackRow(t, _placeholderArtwork)).ToArray();
-        var view = new ListCollectionView(_rows);
-        view.SortDescriptions.Add(new SortDescription(nameof(TrackRow.Number), ListSortDirection.Ascending));
-        TrackList.ItemsSource = view;
-        TrackList.Items.Filter = item =>
-        {
-            var track = ((TrackRow)item).Track;
-            var query = SearchBox.Text.Trim();
-            return query.Length == 0 || new[] { track.Title, track.Artist, track.Album, track.Genre, Path.GetFileName(track.SourcePath) }
-                .Any(value => value.Contains(query, StringComparison.CurrentCultureIgnoreCase));
-        };
-        TrackList.Columns[0].SortDirection = ListSortDirection.Ascending;
-        RefreshList();
+        _rows = _disc.Tracks.Select(t => new TrackRow(t, _placeholderArtwork, RateRow)).ToArray();
+        TrackList.ItemsSource = new ListCollectionView(_rows);
+        SortTracks(NumberHeader, ListSortDirection.Ascending);
     }
 
     private void LoadEditorContext()
@@ -93,7 +93,10 @@ public partial class BurningWindow
         ArtistLabel.Text = EditingDisc ? "Album artist" : "Artist";
         DiscTip.Visibility = EditingDisc ? Visibility.Visible : Visibility.Collapsed;
         FetchButton.Content = EditingDisc ? "Fetch all tracks" : "Fetch song data";
-        DiscButton.Background = EditingDisc ? new SolidColorBrush(Color.FromRgb(192, 225, 251)) : Brushes.Transparent;
+        DiscButton.IsEnabled = !EditingDisc;
+        MoveUp.IsEnabled = !EditingDisc && _draft != _disc.Tracks[0];
+        MoveDown.IsEnabled = !EditingDisc && _draft != _disc.Tracks[^1];
+        UpdateArtworkAccess();
         RefreshDiscSummary();
     }
 
@@ -104,8 +107,16 @@ public partial class BurningWindow
         DiscThumbnail.Source = cd.CoverArtwork?.Preview ?? _placeholderArtwork;
         DiscName.Text = cd.Album.Length > 0 ? cd.Album : "My CD";
         DiscSummary.Text = $"{_disc.Tracks.Count} tracks   •   {FormatLength(cd.Duration)}   •   {cd.Artist}";
-        MoveUp.IsEnabled = !EditingDisc && _draft != _disc.Tracks[0];
-        MoveDown.IsEnabled = !EditingDisc && _draft != _disc.Tracks[^1];
+    }
+
+    private bool CanEditArtwork => _disc == null || EditingDisc || IndividualArtwork.IsChecked == true;
+
+    private void UpdateArtworkAccess()
+    {
+        if (!CanEditArtwork && ArtworkTab.IsSelected) EditorTabs.SelectedIndex = 0;
+        ArtworkTab.IsEnabled = CanEditArtwork;
+        ArtworkTab.ToolTip = CanEditArtwork ? null : "Enable individual track artwork in Options.";
+        JewelPreview.IsEnabled = CanEditArtwork && !_isBusy;
     }
 
     private void SyncLibrary()
@@ -129,24 +140,26 @@ public partial class BurningWindow
             if (EditingDisc || row.Track == _draft) row.Refresh();
     }
 
-    private void RefreshList()
+    private void RefreshList(SortDescription? sort = null)
     {
         if (_disc == null) return;
         _refreshing = true;
         try
         {
-            ((ListCollectionView)TrackList.ItemsSource).Refresh();
+            var view = (ListCollectionView)TrackList.ItemsSource;
+            if (sort.HasValue)
+            {
+                using (view.DeferRefresh())
+                {
+                    view.SortDescriptions.Clear();
+                    view.SortDescriptions.Add(sort.Value);
+                }
+            }
+            else view.Refresh();
             var current = _rows.FirstOrDefault(r => r.Track == _draft);
-            TrackList.SelectedItem = current != null && TrackList.Items.Contains(current) ? current : null;
-            MatchCount.Text = $"{TrackList.Items.Count} of {_rows.Length} tracks";
+            TrackList.SelectedItem = current;
         }
         finally { _refreshing = false; }
-    }
-
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        RefreshList();
     }
 
     private async void DiscButton_Click(object sender, RoutedEventArgs e)
@@ -164,24 +177,54 @@ public partial class BurningWindow
         await RefreshArtworkUiAsync();
     }
 
+    private GridViewColumnHeader? _sortHeader;
+    private ListSortDirection _sortDirection;
+
+    private void TrackHeader_Click(object sender, RoutedEventArgs e)
+    {
+        var header = (GridViewColumnHeader)sender;
+        var descending = _sortHeader == header && _sortDirection == ListSortDirection.Ascending;
+        SortTracks(header, descending ? ListSortDirection.Descending : ListSortDirection.Ascending);
+    }
+
+    private void SortTracks(GridViewColumnHeader header, ListSortDirection direction)
+    {
+        if (_sortHeader != null) _sortHeader.ContentStringFormat = null;
+        _sortHeader = header;
+        _sortDirection = direction;
+        header.ContentStringFormat = direction == ListSortDirection.Ascending ? "{0} ↑" : "{0} ↓";
+        RefreshList(new SortDescription((string)header.Tag, direction));
+    }
+
     private void MoveTrack_Click(object sender, RoutedEventArgs e)
     {
-        if (_disc == null || EditingDisc) return;
-        _disc.Move(_draft, sender == MoveUp ? -1 : 1);
+        if (_isBusy || _disc == null || TrackList.SelectedItem is not TrackRow row) return;
+        var offset = sender == MoveUp ? -1 : 1;
+        if (!_disc.MoveTo(row.Track, row.Number - 1 + offset)) return;
         _discChanged = true;
-        LoadDraftIntoEditor(_draft);
-        foreach (var row in _rows) row.Refresh();
-        TrackList.Items.SortDescriptions.Clear();
-        foreach (var column in TrackList.Columns) column.SortDirection = null;
-        TrackList.Items.SortDescriptions.Add(new SortDescription(nameof(TrackRow.Number), ListSortDirection.Ascending));
-        TrackList.Columns[0].SortDirection = ListSortDirection.Ascending;
-        RefreshList();
-        if (TrackList.SelectedItem != null) TrackList.ScrollIntoView(TrackList.SelectedItem);
+        LoadDraftIntoEditor(row.Track);
+        foreach (var item in _rows) item.Refresh();
+        SortTracks(NumberHeader, ListSortDirection.Ascending);
+        TrackList.ScrollIntoView(row);
+    }
+
+    private void SetTrackRating(int stars)
+    {
+        _draft.Rating = TrackStars.UserRating = stars;
+        UpdateDirtyState();
+    }
+
+    private void RateRow(TrackRow row, int stars)
+    {
+        if (_isBusy) return;
+        // The picker consumes the mouse click before the ListView sees it.
+        TrackList.SelectedItem = row;
+        SetTrackRating(stars);
     }
 
     private async void SharedArtwork_Click(object sender, RoutedEventArgs e)
     {
-        if (_disc == null || EditingDisc) return;
+        if (_disc == null || EditingDisc || !CanEditArtwork) return;
         _disc.SetSharedArtwork(_draft, SharedArtwork.IsChecked == true);
         _discChanged = true;
         LoadDraftIntoEditor(_draft);

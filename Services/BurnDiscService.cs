@@ -49,7 +49,7 @@ internal static class BurnDiscService
                 return IsRegularFile(image, 32 * 1024 * 1024)
                     ? ImageArtworkLoader.Load(File.ReadAllBytes(image), default) : null;
             }
-            var cover = ReadImage("Folder.png");
+            var cover = ReadImage("Folder.png") is { } image ? ImageArtworkLoader.CropCover(image) : null;
             var print = ReadImage("Disc.png");
             var cd = disc.Details;
             cd.Album = saved.Album;

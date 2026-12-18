@@ -1369,7 +1369,8 @@ public partial class MainWindow : Window
                             if (files.Length > 1)
                             {
                                 track.CoverArtwork = Reuse(track.CoverArtwork);
-                                track.CoverArtworkOriginalData = track.CoverArtwork?.Data;
+                                if (!track.CoverArtworkWasCropped)
+                                    track.CoverArtworkOriginalData = track.CoverArtwork?.Data;
                                 track.DiscArtwork = Reuse(track.DiscArtwork);
                             }
                             tracks.Add(track);

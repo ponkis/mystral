@@ -33,6 +33,7 @@ public sealed class BurnTrackDraft
     public TimeSpan Duration { get; init; }
     public ArtworkAsset? CoverArtwork { get; set; }
     public ArtworkAsset? DiscArtwork { get; set; }
+    internal bool CoverArtworkWasCropped { get; init; }
     internal bool CoverArtworkChanged { get; set; }
     internal bool DiscArtworkChanged { get; set; }
     internal bool LyricsChanged { get; set; }

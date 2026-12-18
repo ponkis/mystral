@@ -197,8 +197,11 @@ For packaged development builds:
 ## Burn Editor
 
 - Choose multiple audio files with Burn, then try Burn folder… from both More and the tray. Check that subfolders and non-audio files are ignored. Decline and then accept skipping a damaged audio file. Verify a single valid track still opens the original editor.
-- Edit the CD album, album artist, year, genre and artwork. Check individual artists and lyrics, customize one track's artwork and switch rows. Confirm CD artwork changes leave that track alone. Try a compilation from different albums.
-- Search by artist and filename, clear the search, sort by length and rating, then move a track. Check that only the move changes track numbers. Set and clear stars, then switch between tracks and Edit CD.
+- Compare the track list with Settings → History. Check the matching headers, white list and scrollbars. Drag the blank gap between panes all the way in both directions. Check each editor tab, the window margins and the list's horizontal scrollbar at the limits. Single-song mode should have no divider.
+- Edit the CD album, album artist, year, genre and artwork. Switch from CD artwork to a track. Check that the track Artwork tab and header upload are disabled by default. Enable Options → Allow individual track artwork, customize one song and reopen to verify persistence. Turn it off again and confirm existing exceptions survive. CD artwork and single-file editing should still work.
+- Import wide and tall covers, including a square image with transparent top and bottom padding. Check the centered square crop in the jewel case, saved front cover and Folder.png. Check that disc artwork and the original files stay unchanged.
+- Sort by length and rating. Confirm sorting and dragging rows leave playback order unchanged. Use Move up and Move down to change the selected song's track number, restore playback order and retain edits. Check the first and last button states and saved playlist.
+- Hover over a different row's stars, then move away to cancel the preview. Click to select and rate that track, check the header and Ratings tab, and click the same star again to clear it. Scroll away and back to check that each rating stays with its song.
 - In Options, test automatic retrieval off, missing information only, and overwrite. Reopen after each change. Check that unavailable fields and skipped tracks retain their data. Cancel Fetch all tracks midway and verify the editor is usable.
 - Burn CD twice to the same parent. Confirm each new folder has a playable relative playlist, a metadata file, the selected art and all tracks in the chosen order. Reopen with Burn folder… and check ratings and independent art. Cancel a burn halfway through and verify no partial CD or original-file changes.
 
