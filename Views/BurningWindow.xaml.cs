@@ -40,15 +40,17 @@ public partial class BurningWindow : GlassToolWindow
     private bool _isDiscUploadTilePointerDown;
     private BitmapSource? _lastArtworkTintSource;
 
-    public BurningWindow(
-        BurnTrackDraft draft,
+    internal BurningWindow(
+        BurnTrackDraft track,
+        BurnDisc? disc,
         AudioTagService audioTagService,
         ImageArtworkLoader artworkLoader,
         AppSettingsService settingsService,
         GlobeConnectionService globeConnectionService)
         : base(settingsService)
     {
-        _draft = draft;
+        _disc = disc;
+        _draft = disc?.Details ?? track;
         _audioTagService = audioTagService;
         _artworkLoader = artworkLoader;
         _globeConnectionService = globeConnectionService;
@@ -57,7 +59,8 @@ public partial class BurningWindow : GlassToolWindow
 
         InitializeComponent();
         InitializeGlassPresentation(RootCard, WindowScale);
-        LoadDraftIntoEditor(draft);
+        InitializeLibrary();
+        LoadDraftIntoEditor(_draft);
     }
 
     internal event EventHandler? PresentationChanged;
@@ -68,7 +71,7 @@ public partial class BurningWindow : GlassToolWindow
 
     internal event EventHandler? CloseRequestCanceled;
 
-    internal string PresentationTitle => TitleBox.Text.Trim();
+    internal string PresentationTitle => EditingDisc ? DiscName.Text : TitleBox.Text.Trim();
 
     internal string PresentationArtist => ArtistBox.Text.Trim();
 
@@ -91,6 +94,7 @@ public partial class BurningWindow : GlassToolWindow
         if (!IsClosed && !IsClosingOrClosed)
         {
             _burnHelpService.TryShowFirstTimeWelcome(SettingsService);
+            await FetchOnImportAsync();
         }
     }
 
@@ -437,7 +441,7 @@ public partial class BurningWindow : GlassToolWindow
             Title = "Choose an audio file to burn to a CD",
             CheckFileExists = true,
             Multiselect = false,
-            Filter = "Audio files|*.mp3;*.mp2;*.mp1;*.flac;*.m4a;*.m4b;*.aac;*.ogg;*.oga;*.opus;*.wav;*.aif;*.aiff;*.wma;*.asf;*.ape;*.wv;*.mpc;*.mpp;*.webm;*.dsf;*.aa;*.aax|All files|*.*"
+            Filter = BurnDiscService.Filter
         };
         if (dialog.ShowDialog(this) != true)
         {
@@ -481,9 +485,11 @@ public partial class BurningWindow : GlassToolWindow
             return;
         }
 
+        _baselines.Clear();
         LoadDraftIntoEditor(replacement);
         await RefreshArtworkUiAsync();
         TrackReplaced?.Invoke(this, EventArgs.Empty);
+        await FetchOnImportAsync();
     }
 
     private async void FetchButton_Click(object sender, RoutedEventArgs e)
@@ -494,6 +500,11 @@ public partial class BurningWindow : GlassToolWindow
         }
 
         SyncDraftFromForm();
+        if (EditingDisc)
+        {
+            await FetchCollectionAsync(automatic: false);
+            return;
+        }
         var lookupQuery = MusicBrainzTrackQuery.FromDraft(_draft);
         if (!MusicBrainzService.HasSufficientLookupCriteria(lookupQuery))
         {
@@ -505,27 +516,10 @@ public partial class BurningWindow : GlassToolWindow
             return;
         }
 
-        var lookupTitle = _draft.Title;
-        var lookupArtist = _draft.Artist;
-        var lookupAlbum = _draft.Album;
-        var lyricsProvider = SettingsService.Settings.Behavior.BurnLyricsProvider;
-        var (useMusicBrainzRefinement, targetLyricsProvider, providerLabel) = ResolveBurnLyricsStrategy(lyricsProvider);
-
         BeginOperation();
         var cancellationToken = _operationCts!.Token;
-        // A lost connection can stall each request until its own timeout and
-        // retries stack up, so the whole fetch gets one overall deadline.
-        using var fetchDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        fetchDeadline.CancelAfter(TimeSpan.FromSeconds(90));
-        var fetchToken = fetchDeadline.Token;
         SetBusy(true);
-        MusicBrainzTrackData? result = null;
-        LyricsResult? lyricsResult = null;
-        ArtworkAsset? fetchedCover = null;
-        ArtworkAsset? fetchedDisc = null;
-        Exception? metadataError = null;
-        Exception? lyricsError = null;
-        var wasCanceled = false;
+        Lookup? lookup = null;
         var progressWindow = new OperationProgressWindow(
             this,
             "Fetch song data",
@@ -537,94 +531,16 @@ public partial class BurningWindow : GlassToolWindow
             progressBrush: Brushes.LightSeaGreen);
         progressWindow.ContentRendered += async (_, _) =>
         {
-            Task<LyricsResult>? directLyricsTask = !useMusicBrainzRefinement
-                && !string.IsNullOrWhiteSpace(lookupTitle)
-                ? _lyricsService.GetLyricsAsync(
-                    lookupTitle,
-                    lookupArtist,
-                    lookupAlbum,
-                    _draft.Duration,
-                    targetLyricsProvider,
-                    fetchToken)
-                : null;
-            try
-            {
-                result = await _musicBrainzService.FetchTrackDataAsync(
-                    lookupQuery,
-                    fetchToken);
-                if (result?.CoverArtwork is { Length: > 0 } coverBytes)
-                {
-                    fetchedCover = await TryLoadFetchedArtworkAsync(coverBytes, fetchToken);
-                }
-
-                if (result?.DiscArtwork is { Length: > 0 } discBytes)
-                {
-                    fetchedDisc = await TryLoadFetchedArtworkAsync(discBytes, fetchToken);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                wasCanceled = true;
-            }
-            catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
-            {
-                wasCanceled = true;
-            }
-            catch (Exception ex)
-            {
-                metadataError = CreateFetchConnectionError("MusicBrainz", ex);
-            }
-
-            try
-            {
-                if (directLyricsTask is not null)
-                {
-                    lyricsResult = await directLyricsTask;
-                }
-                else if (!fetchToken.IsCancellationRequested)
-                {
-                    var lyricsTitle = useMusicBrainzRefinement
-                        ? PreferFetched(result?.Title, lookupTitle)
-                        : PreferFetched(lookupTitle, result?.Title ?? string.Empty);
-                    if (!string.IsNullOrWhiteSpace(lyricsTitle))
-                    {
-                        var lyricsArtist = useMusicBrainzRefinement
-                            ? PreferFetched(result?.Artist, lookupArtist)
-                            : PreferFetched(lookupArtist, result?.Artist ?? string.Empty);
-                        var lyricsAlbum = useMusicBrainzRefinement
-                            ? PreferFetched(result?.Album, lookupAlbum)
-                            : PreferFetched(lookupAlbum, result?.Album ?? string.Empty);
-                        lyricsResult = await _lyricsService.GetLyricsAsync(
-                            lyricsTitle,
-                            lyricsArtist,
-                            lyricsAlbum,
-                            _draft.Duration,
-                            targetLyricsProvider,
-                            fetchToken);
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                wasCanceled = true;
-            }
-            catch (ObjectDisposedException) when (cancellationToken.IsCancellationRequested)
-            {
-                wasCanceled = true;
-            }
-            catch (Exception ex)
-            {
-                lyricsError = CreateFetchConnectionError(providerLabel, ex);
-            }
-            finally
-            {
-                progressWindow.CloseOperationWindow();
-            }
+            try { lookup = await LookupAsync(_draft, lookupQuery, cancellationToken); }
+            catch (Exception ex) { AppDialogWindow.ShowWarning(this, "Could not fetch song data", ex.Message); }
+            finally { progressWindow.CloseOperationWindow(); }
         };
 
         try
         {
             progressWindow.ShowDialog();
+            if (lookup == null) return;
+            var (result, lyricsResult, fetchedCover, fetchedDisc, metadataError, lyricsError, wasCanceled, providerLabel) = lookup;
             metadataError ??= progressWindow.CancellationError;
             if (wasCanceled)
             {
@@ -765,6 +681,7 @@ public partial class BurningWindow : GlassToolWindow
         }
 
         SyncDraftFromForm();
+        if (_disc != null) return await SaveDiscAsync();
         try
         {
             AudioTagService.ValidateDraft(_draft);
@@ -895,6 +812,7 @@ public partial class BurningWindow : GlassToolWindow
         GlobeBurnShareRequest shareRequest,
         bool showSuccess)
     {
+        var location = _savedFolder == null ? "" : $"\n\nSaved to {_savedFolder}";
         var globeState = _globeConnectionService.State;
         var isLinked = globeState.IsLinked;
         var canShare = globeState.CanShare;
@@ -926,7 +844,7 @@ public partial class BurningWindow : GlassToolWindow
                 ShowSharedToGlobeConfirmation(
                     autoShareResult,
                     "Burn complete",
-                    "Successfully burned and shared to your globe profile!");
+                    "Successfully burned and shared to your globe profile!" + location);
             }
             return;
         }
@@ -941,7 +859,7 @@ public partial class BurningWindow : GlassToolWindow
             AppDialogWindow.ShowWarning(
                 this,
                 "Burn complete — sharing unavailable",
-                "Your CD has been burned! globe is unavailable right now, so sharing is temporarily disabled.");
+                "Your CD has been burned! globe is unavailable right now, so sharing is temporarily disabled." + location);
             return;
         }
 
@@ -950,7 +868,7 @@ public partial class BurningWindow : GlassToolWindow
             var share = AppDialogWindow.ShowAction(
                 this,
                 "Burn complete",
-                "Your CD has been burned!",
+                "Your CD has been burned!" + location,
                 "Share to globe");
             if (share)
             {
@@ -969,7 +887,7 @@ public partial class BurningWindow : GlassToolWindow
         var link = AppDialogWindow.ShowAction(
             this,
             "Burn complete",
-            "Your CD has been burned!",
+            "Your CD has been burned!" + location,
             "Link your account to share to the internet");
         if (link && Application.Current.MainWindow is MainWindow mainWindow)
         {
@@ -1042,8 +960,11 @@ public partial class BurningWindow : GlassToolWindow
         SetIfPresent(AlbumBox, result.Album);
         SetIfPresent(GenreBox, result.Genre);
         SetIfPresent(YearBox, result.Year);
-        SetIfPresent(TrackNumberBox, result.TrackNumber);
-        SetIfPresent(TrackTotalBox, result.TrackTotal);
+        if (_disc == null)
+        {
+            SetIfPresent(TrackNumberBox, result.TrackNumber);
+            SetIfPresent(TrackTotalBox, result.TrackTotal);
+        }
         SyncDraftFromForm();
     }
 
@@ -1242,11 +1163,13 @@ public partial class BurningWindow : GlassToolWindow
             NormalizeLyricsText(draft.SynchronizedLyrics));
         _coverArtworkHash = HashArtwork(draft.CoverArtwork);
         _discArtworkHash = HashArtwork(draft.DiscArtwork);
+        LoadEditorContext();
         _isInitialized = true;
         SyncDraftFromForm();
         UpdatePreviewText();
         ApplyArtworkTint(draft.CoverArtwork?.Preview);
-        _baselineState = CaptureEditorState();
+        _baselineState = _baselines.TryGetValue(draft, out var baseline) ? baseline : CaptureEditorState();
+        _baselines[draft] = _baselineState;
         UpdateDirtyState();
         PresentationChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1273,9 +1196,11 @@ public partial class BurningWindow : GlassToolWindow
 
     private void UpdatePreviewText()
     {
-        SetPreviewField(PreviewTitleText, TitleBox.Text);
+        SetPreviewField(PreviewTitleText, EditingDisc
+            ? (AlbumBox.Text.Trim().Length == 0 ? "My CD" : AlbumBox.Text) : TitleBox.Text);
         SetPreviewField(PreviewArtistText, ArtistBox.Text);
-        SetPreviewField(PreviewAlbumText, AlbumBox.Text);
+        SetPreviewField(PreviewAlbumText, EditingDisc
+            ? $"{_disc!.Tracks.Count} tracks   •   {FormatLength(_draft.Duration)}" : AlbumBox.Text);
     }
 
     private static void SetPreviewField(MarqueeText textBlock, string value)
@@ -1292,7 +1217,9 @@ public partial class BurningWindow : GlassToolWindow
         CoverUploadImage.Source = coverPreview;
         BlurredCoverImage.Source = cover;
         ApplyArtworkTint(cover);
-        await DiscArtworkPreview.SetArtworkAsync(_draft.DiscArtwork?.Preview);
+        var selected = _draft;
+        await DiscArtworkPreview.SetArtworkAsync(selected.DiscArtwork?.Preview);
+        if (_draft != selected) return;
         await JewelPreview.SetArtworkAsync(
             coverPreview,
             _draft.DiscArtwork?.Preview ?? _defaultDiscArtwork);
@@ -1306,8 +1233,9 @@ public partial class BurningWindow : GlassToolWindow
             return;
         }
 
+        SyncLibrary();
         var current = CaptureEditorState();
-        _hasUnsavedChanges = current != _baselineState;
+        _hasUnsavedChanges = _discChanged || current != _baselineState;
         _draft.CoverArtworkChanged = !string.Equals(
             current.CoverArtworkHash,
             _baselineState.CoverArtworkHash,
@@ -1340,7 +1268,8 @@ public partial class BurningWindow : GlassToolWindow
             NormalizeLyricsText(UnsynchronizedLyricsBox.Text),
             NormalizeLyricsText(SynchronizedLyricsBox.Text),
             _coverArtworkHash,
-            _discArtworkHash);
+            _discArtworkHash,
+            _draft.Rating, _draft.AlbumRating, _draft.ArtistRating);
     }
 
     private static string NormalizeLyricsText(string? value)
@@ -1355,7 +1284,7 @@ public partial class BurningWindow : GlassToolWindow
     private void UpdateDirtyStatus()
     {
         DirtyStatusText.Text = _hasUnsavedChanges ? "Unsaved changes" : string.Empty;
-        SaveButton.IsEnabled = _hasUnsavedChanges && !_isBusy;
+        SaveButton.IsEnabled = (_disc != null || _hasUnsavedChanges) && !_isBusy;
     }
 
     private static string? HashArtwork(ArtworkAsset? artwork)
@@ -1397,6 +1326,7 @@ public partial class BurningWindow : GlassToolWindow
     private void SetBusy(bool isBusy)
     {
         _isBusy = isBusy;
+        RatingSummary.IsEnabled = Library.IsEnabled = !isBusy;
         FetchButton.IsEnabled = !isBusy;
         ReplaceSongButton.IsEnabled = !isBusy;
         EditorTabs.IsEnabled = !isBusy;
@@ -1419,5 +1349,8 @@ public partial class BurningWindow : GlassToolWindow
         string UnsynchronizedLyrics,
         string SynchronizedLyrics,
         string? CoverArtworkHash,
-        string? DiscArtworkHash);
+        string? DiscArtworkHash,
+        int Rating,
+        int AlbumRating,
+        int ArtistRating);
 }

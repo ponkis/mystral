@@ -196,6 +196,12 @@ For packaged development builds:
 
 ## Burn Editor
 
+- Choose multiple audio files with Burn, then try Burn folder… from both More and the tray. Check that subfolders and non-audio files are ignored. Decline and then accept skipping a damaged audio file. Verify a single valid track still opens the original editor.
+- Edit the CD album, album artist, year, genre and artwork. Check individual artists and lyrics, customize one track's artwork and switch rows. Confirm CD artwork changes leave that track alone. Try a compilation from different albums.
+- Search by artist and filename, clear the search, sort by length and rating, then move a track. Check that only the move changes track numbers. Set and clear stars, then switch between tracks and Edit CD.
+- In Options, test automatic retrieval off, missing information only, and overwrite. Reopen after each change. Check that unavailable fields and skipped tracks retain their data. Cancel Fetch all tracks midway and verify the editor is usable.
+- Burn CD twice to the same parent. Confirm each new folder has a playable relative playlist, a metadata file, the selected art and all tracks in the chosen order. Reopen with Burn folder… and check ratings and independent art. Cancel a burn halfway through and verify no partial CD or original-file changes.
+
 - Open Burn Mode for the first time (with `HasSeenBurnWelcomeGuide` unset/false) and confirm the native Microsoft HTML Help window (`Mystral Burn Guide`) opens automatically with working Contents, Index, Search, and topic navigation while active playback/scrobbling continues uninterrupted. Close and reopen Burn Mode (and restart Mystral) to confirm it does not auto-open a second time, then press `F1` in the Burn Editor to confirm it reopens the guide on demand.
 - Open an audio file that already contains plain and synchronized lyrics; confirm both fields appear in the Lyrics tab without changing the source file.
 - Test multi-field lookup precision: enter an album, year, track number, and track total for a song that has multiple releases/reissues (for example, original studio album vs. deluxe reissue) and click `Fetch song data`; confirm the matching edition's year, track numbering, and artwork are chosen. Clear the Title and search with Artist + Album + Track # (titleless lookup) to confirm Mystral still resolves the title, metadata, artwork, and lyrics.

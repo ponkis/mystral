@@ -15,6 +15,13 @@ public sealed class BurnTrackDraft
     public required string SourcePath { get; init; }
     public string Title { get; set; } = string.Empty;
     public string Artist { get; set; } = string.Empty;
+    public string AlbumArtist { get; set; } = string.Empty;
+    public int Rating { get; set; }
+    public int ArtistRating { get; set; }
+    public int AlbumRating { get; set; }
+    internal int OriginalRating { get; init; }
+    internal BurnTrackDraft Copy() => (BurnTrackDraft)MemberwiseClone();
+
     public string Genre { get; set; } = string.Empty;
     public string Year { get; set; } = string.Empty;
     public string Album { get; set; } = string.Empty;
@@ -30,5 +37,5 @@ public sealed class BurnTrackDraft
     internal bool DiscArtworkChanged { get; set; }
     internal bool LyricsChanged { get; set; }
     internal ATL.PictureInfo.PIC_TYPE? CoverArtworkOriginalType { get; init; }
-    internal byte[]? CoverArtworkOriginalData { get; init; }
+    internal byte[]? CoverArtworkOriginalData { get; set; }
 }

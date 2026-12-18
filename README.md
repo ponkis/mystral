@@ -281,7 +281,31 @@ simple initials tile with the artist name.
 
 ## Burn Editor
 
-The burn editor always writes a separate copy of the selected audio file. It can
+Use **Burn** to select one or more files, or **Burn folder…** from More or
+the tray to load the audio files directly inside a folder. One track opens the
+single-song editor. With 2–999 tracks, the editor opens a CD with a searchable
+burn list. You can skip unreadable files after reviewing the import warning.
+
+- **Edit CD** sets the album, album artist, year, genre and artwork. Editing a
+  shared field applies it to every track. Each song keeps its own artist.
+- Select a row to edit that song, its lyrics or its ratings. In **Artwork**,
+  clear **Use the CD cover and disc artwork** to restore the file's original art.
+  Tracks from different albums keep their individual art when available.
+- Search by title, artist, album, genre or filename. Column headers sort the
+  view. **Move up** and **Move down** change the playlist and track numbers.
+- **Burn CD** creates a new album folder under the location you choose. It
+  contains numbered copies, a relative `Play.m3u8` playlist, `Mystral.cd.json`
+  and, when available, `Folder.png` and `Disc.png`. Existing folders are left
+  intact. Reopen the folder with **Burn folder…** to edit another copy.
+- In **Ratings**, select one to five stars for a track, artist or album.
+  Click the current star to clear it. Native rating support varies by format.
+- In **Options**, enable **Retrieve additional information from the Internet**
+  to look up identifiable songs when opening or replacing files. It starts
+  off. Choose **Only add missing information** (default) or **Overwrite all
+  media information**. Only returned values replace existing data. Use
+  **Fetch all tracks** to run a search for the current CD.
+
+The burn editor always writes separate copies. It can
 edit track details, cover and disc artwork, plain lyrics, and synchronized lyrics
 in LRC format; the source audio is never modified. Synchronized lyrics use a
 native synchronized tag when the file's tagging format supports one and fall
@@ -349,7 +373,7 @@ The test suite covers the vital headless app logic:
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
-- burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), bundled HTML Help Burn Guide extraction and silent first-time tracking, lyric-tag round trips, and preservation of the source audio
+- CD folder export and reopening, rating and artwork round trips, editor filtering and track order, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), bundled HTML Help Burn Guide extraction and silent first-time tracking, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
@@ -381,7 +405,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>2.5.2</VersionPrefix>
+<VersionPrefix>3.0.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

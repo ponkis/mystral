@@ -752,6 +752,8 @@ public partial class SettingsWindow : Window
                     4 => BurnLyricsProvider.Lrclib,
                     _ => BurnLyricsProvider.MusicBrainzAssisted
                 },
+                AutomaticallyFetchBurnData = _settingsService.Settings.Behavior.AutomaticallyFetchBurnData,
+                OverwriteBurnData = _settingsService.Settings.Behavior.OverwriteBurnData,
                 HasSeenBurnWelcomeGuide = _settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide
             },
             Appearance = new AppearanceSettings

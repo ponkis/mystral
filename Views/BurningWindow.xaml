@@ -10,8 +10,8 @@
         Height="560"
         MinWidth="650"
         MinHeight="560"
-        MaxWidth="650"
-        MaxHeight="560"
+        MaxWidth="1160"
+        MaxHeight="710"
         ResizeMode="NoResize"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -246,6 +246,7 @@
                                 <ColumnDefinition Width="160" />
                                 <ColumnDefinition Width="16" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
                              <controls:JewelCasePreview x:Name="JewelPreview"
@@ -274,11 +275,138 @@
                                                       Foreground="#DDE7E1"
                                                       Effect="{StaticResource TextShadow}" />
                             </StackPanel>
+                            <StackPanel x:Name="RatingSummary" Grid.Column="3" Margin="24,0,8,0" VerticalAlignment="Center"
+                                        Visibility="Collapsed">
+                                <TextBlock x:Name="SelectionLabel" Foreground="#FCFEFC" FontSize="13" FontWeight="SemiBold"
+                                           HorizontalAlignment="Right" Effect="{StaticResource TextShadow}" Margin="0,0,0,6"/>
+                                <controls:WmpStarRating x:Name="PreviewStars" HorizontalAlignment="Right" StarScale="1.6"/>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="LibraryColumn" Width="0" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="Library" Visibility="Collapsed" BorderBrush="#96ADC5" BorderThickness="0,1,1,0">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0.35,1">
+                                    <GradientStop Color="#FFFFFF" Offset="0" />
+                                    <GradientStop Color="#EDF5FC" Offset="0.48" />
+                                    <GradientStop Color="#D8E9F6" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <DockPanel>
+                                <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="#A8BCD5" Padding="9,5">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#FCFDFF" Offset="0"/>
+                                            <GradientStop Color="#E8F1FB" Offset=".48"/>
+                                            <GradientStop Color="#D5E4F5" Offset=".5"/>
+                                            <GradientStop Color="#ECF4FB" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <DockPanel>
+                                        <TextBlock Text="Burn list" FontWeight="SemiBold" Foreground="#194875" VerticalAlignment="Center"/>
+                                        <Grid Width="176" HorizontalAlignment="Right">
+                                            <TextBox x:Name="SearchBox" Height="23" Padding="5,0,23,0" VerticalContentAlignment="Center"
+                                                     TextChanged="SearchBox_TextChanged" AutomationProperties.Name="Search tracks"/>
+                                            <TextBlock x:Name="SearchHint" Text="Search" Foreground="#496684" FontStyle="Italic"
+                                                       Margin="6,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                            <Image Source="pack://siteoforigin:,,,/Resources/search.ico" Width="16" Height="16"
+                                                   HorizontalAlignment="Right" Margin="0,0,5,0" IsHitTestVisible="False"/>
+                                        </Grid>
+                                    </DockPanel>
+                                </Border>
+                                <Button x:Name="DiscButton" DockPanel.Dock="Top" Margin="8,7" Padding="7,5"
+                                        HorizontalContentAlignment="Stretch" Style="{StaticResource UploadTileStyle}"
+                                        Click="DiscButton_Click" ToolTip="Edit the whole CD">
+                                    <DockPanel>
+                                        <Border BorderBrush="#76889C" BorderThickness="1" Width="50" Height="50" Margin="0,0,12,0">
+                                            <Image x:Name="DiscThumbnail" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Border>
+                                        <TextBlock DockPanel.Dock="Right" Foreground="#13528D" VerticalAlignment="Center" Text="Edit CD  ›"/>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                            <TextBlock x:Name="DiscName" Foreground="#133F6B" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock x:Name="DiscSummary" Foreground="#476587" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                                <DockPanel DockPanel.Dock="Bottom" Margin="9,7">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="MoveUp" Content="Move up" Padding="9,2" Click="MoveTrack_Click" Margin="0,0,5,0"/>
+                                        <Button x:Name="MoveDown" Content="Move down" Padding="9,2" Click="MoveTrack_Click"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="MatchCount" Foreground="#335F87" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <DataGrid x:Name="TrackList" IsSynchronizedWithCurrentItem="False" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single"
+                                          HeadersVisibility="Column" BorderThickness="0,1" BorderBrush="#B7CDE2"
+                                          Background="Transparent" RowBackground="Transparent" RowHeight="26" ColumnHeaderHeight="23"
+                                          GridLinesVisibility="Vertical" VerticalGridLinesBrush="#C8DEEF" Foreground="#122C45"
+                                          CanUserReorderColumns="False" SelectionChanged="TrackList_SelectionChanged">
+                                    <DataGrid.Resources>
+                                        <Style TargetType="DataGridCell">
+                                            <Setter Property="BorderThickness" Value="0"/>
+                                            <Setter Property="Background" Value="Transparent"/>
+                                            <Setter Property="Foreground" Value="#122C45"/>
+                                        </Style>
+                                        <Style TargetType="DataGridRow">
+                                            <Setter Property="BorderThickness" Value="1"/>
+                                            <Setter Property="BorderBrush" Value="Transparent"/>
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#DDEFFC"/>
+                                                    <Setter Property="BorderBrush" Value="#A5D3F7"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="Background" Value="#C0E1FB"/>
+                                                    <Setter Property="BorderBrush" Value="#4799DF"/>
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                        <Style TargetType="DataGridColumnHeader">
+                                            <Setter Property="Padding" Value="5,0"/>
+                                            <Setter Property="Foreground" Value="#234F78"/>
+                                        </Style>
+                                        <Style x:Key="CellText" TargetType="TextBlock">
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                            <Setter Property="Margin" Value="5,0"/>
+                                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        </Style>
+                                    </DataGrid.Resources>
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="#" Width="38" Binding="{Binding Number}" ElementStyle="{StaticResource CellText}"/>
+                                        <DataGridTemplateColumn Header="Title" Width="1.55*" MinWidth="145" SortMemberPath="Title">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <DockPanel ToolTip="{Binding Track.SourcePath}">
+                                                        <Image Source="{Binding Cover}" Width="20" Height="20" Margin="4,0,0,0" Stretch="UniformToFill"/>
+                                                        <TextBlock Text="{Binding Title}" Style="{StaticResource CellText}"/>
+                                                    </DockPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="Artist" Width="*" MinWidth="87" Binding="{Binding Track.Artist}" ElementStyle="{StaticResource CellText}"/>
+                                        <DataGridTextColumn Header="Length" Width="63" Binding="{Binding Length}" SortMemberPath="Track.Duration" ElementStyle="{StaticResource CellText}"/>
+                                        <DataGridTemplateColumn Header="Rating" Width="79" SortMemberPath="Track.Rating">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <ItemsControl ItemsSource="{Binding Stars}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate><DataTemplate><Image Source="{Binding}" Width="13" Height="16"/></DataTemplate></ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="Album" Width="*" MinWidth="89" Binding="{Binding Track.Album}" ElementStyle="{StaticResource CellText}"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </Border>
+
                     <TabControl x:Name="EditorTabs"
-                                Grid.Row="2"
+                                Grid.Column="1"
                                 Margin="14,12,14,8">
                         <TabItem Header="Details">
                             <Border Padding="20,16">
@@ -296,9 +424,9 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock Grid.Row="0" Style="{StaticResource EditorLabelStyle}" Text="Title" />
+                                    <TextBlock x:Name="TitleLabel" Grid.Row="0" Style="{StaticResource EditorLabelStyle}" Text="Title" />
                                     <TextBox x:Name="TitleBox" Grid.Row="0" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxTitleLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
-                                    <TextBlock Grid.Row="1" Style="{StaticResource EditorLabelStyle}" Text="Artist" />
+                                    <TextBlock x:Name="ArtistLabel" Grid.Row="1" Style="{StaticResource EditorLabelStyle}" Text="Artist" />
                                     <TextBox x:Name="ArtistBox" Grid.Row="1" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxArtistLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
                                     <TextBlock Grid.Row="2" Style="{StaticResource EditorLabelStyle}" Text="Album" />
                                     <TextBox x:Name="AlbumBox" Grid.Row="2" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxAlbumLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
@@ -317,8 +445,8 @@
                                              PreviewTextInput="NumericTextBox_PreviewTextInput"
                                              DataObject.Pasting="NumericTextBox_Pasting"
                                              ToolTip="Four-digit year" />
-                                    <TextBlock Grid.Row="5" Margin="0,0,12,0" Style="{StaticResource EditorLabelStyle}" Text="Track" />
-                                    <StackPanel Grid.Row="5"
+                                    <TextBlock x:Name="TrackLabel" Grid.Row="5" Margin="0,0,12,0" Style="{StaticResource EditorLabelStyle}" Text="Track" />
+                                    <StackPanel x:Name="TrackNumbers" Grid.Row="5"
                                                 Grid.Column="1"
                                                 Orientation="Horizontal">
                                         <TextBox x:Name="TrackNumberBox"
@@ -342,12 +470,18 @@
                                                  PreviewTextInput="NumericTextBox_PreviewTextInput"
                                                  DataObject.Pasting="NumericTextBox_Pasting" />
                                     </StackPanel>
+                                    <TextBlock x:Name="DiscTip" Visibility="Collapsed" Grid.Row="5" Grid.Column="1" Margin="0,8,0,0"
+                                               TextWrapping="Wrap" Foreground="#395F81"
+                                               Text="Changes here apply to all tracks. Each song keeps its own artist. Select a track to customize it."/>
                                 </Grid>
                             </Border>
                         </TabItem>
 
                         <TabItem Header="Artwork">
-                            <Border Padding="18,16">
+                            <DockPanel Margin="18,6">
+                                <CheckBox x:Name="SharedArtwork" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,4"
+                                          Content="Use the CD cover and disc artwork" Click="SharedArtwork_Click"
+                                          ToolTip="Clear to restore this track’s original artwork. Uploading an image also makes this track independent."/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -479,10 +613,10 @@
                                         </Grid>
                                     </Border>
                                 </Grid>
-                            </Border>
+                            </DockPanel>
                         </TabItem>
 
-                        <TabItem Header="Lyrics">
+                        <TabItem x:Name="LyricsTab" Header="Lyrics">
                             <Grid Margin="14,10,14,12">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -532,7 +666,43 @@
                                 </TabControl>
                             </Grid>
                         </TabItem>
+                        <TabItem Header="Ratings">
+                            <StackPanel Margin="22,15">
+                                <TextBlock Foreground="#204F78" FontSize="14" Text="My ratings" Margin="0,0,0,9"/>
+                                <StackPanel x:Name="TrackRatingRow" Orientation="Horizontal" Margin="0,0,0,9">
+                                    <TextBlock Width="94" VerticalAlignment="Center" Text="Track"/>
+                                    <controls:WmpStarRating x:Name="TrackStars"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+                                    <TextBlock Width="94" VerticalAlignment="Center" Text="Artist"/>
+                                    <controls:WmpStarRating x:Name="ArtistStars"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
+                                    <TextBlock Width="94" VerticalAlignment="Center" Text="Album"/>
+                                    <controls:WmpStarRating x:Name="AlbumStars"/>
+                                </StackPanel>
+                                <TextBlock TextWrapping="Wrap" Foreground="#526679" Text="Click the current star to clear a rating. Changes are saved to your copies only."/>
+                                <Button x:Name="ImportRatings" Content="Get my ratings from globe" Margin="0,12,0,0" Padding="10,3"
+                                        HorizontalAlignment="Left" Click="ImportRatings_Click"/>
+                            </StackPanel>
+                        </TabItem>
+                        <TabItem Header="Options">
+                            <StackPanel Margin="18,16">
+                                <GroupBox Header="Automatic media information updates for files" Padding="8,9">
+                                    <StackPanel>
+                                        <CheckBox x:Name="AutoFetch" Content="Retrieve additional information from the Internet" Click="FetchOptions_Click"/>
+                                        <StackPanel Margin="24,4,0,0" IsEnabled="{Binding IsChecked, ElementName=AutoFetch}">
+                                            <RadioButton x:Name="MissingOnly" Margin="0,6" Content="Only add missing information" Click="FetchOptions_Click"/>
+                                            <RadioButton x:Name="Overwrite" Content="Overwrite all media information" Click="FetchOptions_Click"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </GroupBox>
+                                <TextBlock Margin="4,12" TextWrapping="Wrap" Foreground="#526679"
+                                           Text="This setting applies the next time you open or replace a song. Mystral looks up identifiable tracks, including your ratings when linked. Review changes before saving."/>
+                            </StackPanel>
+                        </TabItem>
                     </TabControl>
+                    </Grid>
 
                     <Border Grid.Row="3"
                             BorderBrush="#FFD0D0D0"

@@ -98,6 +98,9 @@ public sealed record class BehaviorSettings
 
     public PlayerLyricsProvider PlayerLyricsProvider { get; set; } = PlayerLyricsProvider.Auto;
 
+    public bool AutomaticallyFetchBurnData { get; set; }
+    public bool OverwriteBurnData { get; set; }
+
     public BurnLyricsProvider BurnLyricsProvider { get; set; } = BurnLyricsProvider.MusicBrainzAssisted;
 
     /// <summary>

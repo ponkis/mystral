@@ -55,7 +55,7 @@ internal sealed class OperationProgressWindow : Window
         Width = 430;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
-        Owner = owner;
+        if (owner.IsVisible) Owner = owner;
         WindowStartupLocation = owner.IsVisible
             ? WindowStartupLocation.CenterOwner
             : WindowStartupLocation.CenterScreen;
