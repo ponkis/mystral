@@ -43,6 +43,7 @@ internal static class Program
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
             ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
+            ("regular lyrics glow and highlight extend beyond the text", PlaybackPillTests.RegularLyricsGlow),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
             ("playback accent recolors blue while preserving gloss, transparency and mute red", PlaybackPillTests.TintsBlueControls),
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
@@ -2347,6 +2348,49 @@ static class PlaybackPillTests
         var shortDisplay = new System.Windows.Rect(-1200, 0, 1200, 500);
         Check.Equal(new System.Windows.Rect(-420, 0, 420, 500),
             MainWindow.GetLyricsBounds(new System.Windows.Point(-60, 480), true, shortDisplay));
+    }
+
+    public static void RegularLyricsGlow()
+    {
+        const int width = 310, height = 160, gutter = 22;
+        var stack = new System.Windows.Controls.StackPanel
+        {
+            Margin = new System.Windows.Thickness(gutter, 16, gutter, 132)
+        };
+        var viewer = new System.Windows.Controls.ScrollViewer
+        {
+            Content = stack,
+            HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Hidden
+        };
+        var visuals = new List<MainWindow.LyricVisual>();
+        var line = new LyricLine(TimeSpan.Zero, "Holding a note over two lines");
+        MainWindow.AddHighlightedLyricBlock(stack, new List<System.Windows.Controls.TextBlock>(), visuals,
+            line.Text, 22, 0.3, new System.Windows.Thickness(0, 13, 0, 13), Colors.White, line);
+        var visual = visuals.Single();
+        var text = visual.Karaoke!.Main;
+        text.Overlay.Visibility = System.Windows.Visibility.Visible;
+        text.Overlay.Opacity = 1;
+        text.Glow.BlurRadius = 17.6;
+        text.Glow.Opacity = 0.74;
+        viewer.Measure(new System.Windows.Size(width, height));
+        viewer.Arrange(new System.Windows.Rect(0, 0, width, height));
+        viewer.UpdateLayout();
+        Check.Equal((double)width, visual.Row.ActualWidth);
+        Check.Equal((double)gutter, text.Base.TranslatePoint(new System.Windows.Point(), viewer).X);
+
+        // With the band still hidden, only the karaoke glow can light the gutter.
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(viewer);
+        var pixels = new byte[width * height * 4];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        Check.True(Enumerable.Range(0, height).Any(y => pixels[(y * width + gutter - 4) * 4 + 3] > 0));
+        foreach (var layer in new[] { visual.FillLayer, visual.TopEdgeLayer, visual.BottomEdgeLayer })
+        {
+            Check.Equal((double)width, layer.ActualWidth);
+            Check.True(layer.OpacityMask is LinearGradientBrush fade
+                && fade.GradientStops.First().Color.A == 0 && fade.GradientStops.Last().Color.A == 0);
+        }
     }
 
     public static void TintsBlueControls()

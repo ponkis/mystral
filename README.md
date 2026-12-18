@@ -201,9 +201,11 @@ and per-category sizes, open the cache folder, or clear all or selected cache
 categories at any time. Clearing the cache never removes playback history,
 accounts, settings, or saved lyric timing offsets.
 
-Regular lyrics open on a separate glass card below the mini player's cover,
-track details, and timeline. The window buttons and playback pill fade away
-when the pointer leaves. Click the cover or the Lyrics button, or press
+Regular lyrics slide out from behind the mini player in a narrower glass
+drawer. The cover, track details, and timeline stay above it while the
+playback pill follows the drawer's bottom edge. The active line's glow and
+highlight fade into the side margins. The window buttons and playback pill
+fade away when the pointer leaves. Click the cover or the Lyrics button, or press
 `Escape`, to return to the previous player view.
 
 Synchronized lyric lines become seek targets when the active media session
@@ -398,7 +400,7 @@ The test suite covers the vital headless app logic:
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
-- regular lyrics window placement, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
+- regular lyrics placement and glow, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)

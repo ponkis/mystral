@@ -816,6 +816,7 @@
             </Border>
 
             <Border x:Name="ActionBar"
+                    RenderTransform="{Binding RenderTransform, ElementName=LyricsDrawer}"
                     Grid.Row="3"
                     Grid.Column="1"
                     Panel.ZIndex="5"
@@ -979,157 +980,174 @@
                 </Grid>
             </Border>
 
-            <!-- The media card and floating transport stay in the same window.
-                 Only the lyric sheet expands between them. -->
-            <Border x:Name="LyricsPanel"
-                    Grid.Row="2"
-                    Grid.Column="1"
-                    Margin="0,6,0,0"
-                    CornerRadius="9"
-                    BorderThickness="1"
-                    BorderBrush="{Binding BorderBrush, ElementName=PlayerCardBorder}"
-                    Background="{Binding Background, ElementName=PlayerCardBorder}"
-                    Visibility="Collapsed"
-                    Opacity="0"
-                    RenderTransformOrigin="0.5,0"
-                    Panel.ZIndex="35">
-                <Border.RenderTransform>
-                    <ScaleTransform x:Name="LyricsPanelScale" ScaleX="1" ScaleY="1" />
-                </Border.RenderTransform>
-                <Grid x:Name="LyricsSurface"
-                      ClipToBounds="True"
-                      SizeChanged="RoundedSurface_SizeChanged">
-                    <Image x:Name="LyricsArtImage"
-                           Stretch="UniformToFill"
-                           Opacity="0.34"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="LowQuality">
-                        <Image.CacheMode>
-                            <BitmapCache RenderAtScale="1" />
-                        </Image.CacheMode>
-                        <Image.Effect>
-                            <BlurEffect Radius="24"
-                                        KernelType="Gaussian" />
-                        </Image.Effect>
-                    </Image>
-
-                    <Border Opacity="0.72">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop x:Name="LyricsTintTopStop" Color="#C61A2022" Offset="0" />
-                                <GradientStop x:Name="LyricsTintMidStop" Color="#B8182024" Offset="0.48" />
-                                <GradientStop x:Name="LyricsTintBottomStop" Color="#D30E1215" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-
-                    <Border x:Name="LyricsGlassGlowOverlay"
-                            Opacity="0.24">
-                        <Border.Background>
-                            <RadialGradientBrush Center="0.32,0.95"
-                                                 GradientOrigin="0.32,0.95"
-                                                 RadiusX="0.82"
-                                                 RadiusY="0.54">
-                                <GradientStop Color="#92DDEEF2" Offset="0" />
-                                <GradientStop Color="#285D7478" Offset="0.45" />
-                                <GradientStop Color="#00000000" Offset="1" />
-                            </RadialGradientBrush>
-                        </Border.Background>
-                    </Border>
-
-                    <Rectangle x:Name="LyricsGlassGloss"
-                               Height="92"
-                               VerticalAlignment="Top"
-                               Opacity="0.16">
-                        <Rectangle.Fill>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#FFFFFFFF" Offset="0" />
-                                <GradientStop Color="#00FFFFFF" Offset="1" />
-                            </LinearGradientBrush>
-                        </Rectangle.Fill>
-                    </Rectangle>
-
-                    <Border Margin="1"
-                            CornerRadius="8"
-                            BorderBrush="#36FFFFFF"
-                            BorderThickness="1"
-                            IsHitTestVisible="False" />
-
-                    <Grid x:Name="LyricsViewport"
-                          Margin="30,10,30,12"
-                          Background="Transparent"
+            <!-- A stationary edge hides the sliding glass behind the media card.
+                 The top corners and both top strokes stay above this seam. -->
+            <Grid x:Name="LyricsPanel"
+                  Grid.Row="2"
+                  Grid.Column="1"
+                  Margin="20,0"
+                  Panel.ZIndex="8"
+                  ClipToBounds="True"
+                  Visibility="Collapsed">
+                <Border x:Name="LyricsDrawer"
+                        Margin="0,-9,0,0"
+                        CornerRadius="9"
+                        BorderThickness="1"
+                        BorderBrush="{Binding BorderBrush, ElementName=PlayerCardBorder}"
+                        Background="{Binding Background, ElementName=PlayerCardBorder}">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="LyricsDrawerSlide" />
+                    </Border.RenderTransform>
+                    <Grid x:Name="LyricsSurface"
                           ClipToBounds="True"
-                          MouseEnter="LyricsSection_MouseEnter"
-                          MouseLeave="LyricsSection_MouseLeave"
-                          PreviewMouseWheel="LyricsViewport_PreviewMouseWheel">
-                        <ScrollViewer x:Name="LyricsScrollViewer"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Hidden"
-                                      CanContentScroll="False"
-                                      PanningMode="VerticalOnly">
-                            <StackPanel x:Name="LyricsStackPanel"
-                                        Margin="0,10,0,132"
-                                        VerticalAlignment="Top" />
-                        </ScrollViewer>
+                          SizeChanged="RoundedSurface_SizeChanged">
+                        <Image x:Name="LyricsArtImage"
+                               Stretch="UniformToFill"
+                               Opacity="0.34"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="LowQuality">
+                            <Image.CacheMode>
+                                <BitmapCache RenderAtScale="1" />
+                            </Image.CacheMode>
+                            <Image.Effect>
+                                <BlurEffect Radius="24"
+                                            KernelType="Gaussian" />
+                            </Image.Effect>
+                        </Image>
 
-                        <Border x:Name="LyricsMessagePanel"
-                                HorizontalAlignment="Stretch"
-                                VerticalAlignment="Center"
-                                Padding="18,16"
-                                CornerRadius="8"
-                                BorderBrush="#34FFFFFF"
-                                BorderThickness="1"
-                                Background="#26000000">
-                            <Grid HorizontalAlignment="Center"
-                                  MinHeight="32">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <Image x:Name="LyricsLoadingIcon"
-                                       Width="32"
-                                       Height="32"
-                                       VerticalAlignment="Center"
-                                       Stretch="Uniform"
-                                       Visibility="Collapsed"
-                                       RenderOptions.BitmapScalingMode="HighQuality" />
-                                <Image x:Name="LyricsWarningIcon"
-                                       Width="16"
-                                       Height="16"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Stretch="None"
-                                       Source="pack://siteoforigin:,,,/Resources/Images/WarningIcon.png"
-                                       Visibility="Collapsed"
-                                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
-
-                                <TextBlock x:Name="LyricsMessageText"
-                                           Grid.Column="2"
-                                           MaxWidth="210"
-                                           VerticalAlignment="Center"
-                                           Foreground="#E6F3EB"
-                                           FontSize="18"
-                                           FontWeight="Bold"
-                                           TextAlignment="Center"
-                                           TextWrapping="Wrap"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="Looking for lyrics" />
-                            </Grid>
+                        <Border Opacity="0.72">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop x:Name="LyricsTintTopStop" Color="#C61A2022" Offset="0" />
+                                    <GradientStop x:Name="LyricsTintMidStop" Color="#B8182024" Offset="0.48" />
+                                    <GradientStop x:Name="LyricsTintBottomStop" Color="#D30E1215" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
                         </Border>
 
-                        <controls:LyricOffsetOverlay x:Name="LyricsOffsetOverlay"
-                                                     HorizontalAlignment="Center"
-                                                     VerticalAlignment="Bottom"
-                                                     Margin="0,0,0,6"
-                                                     Visibility="Collapsed"
-                                                     Opacity="0"
-                                                     IsHitTestVisible="False" />
+                        <Border x:Name="LyricsGlassGlowOverlay"
+                                Opacity="0.24">
+                            <Border.Background>
+                                <RadialGradientBrush Center="0.32,0.95"
+                                                     GradientOrigin="0.32,0.95"
+                                                     RadiusX="0.82"
+                                                     RadiusY="0.54">
+                                    <GradientStop Color="#92DDEEF2" Offset="0" />
+                                    <GradientStop Color="#285D7478" Offset="0.45" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <Rectangle x:Name="LyricsGlassGloss"
+                                   Height="92"
+                                   VerticalAlignment="Top"
+                                   Opacity="0.16">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#FFFFFFFF" Offset="0" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                        </Rectangle>
+
+                        <Border Margin="1"
+                                CornerRadius="8"
+                                BorderBrush="#36FFFFFF"
+                                BorderThickness="1"
+                                IsHitTestVisible="False" />
+
+                        <!-- Leave the glow and the highlight the full width of the glass.
+                             The text inset lives inside the scrollable content. -->
+                        <Grid x:Name="LyricsViewport"
+                              Opacity="0"
+                              Margin="0,8,0,0"
+                              Background="Transparent"
+                              ClipToBounds="True"
+                              MouseEnter="LyricsSection_MouseEnter"
+                              MouseLeave="LyricsSection_MouseLeave"
+                              PreviewMouseWheel="LyricsViewport_PreviewMouseWheel">
+                            <ScrollViewer x:Name="LyricsScrollViewer"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Hidden"
+                                          CanContentScroll="False"
+                                          PanningMode="VerticalOnly">
+                                <StackPanel x:Name="LyricsStackPanel"
+                                            Margin="22,16,22,132"
+                                            VerticalAlignment="Top" />
+                            </ScrollViewer>
+
+                            <Border x:Name="LyricsMessagePanel"
+                                    Margin="14,0"
+                                    HorizontalAlignment="Stretch"
+                                    VerticalAlignment="Center"
+                                    Padding="18,16"
+                                    CornerRadius="8"
+                                    BorderBrush="#34FFFFFF"
+                                    BorderThickness="1"
+                                    Background="#26000000">
+                                <Grid HorizontalAlignment="Center"
+                                      MinHeight="32">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Image x:Name="LyricsLoadingIcon"
+                                           Width="32"
+                                           Height="32"
+                                           VerticalAlignment="Center"
+                                           Stretch="Uniform"
+                                           Visibility="Collapsed"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Image x:Name="LyricsWarningIcon"
+                                           Width="16"
+                                           Height="16"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Stretch="None"
+                                           Source="pack://siteoforigin:,,,/Resources/Images/WarningIcon.png"
+                                           Visibility="Collapsed"
+                                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
+
+                                    <TextBlock x:Name="LyricsMessageText"
+                                               Grid.Column="2"
+                                               MaxWidth="210"
+                                               VerticalAlignment="Center"
+                                               Foreground="#E6F3EB"
+                                               FontSize="18"
+                                               FontWeight="Bold"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               Effect="{StaticResource TextShadow}"
+                                               Text="Looking for lyrics" />
+                                </Grid>
+                            </Border>
+
+                            <controls:LyricOffsetOverlay x:Name="LyricsOffsetOverlay"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Bottom"
+                                                         Margin="0,0,0,18"
+                                                         Visibility="Collapsed"
+                                                         Opacity="0"
+                                                         IsHitTestVisible="False" />
+                        </Grid>
                     </Grid>
-                </Grid>
-            </Border>
+                </Border>
+                <Rectangle Height="15"
+                           VerticalAlignment="Top"
+                           IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#60000000" Offset="0" />
+                            <GradientStop Color="#1C000000" Offset="0.38" />
+                            <GradientStop Color="#00000000" Offset="1" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+            </Grid>
  
             <Border x:Name="FullscreenPanel"
                     Grid.RowSpan="4"

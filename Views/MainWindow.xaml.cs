@@ -44,7 +44,7 @@ public partial class MainWindow : Window
         public bool OwnsMouseCapture { get; set; }
     }
 
-    private sealed record LyricVisual(
+    internal sealed record LyricVisual(
         Grid Row,
         Image FillLayer,
         Image TopEdgeLayer,
@@ -3630,7 +3630,27 @@ public partial class MainWindow : Window
             duetOppositeInset);
     }
 
-    private static TextBlock AddHighlightedLyricBlock(
+    private static readonly LinearGradientBrush LyricHighlightFade = CreateLyricHighlightFade();
+
+    private static LinearGradientBrush CreateLyricHighlightFade()
+    {
+        var fade = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0.5),
+            EndPoint = new Point(1, 0.5),
+            GradientStops =
+            {
+                new GradientStop(Colors.Transparent, 0),
+                new GradientStop(Colors.White, 0.13),
+                new GradientStop(Colors.White, 0.87),
+                new GradientStop(Colors.Transparent, 1)
+            }
+        };
+        fade.Freeze();
+        return fade;
+    }
+
+    internal static TextBlock AddHighlightedLyricBlock(
         Panel targetPanel,
         ICollection<TextBlock> blocks,
         ICollection<LyricVisual> visuals,
@@ -3642,9 +3662,15 @@ public partial class MainWindow : Window
         LyricLine? karaokeLine = null,
         double duetOppositeInset = 0)
     {
+        // The regular scroll surface includes the text gutters. Extend only
+        // the three highlight layers into them, keeping the words aligned.
+        var gutters = targetPanel.Margin;
+        var extendHighlight = gutters.Left > 0 || gutters.Right > 0;
+        var left = extendHighlight ? gutters.Left : 6;
+        var right = extendHighlight ? gutters.Right : 4;
         var row = new Grid
         {
-            Margin = new Thickness(-6, 0, -4, 0),
+            Margin = new Thickness(-left, 0, -right, 0),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
 
@@ -3671,13 +3697,17 @@ public partial class MainWindow : Window
         var fillLayer = CreateHighlightLayer(VerticalAlignment.Stretch);
         var topEdgeLayer = CreateHighlightLayer(VerticalAlignment.Top, 1);
         var bottomEdgeLayer = CreateHighlightLayer(VerticalAlignment.Bottom, 1);
+        if (extendHighlight)
+        {
+            fillLayer.OpacityMask = topEdgeLayer.OpacityMask = bottomEdgeLayer.OpacityMask = LyricHighlightFade;
+        }
         row.Children.Add(fillLayer);
         row.Children.Add(topEdgeLayer);
         row.Children.Add(bottomEdgeLayer);
 
         TextBlock block;
         KaraokeRow? karaoke = null;
-        var contentMargin = new Thickness(6, margin.Top, 4, margin.Bottom);
+        var contentMargin = new Thickness(left, margin.Top, right, margin.Bottom);
         if (karaokeLine is not null)
         {
             (var content, block, karaoke) = CreateKaraokeLyricContent(
@@ -5532,6 +5562,10 @@ public partial class MainWindow : Window
         if (isExpanded)
         {
             var wasSideRail = _isSideRailActive;
+            if (LyricsPanel.Visibility == Visibility.Visible)
+            {
+                HideLyricsDrawer();
+            }
             SetCompactChromeVisible(false);
             ApplyCompactChromeLayout(isCompact: false);
             AnimateElementOpacity(AlbumExpandHint, 0, 90);
@@ -5640,7 +5674,7 @@ public partial class MainWindow : Window
     {
         var bounds = GetLyricsBounds(cardOrigin, UseCompactSideActionButtons, GetCurrentMonitorWorkArea());
         ApplyCompactChromeLayout(isCompact: true);
-        LyricsPanel.Height = Math.Max(0, bounds.Height - CurrentCompactHeight - LyricsPanel.Margin.Top);
+        LyricsPanel.Height = Math.Max(0, bounds.Height - CurrentCompactHeight);
         return bounds;
     }
 
@@ -5669,22 +5703,20 @@ public partial class MainWindow : Window
             var bounds = PrepareLyricsLayout(cardOrigin);
             SetCompactChromeVisible(true);
             SetLyricsHeaderAction(true);
-            LyricsPanel.BeginAnimation(OpacityProperty, null);
-            LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            LyricsPanel.Opacity = 0;
-            LyricsPanelScale.ScaleX = 0.97;
-            LyricsPanelScale.ScaleY = 0.97;
+            // Keep the pill attached to the moving lower edge, even when
+            // reversing a close before its animation has finished.
+            var start = LyricsPanel.Visibility == Visibility.Visible ? LyricsDrawerSlide.Y : -LyricsPanel.Height;
+            LyricsDrawerSlide.BeginAnimation(TranslateTransform.YProperty, null);
+            LyricsDrawerSlide.Y = start;
             LyricsPanel.Visibility = Visibility.Visible;
             RenderLyricsState();
             if (!_isLyricsMode) return;
             LyricsPanel.UpdateLayout();
-            LyricsPanel.Opacity = 0.18;
             LyricsPanel.IsHitTestVisible = true;
             SetWindowSize(bounds.Width, bounds.Height);
             Left = bounds.Left;
             Top = bounds.Top;
-            AnimateLyricsPanel(true);
+            AnimateLyricsDrawer(opening: true);
             UpdateAllLyricOffsetOverlayVisibility();
             return;
         }
@@ -5697,20 +5729,14 @@ public partial class MainWindow : Window
         var restoreExpanded = _restoreExpandedAfterLyrics;
         _restoreExpandedAfterLyrics = false;
 
-        var fade = new DoubleAnimation
-        {
-            To = 0,
-            Duration = TimeSpan.FromMilliseconds(190),
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
-        };
-        fade.Completed += (_, _) =>
+        AnimateLyricsDrawer(opening: false, () =>
         {
             if (_isLyricsMode)
             {
                 return;
             }
 
-            LyricsPanel.Visibility = Visibility.Collapsed;
+            HideLyricsDrawer();
             if (!UsesFloatingControls) return;
             if (_lyricsReturnCardOrigin is { } origin)
             {
@@ -5725,17 +5751,7 @@ public partial class MainWindow : Window
                 SetWindowSize(CurrentCompactWidth, CurrentCompactHeight);
                 SetCompactHoverControlsVisible(ShouldKeepCompactHoverControlsOpen(), animate: false);
             }
-        };
-
-        LyricsPanel.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
-        LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.97, fade.Duration.TimeSpan)
-        {
-            EasingFunction = fade.EasingFunction
-        }, HandoffBehavior.SnapshotAndReplace);
-        LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.97, fade.Duration.TimeSpan)
-        {
-            EasingFunction = fade.EasingFunction
-        }, HandoffBehavior.SnapshotAndReplace);
+        });
     }
 
     private void SetMusicInfoLyricsVisible(bool visible)
@@ -6198,25 +6214,38 @@ public partial class MainWindow : Window
         SetExpandedInfoVisible(false, true);
     }
 
-    private void AnimateLyricsPanel(bool isEntering)
+    private void AnimateLyricsDrawer(bool opening, Action? completed = null)
     {
-        var duration = TimeSpan.FromMilliseconds(isEntering ? 230 : 190);
-        var easing = new CubicEase { EasingMode = isEntering ? EasingMode.EaseOut : EasingMode.EaseInOut };
-        var targetOpacity = isEntering ? 1 : 0;
-        var targetScale = isEntering ? 1 : 0.97;
+        var slide = new DoubleAnimation
+        {
+            To = opening ? 0 : -LyricsPanel.Height,
+            Duration = TimeSpan.FromMilliseconds(opening ? 330 : 245),
+            EasingFunction = new CubicEase { EasingMode = opening ? EasingMode.EaseOut : EasingMode.EaseInOut }
+        };
+        if (completed is not null)
+        {
+            slide.Completed += (_, _) => completed();
+        }
 
-        LyricsPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(targetOpacity, duration)
+        // Let the glass emerge before revealing the words, so the last lines
+        // don't sweep past the reader as the drawer opens.
+        var fade = new DoubleAnimation
         {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(targetScale, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(targetScale, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
+            To = opening ? 1 : 0,
+            BeginTime = TimeSpan.FromMilliseconds(opening ? 80 : 0),
+            Duration = TimeSpan.FromMilliseconds(opening ? 180 : 105)
+        };
+        LyricsViewport.BeginAnimation(OpacityProperty, fade, HandoffBehavior.SnapshotAndReplace);
+        LyricsDrawerSlide.BeginAnimation(TranslateTransform.YProperty, slide, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void HideLyricsDrawer()
+    {
+        LyricsPanel.Visibility = Visibility.Collapsed;
+        LyricsPanel.IsHitTestVisible = false;
+        LyricsViewport.BeginAnimation(OpacityProperty, null);
+        LyricsDrawerSlide.BeginAnimation(TranslateTransform.YProperty, null);
+        LyricsDrawerSlide.Y = 0;
     }
 
     private void SetExpandedInfoVisible(bool isVisible, bool immediate = false)
@@ -8245,7 +8274,8 @@ public partial class MainWindow : Window
         _restoreLyricsAfterMusicInfo = _isLyricsMode;
         _restoreExpandedBehindLyricsAfterMusicInfo = _restoreExpandedAfterLyrics;
 
-        if (_isLyricsMode)
+        // The pill still shares the drawer transform during a pending close.
+        if (LyricsPanel.Visibility == Visibility.Visible)
         {
             CollapseLyricsImmediatelyForMusicInfo();
         }
@@ -8668,14 +8698,7 @@ public partial class MainWindow : Window
         _isLyricsMode = false;
         SetLyricsHeaderAction(false);
         ClearPausedScrollLighting(LyricSurface.Regular);
-        LyricsPanel.BeginAnimation(OpacityProperty, null);
-        LyricsPanel.Opacity = 0;
-        LyricsPanel.Visibility = Visibility.Collapsed;
-        LyricsPanel.IsHitTestVisible = false;
-        LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        LyricsPanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        LyricsPanelScale.ScaleX = 1;
-        LyricsPanelScale.ScaleY = 1;
+        HideLyricsDrawer();
         UpdateCompactBlurredArtVisibility();
     }
 
@@ -10153,7 +10176,7 @@ public partial class MainWindow : Window
 
             HideCompactContentImmediately();
             ExpandedPanel.Visibility = Visibility.Collapsed;
-            LyricsPanel.Visibility = Visibility.Collapsed;
+            HideLyricsDrawer();
 
             MinWidth = 0;
             MinHeight = 0;
