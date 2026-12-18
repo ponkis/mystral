@@ -140,6 +140,10 @@ fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
 The Windows Media Player–style playback pill follows the current artwork or
 theme tint in compact, expanded, lyrics, Music Information, and fullscreen views.
+The glossy Play/Pause button, transport and menu icons, hover highlights,
+volume controls, and seek bar change color together. The controls keep their
+white highlights and red mute mark. The original blue returns when the chosen
+color has no hue or automatic mode has no usable artwork.
 Hover over the compact player to reveal it. Play/Pause stays centered between
 Previous and Next. On the left, use the speech bubble to show or hide lyrics
 and the three bars to open More. Stop sits beside them and is enabled when
@@ -248,8 +252,10 @@ back around it. The existing playback pill stays in its
 upper-right position, while the playback timeline moves into
 the open space directly beneath the details without a surrounding panel,
 divider, or a large empty footer. Equal 12-DIP spacing separates the timeline
-from both the information box and the rounded lower edge. The pill follows the selected information page's glass
-tint, including an available artist portrait. While information remains open,
+from both the information box and the rounded lower edge. In automatic mode
+the pill and timeline follow the selected page's artwork, including an
+available artist portrait. A custom theme keeps the playback controls in the
+chosen color as you switch pages. While information remains open,
 the Lyrics control slides a narrow glass pane out from beneath its right side without
 changing the selected Track, Artist, or Album page. Its left edge stays tucked
 beneath the information sheet, so the pane meets it cleanly while retaining its
@@ -384,6 +390,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - playback pill layout, tint brushes, Lyrics and More icons and hover shapes, and media command availability
+- playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
@@ -574,6 +581,10 @@ artifacts\installer\Mystral-<version>-win-x64-setup.exe
 ## Runtime Assets
 
 All runtime assets are inside this project under `Resources`.
+The compiled playback color effect is included in the project. Normal builds
+need no shader compiler. If you edit `Resources/Shaders/PlaybackAccent.hlsl`,
+run the Windows SDK `fxc` command at the top of that file and include the
+updated `PlaybackAccent.ps` with the source.
 See [NOTICE.md](NOTICE.md) for the playback artwork notice.
 Licenses for the Appearance color-picker dependencies are listed in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

@@ -72,6 +72,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _seekToolTipHideTimer;
     private readonly DispatcherTimer _volumeToolTipHideTimer;
     private readonly PlaybackTimelineStabilizer _timelineStabilizer = new();
+    private readonly PlaybackAccentEffect _playbackAccent = new();
     private readonly SliderPointerInteraction _seekSliderInteraction = new(SliderInteractionKind.Seek);
     private readonly SliderPointerInteraction _volumeSliderInteraction = new(SliderInteractionKind.Volume);
     private readonly Dictionary<Slider, SliderPointerInteraction> _sliderPointerInteractions = [];
@@ -327,6 +328,14 @@ public partial class MainWindow : Window
         InitializeComponent();
         PlaybackPills = [CompactPill, ExpandedPill, LyricsPill, FullscreenPill];
         VolumeSliders = PlaybackPills.Select(pill => pill.VolumeSlider).ToArray();
+        foreach (var pill in PlaybackPills)
+        {
+            pill.ControlSurface.Effect = _playbackAccent;
+        }
+        foreach (var slider in ProgressSliders)
+        {
+            slider.Effect = _playbackAccent;
+        }
 
         _settingsService = new AppSettingsService();
         _assetCacheService = new AssetCacheService(_settingsService);
@@ -6447,7 +6456,7 @@ public partial class MainWindow : Window
         var transparency = GetEffectiveGlassTransparency();
         if (_isMusicInfoMode)
         {
-            ApplyPlaybackPillTint(tint, immediate);
+            ApplyPlaybackPillTint(ResolvePlayerTint(GetEffectivePlayerThemeColor(), tint, DefaultTint), immediate);
         }
 
         AnimateColor(MusicInfoLyricsTopStop, WithAlpha(Blend(tint, Colors.White, 0.18), GlassTransparency.ScaleBackingAlpha(0xA8, transparency)), immediate);
@@ -6463,6 +6472,9 @@ public partial class MainWindow : Window
 
     private void ApplyPlaybackPillTint(Color tint, bool immediate = false)
     {
+        // The idle glass has a blue-gray default, but no artwork hue to apply.
+        var useOriginal = tint == DefaultTint && string.IsNullOrEmpty(GetEffectivePlayerThemeColor());
+        _playbackAccent.SetTint(useOriginal ? null : tint, immediate || !IsLoaded);
         var transparency = GetEffectiveGlassTransparency();
         foreach (var pill in PlaybackPills)
         {

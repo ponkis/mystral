@@ -116,12 +116,7 @@
     </UserControl.Resources>
 
     <Grid SizeChanged="Shell_SizeChanged">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition />
-            <ColumnDefinition Width="136" />
-            <ColumnDefinition />
-        </Grid.ColumnDefinitions>
-        <Path x:Name="Shell" Grid.ColumnSpan="3">
+        <Path x:Name="Shell">
             <Path.Stroke>
                 <SolidColorBrush x:Name="Rim" Color="#90BDD4EA" />
             </Path.Stroke>
@@ -134,76 +129,84 @@
                 </LinearGradientBrush>
             </Path.Fill>
         </Path>
-        <Grid Margin="6,0,0,0">
+        <!-- Only the controls share the accent effect. The tinted glass stays behind it. -->
+        <Grid x:Name="ControlSurface">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2*" />
-                <ColumnDefinition Width="4" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="136" />
                 <ColumnDefinition />
             </Grid.ColumnDefinitions>
-            <UniformGrid Rows="1">
-                <UniformGrid.Resources>
-                    <ResourceDictionary Source="../Resources/Images/Playback/PlaybackGlyphs.xaml" />
-                </UniformGrid.Resources>
-                <!-- Inset the highlight 3 DIPs from the shell and keep its left arc
-                     concentric with the end cap without shifting the glyph. -->
-                <Button x:Name="LyricsButton" Style="{StaticResource PillButton}" ToolTip="Lyrics"
-                        Margin="-3,0,0,0" Visibility="Collapsed">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border Background="{TemplateBinding Background}" CornerRadius="12.5,4,4,12.5" Padding="3,0,0,0">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <Image Width="25" Height="25" Source="{StaticResource LyricsGlyph}" />
+            <Grid Margin="6,0,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="4" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <UniformGrid Rows="1">
+                    <UniformGrid.Resources>
+                        <ResourceDictionary Source="../Resources/Images/Playback/PlaybackGlyphs.xaml" />
+                    </UniformGrid.Resources>
+                    <!-- Inset the highlight 3 DIPs from the shell and keep its left arc
+                         concentric with the end cap without shifting the glyph. -->
+                    <Button x:Name="LyricsButton" Style="{StaticResource PillButton}" ToolTip="Lyrics"
+                            Margin="-3,0,0,0" Visibility="Collapsed">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border Background="{TemplateBinding Background}" CornerRadius="12.5,4,4,12.5" Padding="3,0,0,0">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Image Width="25" Height="25" Source="{StaticResource LyricsGlyph}" />
+                    </Button>
+                    <Button x:Name="InfoButton" Width="25" Style="{StaticResource PillButton}" ToolTip="More">
+                        <Image Width="25" Height="25" Source="{StaticResource MoreGlyph}" />
+                    </Button>
+                </UniformGrid>
+                <Border Grid.Column="1" Height="19" Width="2" Background="#50FFFFFF" BorderBrush="#55000000" BorderThickness="1,0,0,0" />
+                <Button x:Name="StopButton" Grid.Column="2" Style="{StaticResource PillButton}" ToolTip="Stop">
+                    <Image Width="25" Height="25" Source="../Resources/Images/Playback/stop.png" />
                 </Button>
-                <Button x:Name="InfoButton" Width="25" Style="{StaticResource PillButton}" ToolTip="More">
-                    <Image Width="25" Height="25" Source="{StaticResource MoreGlyph}" />
+            </Grid>
+
+            <Canvas Grid.Column="1">
+                <Button x:Name="PreviousButton" Width="50" ToolTip="Previous" Style="{StaticResource TransportButton}"
+                        Clip="M0,12 H51 Q43,25 51,39 H0 Z">
+                    <Canvas>
+                        <Image Canvas.Left="-32" Style="{StaticResource TransportSkin}" />
+                        <Image Canvas.Left="0" Canvas.Top="13" Width="53" Height="25" Source="../Resources/Images/Playback/previous.png" />
+                    </Canvas>
                 </Button>
-            </UniformGrid>
-            <Border Grid.Column="1" Height="19" Width="2" Background="#50FFFFFF" BorderBrush="#55000000" BorderThickness="1,0,0,0" />
-            <Button x:Name="StopButton" Grid.Column="2" Style="{StaticResource PillButton}" ToolTip="Stop">
-                <Image Width="25" Height="25" Source="../Resources/Images/Playback/stop.png" />
-            </Button>
-        </Grid>
+                <Button x:Name="NextButton" Canvas.Left="86" Width="50" ToolTip="Next" Style="{StaticResource TransportButton}"
+                        Clip="M50,12 H-1 Q7,25 -1,39 H50 Z">
+                    <Canvas>
+                        <Image Canvas.Left="-118" Style="{StaticResource TransportSkin}" />
+                        <Image Canvas.Left="-3" Canvas.Top="13" Width="53" Height="25" Source="../Resources/Images/Playback/next.png" />
+                    </Canvas>
+                </Button>
+                <Button x:Name="PlayPauseButton" Canvas.Left="46" Width="44" Style="{StaticResource TransportButton}">
+                    <Button.Clip>
+                        <EllipseGeometry Center="22,25" RadiusX="21" RadiusY="21" />
+                    </Button.Clip>
+                    <Canvas>
+                        <Image Canvas.Left="-78" Style="{StaticResource TransportSkin}" />
+                        <Image x:Name="PlayPauseIcon" Canvas.Left="1" Canvas.Top="4" Width="42" Height="43" />
+                    </Canvas>
+                </Button>
+            </Canvas>
 
-        <Canvas Grid.Column="1">
-            <Button x:Name="PreviousButton" Width="50" ToolTip="Previous" Style="{StaticResource TransportButton}"
-                    Clip="M0,12 H51 Q43,25 51,39 H0 Z">
-                <Canvas>
-                    <Image Canvas.Left="-32" Style="{StaticResource TransportSkin}" />
-                    <Image Canvas.Left="0" Canvas.Top="13" Width="53" Height="25" Source="../Resources/Images/Playback/previous.png" />
-                </Canvas>
-            </Button>
-            <Button x:Name="NextButton" Canvas.Left="86" Width="50" ToolTip="Next" Style="{StaticResource TransportButton}"
-                    Clip="M50,12 H-1 Q7,25 -1,39 H50 Z">
-                <Canvas>
-                    <Image Canvas.Left="-118" Style="{StaticResource TransportSkin}" />
-                    <Image Canvas.Left="-3" Canvas.Top="13" Width="53" Height="25" Source="../Resources/Images/Playback/next.png" />
-                </Canvas>
-            </Button>
-            <Button x:Name="PlayPauseButton" Canvas.Left="46" Width="44" Style="{StaticResource TransportButton}">
-                <Button.Clip>
-                    <EllipseGeometry Center="22,25" RadiusX="21" RadiusY="21" />
-                </Button.Clip>
-                <Canvas>
-                    <Image Canvas.Left="-78" Style="{StaticResource TransportSkin}" />
-                    <Image x:Name="PlayPauseIcon" Canvas.Left="1" Canvas.Top="4" Width="42" Height="43" />
-                </Canvas>
-            </Button>
-        </Canvas>
-
-        <Grid Grid.Column="2" Margin="2,0,10,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="25" />
-                <ColumnDefinition />
-            </Grid.ColumnDefinitions>
-            <Button x:Name="VolumeButton" Style="{StaticResource PillButton}" Visibility="Collapsed" ToolTip="Mute">
-                <Image x:Name="VolumeIcon" Width="25" Height="25" Source="{StaticResource Mid}" />
-            </Button>
-            <Slider x:Name="VolumeSlider" Grid.Column="1" Height="25" Cursor="Hand" Maximum="100"
-                    Visibility="Collapsed" IsMoveToPointEnabled="True" Template="{StaticResource VolumeTrack}"
-                    AutomationProperties.Name="Volume" />
+            <Grid Grid.Column="2" Margin="2,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="25" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="VolumeButton" Style="{StaticResource PillButton}" Visibility="Collapsed" ToolTip="Mute">
+                    <Image x:Name="VolumeIcon" Width="25" Height="25" Source="{StaticResource Mid}" />
+                </Button>
+                <Slider x:Name="VolumeSlider" Grid.Column="1" Height="25" Cursor="Hand" Maximum="100"
+                        Visibility="Collapsed" IsMoveToPointEnabled="True" Template="{StaticResource VolumeTrack}"
+                        AutomationProperties.Name="Volume" />
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>

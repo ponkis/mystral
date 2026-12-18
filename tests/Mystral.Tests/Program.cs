@@ -43,6 +43,7 @@ internal static class Program
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
+            ("playback accent recolors blue while preserving gloss, transparency and mute red", PlaybackPillTests.TintsBlueControls),
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
             ("local scrobble cache adds, removes, caps, and tolerates corrupt files", LocalScrobbleCacheServiceTests.ManagesHistory),
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
@@ -2330,6 +2331,49 @@ static class GlobeConnectionServiceTests
 
 static class PlaybackPillTests
 {
+    public static void TintsBlueControls()
+    {
+        var effect = new PlaybackAccentEffect();
+        var surface = new System.Windows.Controls.Border { Effect = effect };
+        surface.Measure(new System.Windows.Size(12, 12));
+        surface.Arrange(new System.Windows.Rect(0, 0, 12, 12));
+
+        Color Render(Color input)
+        {
+            surface.Background = new SolidColorBrush(input);
+            surface.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(12, 12, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(surface);
+            var pixel = new byte[4];
+            bitmap.CopyPixels(new System.Windows.Int32Rect(6, 6, 1, 1), pixel, 4, 0);
+            return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+        }
+
+        var blue = Color.FromRgb(13, 115, 217);
+        var original = Render(blue);
+        effect.SetTint(Color.FromRgb(0, 24, 4), immediate: true);
+        var enamel = Render(blue);
+        Check.True(enamel.G > 180 && enamel.R < 70 && enamel.B < 100);
+        Check.True(Render(Color.FromRgb(85, 181, 255)).G > enamel.G);
+        Check.True(Render(Color.FromRgb(5, 35, 82)).G < enamel.G);
+        Check.Equal((byte)128, Render(Color.FromArgb(128, 13, 115, 217)).A);
+        Check.Equal(Colors.Red, Render(Colors.Red));
+        Check.Equal(Colors.White, Render(Colors.White));
+        Check.Equal(Colors.Gray, Render(Colors.Gray));
+
+        effect.SetTint(Colors.Blue, immediate: true);
+        Check.True(Render(blue).G > 50);
+        effect.SetTint(Colors.Yellow, immediate: true);
+        Check.True(Render(blue).R < 205);
+        effect.SetTint(Colors.HotPink, immediate: false);
+        Check.True(effect.HasAnimatedProperties);
+        effect.SetTint(null, immediate: true);
+        Check.False(effect.HasAnimatedProperties);
+        Check.Equal(original, Render(blue));
+        effect.SetTint(Colors.Black, immediate: true);
+        Check.Equal(original, Render(blue));
+    }
+
     public static void RendersSessionStateAndCentersTransport()
     {
         var pill = new PlaybackPill();
