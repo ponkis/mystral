@@ -1274,7 +1274,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task OpenBurningWindowAsync(bool allowDuringPlayback = false)
+    private async Task OpenBurningWindowAsync(bool allowDuringPlayback = false, bool folder = false)
     {
         if (_burningWindow is { } openBurningWindow)
         {
@@ -1303,47 +1303,106 @@ public partial class MainWindow : Window
         PushDisableTopmost();
         try
         {
-            var picker = new Microsoft.Win32.OpenFileDialog
+            string[] files;
+            string? selectedFolder = null;
+            if (folder)
             {
-                Title = "Choose an audio file to burn to a CD",
-                CheckFileExists = true,
-                Multiselect = false,
-                Filter = "Audio files|*.mp3;*.mp2;*.mp1;*.flac;*.m4a;*.m4b;*.aac;*.ogg;*.oga;*.opus;*.wav;*.aif;*.aiff;*.wma;*.asf;*.ape;*.wv;*.mpc;*.mpp;*.webm;*.dsf;*.aa;*.aax|All files|*.*"
-            };
-            var pickerAccepted = IsVisible
-                ? picker.ShowDialog(this)
-                : picker.ShowDialog();
-            if (pickerAccepted != true)
+                var picker = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder of audio tracks" };
+                if ((IsVisible ? picker.ShowDialog(this) : picker.ShowDialog()) != true) return;
+                try
+                {
+                    selectedFolder = picker.FolderName;
+                    files = await Task.Run(() => BurnDiscService.FindTracks(selectedFolder));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    AppDialogWindow.ShowWarning(this, "Could not open folder", ex.Message);
+                    return;
+                }
+            }
+            else
             {
+                var picker = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Choose one or more audio files to burn",
+                    CheckFileExists = true,
+                    Multiselect = true,
+                    Filter = BurnDiscService.Filter
+                };
+                if ((IsVisible ? picker.ShowDialog(this) : picker.ShowDialog()) != true) return;
+                files = picker.FileNames;
+            }
+
+            if (files.Length is 0 or > GlobeBurnShareRequest.MaximumTrackCount)
+            {
+                AppDialogWindow.ShowWarning(this, "Choose audio files",
+                    $"Choose 1 to {GlobeBurnShareRequest.MaximumTrackCount} supported audio files. Subfolders are excluded.");
                 return;
             }
 
-            Mouse.OverrideCursor = Cursors.Wait;
             var artworkLoader = new ImageArtworkLoader();
             var audioTagService = new AudioTagService();
-            BurnTrackDraft draft;
-            try
+            var tracks = new List<BurnTrackDraft>();
+            var failed = new List<string>();
+            var artwork = new Dictionary<string, ArtworkAsset>();
+            ArtworkAsset? Reuse(ArtworkAsset? asset)
             {
-                draft = await audioTagService.ReadAsync(picker.FileName);
+                if (asset == null) return null;
+                var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(asset.Data));
+                if (!artwork.TryGetValue(key, out var existing)) artwork[key] = existing = asset;
+                return existing;
             }
-            catch (Exception ex) when (ex is InvalidDataException
-                                       or IOException
-                                       or UnauthorizedAccessException
-                                       or NotSupportedException)
+            using var cancel = new CancellationTokenSource();
+            Exception? importError = null;
+            var progress = new OperationProgressWindow(this, "Burn", "Reading audio files",
+                "Loading track details and artwork…", false, cancel.Cancel);
+            progress.ContentRendered += async (_, _) =>
             {
-                AppDialogWindow.ShowWarning(
-                    this,
-                    "Unsupported audio file",
-                    "The selected file is not a supported audio file.");
+                try
+                {
+                    foreach (var file in files)
+                    {
+                        progress.SetProgress((double)(tracks.Count + failed.Count) / files.Length, Path.GetFileName(file));
+                        try
+                        {
+                            var track = await audioTagService.ReadAsync(file, cancel.Token);
+                            if (files.Length > 1)
+                            {
+                                track.CoverArtwork = Reuse(track.CoverArtwork);
+                                if (!track.CoverArtworkWasCropped)
+                                    track.CoverArtworkOriginalData = track.CoverArtwork?.Data;
+                                track.DiscArtwork = Reuse(track.DiscArtwork);
+                            }
+                            tracks.Add(track);
+                        }
+                        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return; }
+                        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
+                        {
+                            failed.Add(Path.GetFileName(file));
+                        }
+                    }
+                }
+                catch (Exception ex) { importError = ex; }
+                finally { progress.CloseOperationWindow(); }
+            };
+            progress.ShowDialog();
+            if (importError != null) throw importError;
+            if (cancel.IsCancellationRequested) return;
+            if (tracks.Count == 0)
+            {
+                AppDialogWindow.ShowWarning(this, "Unsupported audio", "No readable audio files were found.");
                 return;
             }
-            finally
-            {
-                Mouse.OverrideCursor = null;
-            }
+            if (failed.Count > 0 && AppDialogWindow.ShowQuestion(this, "Some files could not be read",
+                $"Skip {failed.Count} file(s) and continue with {tracks.Count} track(s)?\n\n" +
+                string.Join(Environment.NewLine, failed.Take(5))) != MessageBoxResult.Yes)
+                return;
 
+            var disc = tracks.Count > 1 ? new BurnDisc(tracks) : null;
+            if (disc != null && selectedFolder != null)
+                await Task.Run(() => BurnDiscService.RestoreFolder(disc, selectedFolder));
             var burningWindow = new BurningWindow(
-                draft,
+                tracks[0], disc,
                 audioTagService,
                 artworkLoader,
                 _settingsService,
@@ -8139,6 +8198,9 @@ public partial class MainWindow : Window
         };
         burnItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true);
         menu.Items.Add(burnItem);
+        var folderItem = new MenuItem { Header = "Burn folder…", Icon = CreateMenuIcon("Resources/burn.ico") };
+        folderItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true, folder: true);
+        menu.Items.Add(folderItem);
         menu.Items.Add(new Separator());
 
         var aboutItem = new MenuItem
@@ -9187,6 +9249,9 @@ public partial class MainWindow : Window
 
         menu.Items.Add(settingsItem);
         menu.Items.Add(burnItem);
+        var folderItem = new MenuItem { Header = "Burn folder…", Icon = CreateMenuIcon("Resources/burn.ico") };
+        folderItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true, folder: true);
+        menu.Items.Add(folderItem);
         menu.Items.Add(new Separator());
 
         var lastFmEnabled = _settingsService.Settings.LastFm.Enabled;

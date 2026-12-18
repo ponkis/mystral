@@ -24,7 +24,6 @@ public sealed class WmpStarRating : Border
     private readonly Image[] _starImages = new Image[GlobeRatingSummary.MaxStars];
     private readonly WmpStarSpriteState[] _displayedStates = new WmpStarSpriteState[GlobeRatingSummary.MaxStars];
     private double _average;
-    private int _userRating;
     private int _hoveredStars;
     private int _pressedStar;
     private bool _isInteractive = true;
@@ -102,20 +101,16 @@ public sealed class WmpStarRating : Border
         }
     }
 
+    public static readonly DependencyProperty UserRatingProperty = DependencyProperty.Register(
+        nameof(UserRating), typeof(int), typeof(WmpStarRating),
+        new FrameworkPropertyMetadata(0,
+            (control, _) => ((WmpStarRating)control).RefreshVisuals(),
+            (_, value) => Math.Clamp((int)value, 0, GlobeRatingSummary.MaxStars)));
+
     public int UserRating
     {
-        get => _userRating;
-        set
-        {
-            var normalized = Math.Clamp(value, 0, GlobeRatingSummary.MaxStars);
-            if (_userRating == normalized)
-            {
-                return;
-            }
-
-            _userRating = normalized;
-            RefreshVisuals();
-        }
+        get => (int)GetValue(UserRatingProperty);
+        set => SetValue(UserRatingProperty, value);
     }
 
     public bool IsInteractive
@@ -214,8 +209,9 @@ public sealed class WmpStarRating : Border
     public void SetRating(double average, int userRating)
     {
         _average = double.IsFinite(average) ? Math.Clamp(average, 0, GlobeRatingSummary.MaxStars) : 0;
-        _userRating = Math.Clamp(userRating, 0, GlobeRatingSummary.MaxStars);
-        RefreshVisuals();
+        var stars = Math.Clamp(userRating, 0, GlobeRatingSummary.MaxStars);
+        if (UserRating == stars) RefreshVisuals();
+        else SetCurrentValue(UserRatingProperty, stars);
     }
 
     internal void SimulateHover(int starNumber)
@@ -235,8 +231,7 @@ public sealed class WmpStarRating : Border
             return;
         }
 
-        var nextStars = starNumber == _userRating ? 0 : starNumber;
-        RatingSelected?.Invoke(nextStars);
+        SelectRating(starNumber);
     }
 
     private void OnStarMouseEnter(int starNumber)
@@ -272,7 +267,16 @@ public sealed class WmpStarRating : Border
             return;
         }
 
-        var nextStars = starNumber == _userRating ? 0 : starNumber;
+        SelectRating(starNumber);
+    }
+
+    private void SelectRating(int starNumber)
+    {
+        var nextStars = starNumber == UserRating ? 0 : starNumber;
+        // Bound editors commit locally. Unbound globe cards wait for the
+        // server response before displaying a new personal rating.
+        if (GetBindingExpression(UserRatingProperty)?.ParentBinding.Mode == System.Windows.Data.BindingMode.TwoWay)
+            SetCurrentValue(UserRatingProperty, nextStars);
         RatingSelected?.Invoke(nextStars);
     }
 
@@ -321,7 +325,7 @@ public sealed class WmpStarRating : Border
             var state = WmpStarSprites.GetStarState(
                 starNumber,
                 _average,
-                _userRating,
+                UserRating,
                 _hoveredStars,
                 isInteractive: canClick,
                 isEnabled: _isRatingEnabled);
@@ -332,7 +336,7 @@ public sealed class WmpStarRating : Border
 
             if (canClick)
             {
-                var tooltip = starNumber == _userRating
+                var tooltip = starNumber == UserRating
                     ? $"Remove your {starNumber}-star rating"
                     : $"Rate {starNumber} {(starNumber == 1 ? "star" : "stars")}";
                 _starButtons[i].ToolTip = tooltip;
@@ -344,8 +348,8 @@ public sealed class WmpStarRating : Border
             }
         }
 
-        var groupLabel = _userRating > 0
-            ? $"Track rating: {_average:0.0} of 5 stars, you gave {_userRating}"
+        var groupLabel = UserRating > 0
+            ? $"Track rating: {_average:0.0} of 5 stars, you gave {UserRating}"
             : _average > 0
                 ? $"Track rating: {_average:0.0} of 5 stars"
                 : "Track rating: no ratings yet";

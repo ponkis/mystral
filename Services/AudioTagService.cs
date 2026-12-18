@@ -35,9 +35,13 @@ public sealed class AudioTagService
     {
         ArgumentNullException.ThrowIfNull(draft);
 
-        var extension = Path.GetExtension(draft.SourcePath);
+        return SafeName(draft.Title, Path.GetExtension(draft.SourcePath), MaxSuggestedFileNameLength);
+    }
+
+    internal static string SafeName(string value, string extension, int maxLength)
+    {
         var invalidCharacters = Path.GetInvalidFileNameChars();
-        var title = new string(draft.Title
+        var title = new string(value
             .Trim()
             .Select(character => character < ' ' || invalidCharacters.Contains(character) ? '_' : character)
             .ToArray())
@@ -54,7 +58,7 @@ public sealed class AudioTagService
             title = $"_{title}";
         }
 
-        var maximumTitleLength = Math.Max(1, MaxSuggestedFileNameLength - extension.Length);
+        var maximumTitleLength = Math.Max(1, maxLength - extension.Length);
         if (title.Length > maximumTitleLength)
         {
             title = title[..maximumTitleLength].TrimEnd('.', ' ');
@@ -106,7 +110,12 @@ public sealed class AudioTagService
                 var tagProgress = progress is null
                     ? null
                     : new Progress<float>(value => progress.Report(0.76 + (Math.Clamp(value, 0, 1) * 0.24)));
-                if (!await track.SaveAsync(tagProgress))
+                // A WAV with only a RIFF INFO chunk otherwise loses pictures,
+                // album artist, track totals and custom ratings on save.
+                var tagType = sourceExtension.Equals(".wav", StringComparison.OrdinalIgnoreCase)
+                    ? MetaDataIOFactory.TagType.ID3V2
+                    : MetaDataIOFactory.TagType.ANY;
+                if (!await track.SaveAsync(tagType, tagProgress))
                 {
                     throw new IOException("The selected audio format could not save the requested metadata.");
                 }
@@ -167,11 +176,19 @@ public sealed class AudioTagService
                 fallbackToAnyPicture: true,
                 cancellationToken,
                 out var coverPictureType);
+            var squareCover = cover == null ? null : ImageArtworkLoader.CropCover(cover);
             var disc = LoadDiscArtwork(track, cancellationToken);
             var (unsynchronizedLyrics, synchronizedLyrics) = LoadLyrics(track);
+            var rating = ReadStars(track, "MYSTRAL_TRACK_RATING")
+                ?? Math.Clamp((int)Math.Round((track.Popularity ?? 0) * 5), 0, 5);
             return new BurnTrackDraft
             {
                 SourcePath = path,
+                AlbumArtist = track.AlbumArtist?.Trim() ?? string.Empty,
+                Rating = rating,
+                OriginalRating = rating,
+                ArtistRating = ReadStars(track, "MYSTRAL_ARTIST_RATING") ?? 0,
+                AlbumRating = ReadStars(track, "MYSTRAL_ALBUM_RATING") ?? 0,
                 Title = track.Title?.Trim() ?? string.Empty,
                 Artist = track.Artist?.Trim() ?? string.Empty,
                 Genre = track.Genre?.Trim() ?? string.Empty,
@@ -185,7 +202,8 @@ public sealed class AudioTagService
                 SynchronizedLyrics = synchronizedLyrics,
                 Isrc = track.ISRC?.Trim() ?? string.Empty,
                 Duration = TimeSpan.FromMilliseconds(track.DurationMs),
-                CoverArtwork = cover,
+                CoverArtwork = squareCover,
+                CoverArtworkWasCropped = squareCover != cover,
                 DiscArtwork = disc,
                 CoverArtworkOriginalType = coverPictureType,
                 CoverArtworkOriginalData = cover?.Data
@@ -287,8 +305,36 @@ public sealed class AudioTagService
         await destination.FlushAsync(cancellationToken);
     }
 
+    private static int? ReadStars(ATL.Track track, string key)
+    {
+        foreach (var field in track.AdditionalFields)
+        {
+            if (field.Key.EndsWith(key, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(field.Value, out var stars) && stars is >= 0 and <= 5)
+                return stars;
+        }
+        return null;
+    }
+
+    private static void WriteStars(ATL.Track track, string key, int stars)
+    {
+        foreach (var existing in track.AdditionalFields.Keys
+            .Where(k => k.EndsWith(key, StringComparison.OrdinalIgnoreCase)).ToArray())
+            track.AdditionalFields.Remove(existing);
+        if (stars > 0)
+            track.AdditionalFields[key] = stars.ToString(CultureInfo.InvariantCulture);
+    }
+
     private static void ApplyDraft(ATL.Track track, BurnTrackDraft draft)
     {
+        if (draft.Rating != draft.OriginalRating)
+        {
+            track.Popularity = draft.Rating == 0 ? null : draft.Rating / 5f;
+            WriteStars(track, "MYSTRAL_TRACK_RATING", draft.Rating);
+        }
+        WriteStars(track, "MYSTRAL_ARTIST_RATING", draft.ArtistRating);
+        WriteStars(track, "MYSTRAL_ALBUM_RATING", draft.AlbumRating);
+        track.AlbumArtist = draft.AlbumArtist.Trim();
         track.Title = draft.Title.Trim();
         track.Artist = draft.Artist.Trim();
         track.Genre = draft.Genre.Trim();
@@ -297,7 +343,7 @@ public sealed class AudioTagService
         track.TrackTotal = ParseTrackTotal(draft.TrackTotal, draft.TrackNumber);
         ApplyYear(track, draft.Year);
 
-        if (draft.CoverArtworkChanged)
+        if (draft.CoverArtworkChanged || draft.CoverArtworkWasCropped)
         {
             ReplacePicture(
                 track,
@@ -510,6 +556,9 @@ public sealed class AudioTagService
     internal static void ValidateDraft(BurnTrackDraft draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
+        if (draft.Rating is < 0 or > 5 || draft.AlbumRating is < 0 or > 5 || draft.ArtistRating is < 0 or > 5)
+            throw new InvalidDataException("Ratings must be between zero and five stars.");
+        ValidateFieldLength("Album artist", draft.AlbumArtist, BurnTrackDraft.MaxArtistLength);
         ValidateFieldLength("Title", draft.Title, BurnTrackDraft.MaxTitleLength);
         ValidateFieldLength("Artist", draft.Artist, BurnTrackDraft.MaxArtistLength);
         ValidateFieldLength("Album", draft.Album, BurnTrackDraft.MaxAlbumLength);

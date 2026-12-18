@@ -102,6 +102,10 @@ internal static class Program
             ("update downloads reject interrupted files and preserve useful failure causes", UpdateDownloadTests.ValidatesInterruptedDownloadsAndFailureMessages),
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
+            ("CD burn preserves track order, artwork exceptions, ratings and sources", AudioTagServiceTests.BurnsDisc),
+            ("CD editor bounds both panes, moves tracks, rates rows and gates artwork editing", AudioTagServiceTests.EditsDisc),
+            ("burn covers crop to the visible square and save to the copy only", AudioTagServiceTests.CropsCovers),
+            ("automatic burn fetch respects missing fields and disc numbering", AudioTagServiceTests.MergesLookup),
             ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource),
             ("Discord Rich Presence settings validate application IDs and persist cleanly", DiscordRichPresenceTests.PersistsAndValidatesSettings),
             ("MusicBrainz online cover art captures final redirected HTTPS URLs", DiscordRichPresenceTests.ResolvesMusicBrainzFinalOnlineCoverUrls),
@@ -8115,6 +8119,248 @@ static class BurnMetadataValidationTests
 
 static class AudioTagServiceTests
 {
+    public static void MergesLookup()
+    {
+        var track = new BurnTrackDraft { SourcePath = "a.wav", Title = "My title", UnsynchronizedLyrics = "Keep", TrackNumber = "2" };
+        var data = new MusicBrainzTrackData("New title", "Artist", "", "", "Album", "5", "9", null, null);
+        BurningWindow.MergeLookup(track, data, LyricsResult.NotFound, null, null, false, true);
+        Check.Equal("My title", track.Title);
+        Check.Equal("Artist", track.Artist);
+        Check.Equal("Keep", track.UnsynchronizedLyrics);
+        BurningWindow.MergeLookup(track, data, LyricsResult.NotFound, null, null, true, true);
+        Check.Equal("New title", track.Title);
+        Check.Equal("Keep", track.UnsynchronizedLyrics);
+        Check.Equal("2", track.TrackNumber);
+        Check.False(new BehaviorSettings().AutomaticallyFetchBurnData);
+        Check.False(new BehaviorSettings().OverwriteBurnData);
+    }
+
+    public static void CropsCovers()
+    {
+        var pixels = new byte[4 * 4 * 4];
+        for (int i = 4; i < 12; i++)
+        {
+            pixels[4 * i] = (byte)i;
+            pixels[4 * i + 3] = 255;
+        }
+        var padded = Png(4, 4, pixels);
+        var input = ImageArtworkLoader.Load(padded, default);
+        var cropped = Task.Run(() => ImageArtworkLoader.CropCover(input)).GetAwaiter().GetResult();
+        Check.True(cropped.Preview.IsFrozen);
+        Check.Equal(2, cropped.Preview.PixelWidth);
+        Check.Equal(2, cropped.Preview.PixelHeight);
+        var output = new byte[16];
+        cropped.Preview.CopyPixels(output, 8, 0);
+        Check.Sequence(new byte[] { 5, 6, 9, 10 }, new[] { output[0], output[4], output[8], output[12] });
+        Check.True(ReferenceEquals(cropped, ImageArtworkLoader.CropCover(cropped)));
+        var portrait = ImageArtworkLoader.Load(Png(2, 4, Enumerable.Repeat((byte)255, 32).ToArray()), default);
+        Check.Equal(2, ImageArtworkLoader.CropCover(portrait).Preview.PixelHeight);
+
+        using var temp = TempDir.Create();
+        var source = Path.Combine(temp.Path, "padded.wav");
+        var copy = Path.Combine(temp.Path, "square.wav");
+        File.WriteAllBytes(source, PcmWave(TimeSpan.FromSeconds(1)));
+        var native = new ATL.Track(source);
+        native.EmbeddedPictures.Add(ATL.PictureInfo.fromBinaryData(padded, ATL.PictureInfo.PIC_TYPE.Front));
+        Check.True(native.Save());
+        var tags = new AudioTagService();
+        var draft = tags.ReadAsync(source).GetAwaiter().GetResult();
+        Check.True(draft.CoverArtworkWasCropped);
+        tags.SaveCopyAsync(draft, copy).GetAwaiter().GetResult();
+        Check.Sequence(padded, new ATL.Track(source).EmbeddedPictures[0].PictureData);
+        var saved = ImageArtworkLoader.Load(new ATL.Track(copy).EmbeddedPictures[0].PictureData, default);
+        Check.Equal(2, saved.Preview.PixelWidth);
+        Check.Equal(2, saved.Preview.PixelHeight);
+    }
+
+    public static void EditsDisc()
+    {
+        using var temp = TempDir.Create();
+        var settings = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), new MemorySecureCredentialStore());
+        using var globe = new GlobeConnectionService(settings);
+        var tracks = Enumerable.Range(1, 12).Select(n => new BurnTrackDraft
+        {
+            SourcePath = $"track{n}.wav", Title = $"Moonlit road {n}", TrackNumber = n.ToString(),
+            Artist = "Eileen", Album = "Silver skies", Rating = n % 6, Duration = TimeSpan.FromSeconds(175 + n)
+        }).ToArray();
+        var window = new BurningWindow(tracks[0], new BurnDisc(tracks), new AudioTagService(), new ImageArtworkLoader(), settings, globe);
+        var list = (System.Windows.Controls.ListView)window.FindName("TrackList");
+        var album = (System.Windows.Controls.TextBox)window.FindName("AlbumBox");
+        album.Text = "September";
+        Check.True(tracks.All(t => t.Album == "September"));
+        list.SelectedIndex = 1;
+        var title = (System.Windows.Controls.TextBox)window.FindName("TitleBox");
+        title.Text = "New title";
+        list.SelectedIndex = 2;
+        Check.Equal("New title", tracks[1].Title);
+        var artwork = (System.Windows.Controls.TabItem)window.FindName("ArtworkTab");
+        var jewel = (JewelCasePreview)window.FindName("JewelPreview");
+        Check.False(artwork.IsEnabled);
+        Check.False(jewel.IsEnabled);
+        var allow = (System.Windows.Controls.CheckBox)window.FindName("IndividualArtwork");
+        allow.IsChecked = true;
+        allow.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.True(artwork.IsEnabled);
+        Check.True(jewel.IsEnabled);
+        Check.True(new AppSettingsService(Path.Combine(temp.Path, "settings.json"),
+            new MemorySecureCredentialStore()).Settings.Behavior.AllowIndividualBurnArtwork);
+        allow.IsChecked = false;
+        allow.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        var editCd = (System.Windows.Controls.Button)window.FindName("DiscButton");
+        editCd.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.True(artwork.IsEnabled);
+        artwork.IsSelected = true;
+        list.SelectedIndex = 1;
+        Check.False(artwork.IsSelected);
+        Check.False(artwork.IsEnabled);
+        Check.Equal("New title", title.Text);
+        Check.False(list.AllowDrop);
+        var up = (System.Windows.Controls.Button)window.FindName("MoveUp");
+        var down = (System.Windows.Controls.Button)window.FindName("MoveDown");
+        var number = (System.Windows.Controls.GridViewColumnHeader)window.FindName("NumberHeader");
+        number.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(10, list.SelectedIndex);
+        up.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.Equal("1", tracks[1].TrackNumber);
+        Check.Equal("2", tracks[0].TrackNumber);
+        Check.Equal("New title", title.Text);
+        Check.Equal(0, list.SelectedIndex);
+        Check.False(up.IsEnabled);
+        down.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(1, list.SelectedIndex);
+
+        var root = (System.Windows.FrameworkElement)window.Content;
+        var splitter = (System.Windows.Controls.GridSplitter)window.FindName("PaneSplitter");
+        var size = new System.Windows.Size(window.Width, window.Height);
+        root.Measure(size);
+        root.Arrange(new System.Windows.Rect(size));
+        root.UpdateLayout();
+        static WmpStarRating? FindPicker(System.Windows.DependencyObject element)
+        {
+            if (element is WmpStarRating picker) return picker;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            {
+                if (FindPicker(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+            }
+            return null;
+        }
+
+        var stars = (WmpStarRating)window.FindName("PreviewStars");
+        var rowStars = FindPicker(list.ItemContainerGenerator.ContainerFromIndex(0))!;
+        Check.Equal(1, rowStars.UserRating);
+        rowStars.SimulateHover(4);
+        Check.Equal(WmpStarSpriteState.HoverFilled, rowStars.GetDisplayedState(4));
+        Check.Equal(WmpStarSpriteState.HoverOutline, rowStars.GetDisplayedState(5));
+        rowStars.SimulateClick(4);
+        Check.Equal(4, tracks[0].Rating);
+        Check.Equal(2, tracks[1].Rating);
+        Check.Equal(4, stars.UserRating);
+        rowStars.SimulateClick(4);
+        Check.Equal(0, tracks[0].Rating);
+        stars.SimulateClick(5);
+        Check.Equal(5, rowStars.UserRating);
+
+        var tabs = (System.Windows.Controls.TabControl)window.FindName("EditorTabs");
+        var panes = (System.Windows.Controls.Grid)splitter.Parent;
+        var initialWidth = list.ActualWidth;
+        void Drag(double distance)
+        {
+            splitter.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
+            splitter.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(distance, 0));
+            splitter.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(distance, 0, false));
+            root.UpdateLayout();
+            var right = tabs.TranslatePoint(new System.Windows.Point(tabs.ActualWidth, 0), panes).X;
+            Check.True(right <= panes.ActualWidth - tabs.Margin.Right + 1, "Editor must stay inside the right margin.");
+            Check.True(panes.ActualWidth <= size.Width, "Split panes must fit the window.");
+        }
+        Drag(-2000);
+        Check.True(list.ActualWidth < initialWidth && list.ActualWidth > 0);
+        Drag(2000);
+        Check.True(list.ActualWidth > initialWidth && tabs.ActualWidth > 0);
+        Drag(-2000);
+        Check.True(list.ActualWidth < initialWidth);
+        var option = (System.Windows.Controls.CheckBox)window.FindName("AutoFetch");
+        option.IsChecked = true;
+        option.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check.True(new AppSettingsService(Path.Combine(temp.Path, "settings.json"),
+            new MemorySecureCredentialStore()).Settings.Behavior.AutomaticallyFetchBurnData);
+    }
+
+    public static void BurnsDisc()
+    {
+        using var temp = TempDir.Create();
+        var tags = new AudioTagService();
+        // Simulate a WAV encoder that has already written a native RIFF INFO
+        // chunk. A native-only update cannot store the full CD metadata.
+        var fixture = Path.Combine(temp.Path, "fixture.wav");
+        File.WriteAllBytes(fixture, PcmWave(TimeSpan.FromSeconds(1)));
+        var native = new ATL.Track(fixture) { Title = "Original" };
+        Check.True(native.Save(ATL.AudioData.MetaDataIOFactory.TagType.NATIVE));
+        var wave = File.ReadAllBytes(fixture);
+        File.Delete(fixture);
+        foreach (var file in new[] { "a.wav", "b.wav", "ignore.txt" })
+            File.WriteAllBytes(Path.Combine(temp.Path, file), wave);
+        var files = BurnDiscService.FindTracks(temp.Path);
+        Check.Equal(2, files.Length);
+        var disc = new BurnDisc(files.Select(p => tags.ReadAsync(p).GetAwaiter().GetResult()));
+        var first = disc.Tracks[0];
+        var second = disc.Tracks[1];
+        Check.Equal("", disc.ImportQuery(first).TrackNumber);
+        Check.Equal("1", first.TrackNumber);
+        first.Title = second.Title = "Song";
+        first.Rating = 4;
+        first.ArtistRating = 3;
+        disc.SetSharedArtwork(second, false);
+        var cd = disc.Details;
+        var old = cd.Copy();
+        cd.Album = "Set";
+        cd.AlbumRating = 5;
+        cd.Artist = "Artist";
+        cd.CoverArtwork = cd.DiscArtwork = ImageArtworkLoader.Load(Png(1, 1, [40, 50, 60, 255]), default);
+        disc.ApplyChanges(old);
+        Check.True(disc.MoveTo(second, 0));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "Set"));
+        var folder = BurnDiscService.SaveAsync(disc, tags, temp.Path).GetAwaiter().GetResult();
+        Check.Equal("Set (2)", Path.GetFileName(folder));
+        Check.Sequence(new[] { "01 - Song.wav", "02 - Song.wav" }, File.ReadAllLines(Path.Combine(folder, "Play.m3u8")));
+        Check.True(File.Exists(Path.Combine(folder, "Folder.png")));
+        Check.True(File.Exists(Path.Combine(folder, "Disc.png")));
+        Check.False(File.ReadAllText(Path.Combine(folder, "Mystral.cd.json")).Contains(temp.Path));
+        var saved = tags.ReadAsync(Path.Combine(folder, "02 - Song.wav")).GetAwaiter().GetResult();
+        Check.Equal("2", saved.TrackNumber);
+        Check.Equal("2", saved.TrackTotal);
+        Check.Equal("Artist", saved.AlbumArtist);
+        Check.Equal(4, saved.Rating);
+        Check.Equal(3, saved.ArtistRating);
+        Check.Equal(5, saved.AlbumRating);
+        Check.NotNull(saved.CoverArtwork);
+        Check.NotNull(saved.DiscArtwork);
+        Check.Null(tags.ReadAsync(Path.Combine(folder, "01 - Song.wav")).GetAwaiter().GetResult().CoverArtwork);
+        var reopened = new BurnDisc(BurnDiscService.FindTracks(folder).Select(p => tags.ReadAsync(p).GetAwaiter().GetResult()));
+        BurnDiscService.RestoreFolder(reopened, folder);
+        Check.Equal(5, reopened.Details.AlbumRating);
+        Check.False(reopened.SharesArtwork(reopened.Tracks[0]));
+        Check.True(reopened.SharesArtwork(reopened.Tracks[1]));
+        Check.Null(reopened.Tracks[0].CoverArtwork);
+        Check.NotNull(reopened.Tracks[1].CoverArtwork);
+        Check.Equal(2, GlobeBurnShareRequest.FromDraft(cd).TrackCount);
+        saved.Rating = saved.AlbumRating = saved.ArtistRating = 0;
+        var cleared = Path.Combine(temp.Path, "cleared.wav");
+        tags.SaveCopyAsync(saved, cleared).GetAwaiter().GetResult();
+        var reread = tags.ReadAsync(cleared).GetAwaiter().GetResult();
+        Check.Equal(0, reread.Rating);
+        Check.Equal(0, reread.ArtistRating);
+        Check.Equal(0, reread.AlbumRating);
+        foreach (var file in files) Check.Sequence(wave, File.ReadAllBytes(file));
+        Check.Throws<OperationCanceledException>(() => BurnDiscService.SaveAsync(disc, tags, temp.Path,
+            token: new CancellationToken(true)).GetAwaiter().GetResult());
+        File.Delete(first.SourcePath);
+        Check.Throws<IOException>(() => BurnDiscService.SaveAsync(disc, tags, temp.Path).GetAwaiter().GetResult());
+        Check.Equal(2, Directory.GetDirectories(temp.Path).Length);
+    }
+
     public static void ReadsAndSavesMetadataWithoutTouchingSource()
     {
         using var temp = TempDir.Create();
