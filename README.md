@@ -140,9 +140,11 @@ the right, and center the app icon and name where that identity is shown. In
 fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
 Click the compact cover to expand it. The artwork grows from its thumbnail
-and returns there when you collapse the player. Fullscreen carries the cover
-into the center of the screen. Toggle Lyrics there to move the cover and
-playback controls to the left and bring the lyrics in beside them.
+and returns there when you collapse the player. The cover stays in place
+while the window resizes for Expanded, Fullscreen, or Music Information.
+Fullscreen carries the cover into the center of the screen. Toggle Lyrics
+there to move the cover and playback controls to the left and bring the
+lyrics in beside them.
 
 The Windows Media Player–style playback pill has tinted glass and glossy blue
 controls by default. Turn on `Settings → Appearance → Tint playback controls`
@@ -409,7 +411,7 @@ The test suite covers the vital headless app logic:
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
-- player transition geometry and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
+- player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -447,7 +449,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.0.4</VersionPrefix>
+<VersionPrefix>3.0.5</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

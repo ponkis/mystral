@@ -43,6 +43,7 @@ internal static class Program
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
+            ("player resize preserves the outgoing layout and cover position across intermediate frames", PlayerMotionTests.HoldsLayoutDuringResize),
             ("player motion starts at the rendered cover and reverses without resizing layout", PlayerMotionTests.ReversesInPlace),
             ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
             ("lyrics glow and highlight extend past both text edges in every player view", PlaybackPillTests.LyricsGlow),
@@ -2340,6 +2341,53 @@ static class GlobeConnectionServiceTests
 
 static class PlayerMotionTests
 {
+    public static void HoldsLayoutDuringResize()
+    {
+        var host = new Wpf.Grid();
+        var slide = new TranslateTransform();
+        var surface = new Wpf.Grid { RenderTransform = slide };
+        var cover = new Wpf.Border
+        {
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Width = 64,
+            Height = 64
+        };
+        host.Children.Add(surface);
+        surface.Children.Add(cover);
+        void Arrange(double width, double height)
+        {
+            var size = new System.Windows.Size(width, height);
+            host.Measure(size);
+            host.Arrange(new System.Windows.Rect(size));
+        }
+
+        Arrange(420, 147);
+        var original = PlayerMotion.Bounds(cover, host);
+        var offset = new TranslateTransform();
+        PlayerMotion.HoldLayout(surface, offset, () =>
+        {
+            foreach (var (width, height, x, y) in new[]
+            {
+                (352, 147, 0, 0), (352, 352, 34, 0),
+                (980, 520, -150, -10), (1920, 1080, -152, -138)
+            })
+            {
+                offset.X = -x;
+                offset.Y = -y;
+                Arrange(width, height);
+                Check.Equal(new System.Windows.Size(420, 147), surface.RenderSize);
+                var displayed = PlayerMotion.Bounds(cover, host);
+                displayed.Offset(x, y);
+                Check.Equal(original, displayed);
+            }
+        });
+        Arrange(352, 352);
+        Check.Equal(new System.Windows.Size(352, 352), surface.RenderSize);
+        Check.True(ReferenceEquals(slide, surface.RenderTransform));
+        Check.Equal(new System.Windows.Rect(144, 144, 64, 64), PlayerMotion.Bounds(cover, host));
+    }
+
     public static void ReversesInPlace()
     {
         var host = new Wpf.Canvas();

@@ -11,6 +11,34 @@ internal static class PlayerMotion
     internal static Rect Bounds(FrameworkElement element, Visual host) =>
         element.TransformToVisual(host).TransformBounds(new Rect(element.RenderSize));
 
+    // The player root normally stretches to the window. A native resize can
+    // present its own frames before the next mode has even been arranged.
+    internal static void HoldLayout(FrameworkElement surface, TranslateTransform offset, Action resize)
+    {
+        var size = surface.RenderSize;
+        var transform = surface.RenderTransform;
+        surface.Width = size.Width;
+        surface.Height = size.Height;
+        surface.HorizontalAlignment = HorizontalAlignment.Left;
+        surface.VerticalAlignment = VerticalAlignment.Top;
+        // Keep the translated artwork out of the layout clip when shrinking.
+        surface.Margin = new Thickness(0, 0, -size.Width, -size.Height);
+        surface.RenderTransform = offset;
+        try
+        {
+            resize();
+        }
+        finally
+        {
+            surface.RenderTransform = transform;
+            surface.ClearValue(FrameworkElement.MarginProperty);
+            surface.ClearValue(FrameworkElement.WidthProperty);
+            surface.ClearValue(FrameworkElement.HeightProperty);
+            surface.ClearValue(FrameworkElement.HorizontalAlignmentProperty);
+            surface.ClearValue(FrameworkElement.VerticalAlignmentProperty);
+        }
+    }
+
     internal static DoubleAnimation Tween(double from, double to, int milliseconds, int delay = 0) =>
         new(from, to, TimeSpan.FromMilliseconds(milliseconds))
         {
