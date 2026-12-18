@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Wpf = System.Windows.Controls;
 using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Parsing;
@@ -107,7 +108,7 @@ internal static class Program
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
             ("CD burn preserves track order, artwork exceptions, ratings and sources", AudioTagServiceTests.BurnsDisc),
-            ("CD editor bounds both panes, moves tracks, rates rows and gates artwork editing", AudioTagServiceTests.EditsDisc),
+            ("CD editor customizes columns, bounds panes, orders tracks, rates rows and gates artwork editing", AudioTagServiceTests.EditsDisc),
             ("burn covers crop to the visible square and save to the copy only", AudioTagServiceTests.CropsCovers),
             ("automatic burn fetch respects missing fields and disc numbering", AudioTagServiceTests.MergesLookup),
             ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource),
@@ -8372,10 +8373,12 @@ static class AudioTagServiceTests
             Artist = "Eileen", Album = "Silver skies", Rating = n % 6, Duration = TimeSpan.FromSeconds(175 + n)
         }).ToArray();
         var window = new BurningWindow(tracks[0], new BurnDisc(tracks), new AudioTagService(), new ImageArtworkLoader(), settings, globe);
-        var list = (System.Windows.Controls.ListView)window.FindName("TrackList");
+        var list = (Wpf.DataGrid)window.FindName("TrackList");
         var album = (System.Windows.Controls.TextBox)window.FindName("AlbumBox");
         album.Text = "September";
         Check.True(tracks.All(t => t.Album == "September"));
+        Check.Equal("September", ((Wpf.TextBlock)window.FindName("DiscName")).Text);
+        Check.Equal("Eileen", ((Wpf.TextBlock)window.FindName("DiscArtist")).Text);
         list.SelectedIndex = 1;
         var title = (System.Windows.Controls.TextBox)window.FindName("TitleBox");
         title.Text = "New title";
@@ -8403,40 +8406,61 @@ static class AudioTagServiceTests
         Check.False(artwork.IsEnabled);
         Check.Equal("New title", title.Text);
         Check.False(list.AllowDrop);
-        var up = (System.Windows.Controls.Button)window.FindName("MoveUp");
-        var down = (System.Windows.Controls.Button)window.FindName("MoveDown");
-        var number = (System.Windows.Controls.GridViewColumnHeader)window.FindName("NumberHeader");
-        number.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check.Equal("2", tracks[1].TrackNumber);
-        Check.Equal(10, list.SelectedIndex);
-        up.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check.Equal("1", tracks[1].TrackNumber);
-        Check.Equal("2", tracks[0].TrackNumber);
-        Check.Equal("New title", title.Text);
-        Check.Equal(0, list.SelectedIndex);
-        Check.False(up.IsEnabled);
-        down.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check.Equal("2", tracks[1].TrackNumber);
-        Check.Equal(1, list.SelectedIndex);
-
+        var position = (Wpf.ComboBox)window.FindName("TrackPosition");
         var root = (System.Windows.FrameworkElement)window.Content;
-        var splitter = (System.Windows.Controls.GridSplitter)window.FindName("PaneSplitter");
+        var splitter = (Wpf.GridSplitter)window.FindName("PaneSplitter");
         var size = new System.Windows.Size(window.Width, window.Height);
         root.Measure(size);
         root.Arrange(new System.Windows.Rect(size));
         root.UpdateLayout();
-        static WmpStarRating? FindPicker(System.Windows.DependencyObject element)
+        static T? FindVisual<T>(System.Windows.DependencyObject element, Predicate<T>? match = null)
+            where T : System.Windows.DependencyObject
         {
-            if (element is WmpStarRating picker) return picker;
+            if (element is T target && (match == null || match(target))) return target;
             for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
             {
-                if (FindPicker(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+                if (FindVisual(VisualTreeHelper.GetChild(element, i), match) is { } child) return child;
             }
             return null;
         }
 
+        var number = FindVisual<Wpf.Primitives.DataGridColumnHeader>(list, h => h.Column == list.Columns[0])!;
+        var menu = number.ContextMenu;
+        menu.PlacementTarget = number;
+        menu.RaiseEvent(new System.Windows.RoutedEventArgs(Wpf.ContextMenu.OpenedEvent));
+        static void ClickItem(Wpf.MenuItem item) =>
+            item.RaiseEvent(new System.Windows.RoutedEventArgs(Wpf.MenuItem.ClickEvent));
+        var commands = menu.Items.OfType<Wpf.MenuItem>().ToArray();
+        Check.Equal("Sort by '#'", commands[0].Header);
+        ClickItem(commands[0]);
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(10, list.SelectedIndex);
+        var genre = list.Columns.Single(c => Equals(c.Header, "Genre"));
+        var showGenre = commands[1].Items.OfType<Wpf.MenuItem>()
+            .Single(item => Equals(item.Header, genre.Header));
+        Check.False(showGenre.IsChecked);
+        showGenre.IsChecked = true;
+        ClickItem(showGenre);
+        Check.Equal(System.Windows.Visibility.Visible, genre.Visibility);
+        genre.DisplayIndex = 0;
+        genre.Width = 220;
+        ClickItem(commands[2]);
+        Check.Equal(System.Windows.Visibility.Collapsed, genre.Visibility);
+        Check.Equal(list.Columns.IndexOf(genre), genre.DisplayIndex);
+        Check.Equal(100d, genre.Width.Value);
+        Check.Equal(10, list.SelectedIndex);
+        position.SelectedIndex = 0;
+        Check.Equal("1", tracks[1].TrackNumber);
+        Check.Equal("2", tracks[0].TrackNumber);
+        Check.Equal("New title", title.Text);
+        Check.Equal(0, list.SelectedIndex);
+        position.SelectedIndex = 1;
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(1, list.SelectedIndex);
+        root.UpdateLayout();
+
         var stars = (WmpStarRating)window.FindName("PreviewStars");
-        var rowStars = FindPicker(list.ItemContainerGenerator.ContainerFromIndex(0))!;
+        var rowStars = FindVisual<WmpStarRating>(list.ItemContainerGenerator.ContainerFromIndex(0))!;
         Check.Equal(1, rowStars.UserRating);
         rowStars.SimulateHover(4);
         Check.Equal(WmpStarSpriteState.HoverFilled, rowStars.GetDisplayedState(4));
@@ -8445,6 +8469,7 @@ static class AudioTagServiceTests
         Check.Equal(4, tracks[0].Rating);
         Check.Equal(2, tracks[1].Rating);
         Check.Equal(4, stars.UserRating);
+        Check.Equal(4, ((WmpStarRating)window.FindName("TrackStars")).UserRating);
         rowStars.SimulateClick(4);
         Check.Equal(0, tracks[0].Rating);
         stars.SimulateClick(5);
