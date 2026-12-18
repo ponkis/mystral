@@ -26,6 +26,8 @@ public sealed record MediaSnapshot(
 
     public double PlaybackRate { get; init; } = 1.0;
 
+    public bool CanStop { get; init; }
+
     public string CoverArtFingerprint { get; init; } = string.Empty;
 
     /// <summary>

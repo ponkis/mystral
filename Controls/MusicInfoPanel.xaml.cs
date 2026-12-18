@@ -46,14 +46,10 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         IconImageSource.LoadSiteImage("Resources/Images/cd_thing.png");
     private static readonly TimeSpan LookupRetryCooldown = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ArtistPhotoRetryCooldown = TimeSpan.FromMinutes(2);
-    internal const int InformationTransitionDurationMilliseconds = 255;
-    internal const int InformationShellFadeDurationMilliseconds = 210;
-    private const int InformationEntranceShellDelayMilliseconds = 25;
-    internal const int InformationExitShellDelayMilliseconds =
-        InformationTransitionDurationMilliseconds
-        - InformationEntranceShellDelayMilliseconds
-        - InformationShellFadeDurationMilliseconds;
-    private const int InformationExitHandoffFadeDurationMilliseconds = 70;
+    private const int InformationTransitionDurationMilliseconds = 340;
+    internal const int InformationShellFadeDurationMilliseconds = 240;
+    internal const int InformationEntranceShellDelayMilliseconds = 45;
+    internal Transform SheetMotion => InfoShellSlide;
     private const int MaxArtistPhotoCacheEntries = 24;
     private const long MaxArtistPhotoCachePixels = 16_000_000;
     private const int MaxArtistGalleryCacheEntries = 12;
@@ -174,7 +170,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         AttachGlobeService(globeConnectionService);
     }
 
-    internal void Activate(MediaSnapshot snapshot, MusicInfoPage page, Rect artworkOrigin)
+    internal void Activate(MediaSnapshot snapshot, MusicInfoPage page, Rect artworkOrigin, Action completed)
     {
         if (_musicBrainzService is null)
         {
@@ -188,7 +184,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _isActive = true;
         ShowArtworkHero(snapshot.CoverArt);
         UpdateLayout();
-        PlayEntranceAnimation(artworkOrigin);
+        PlayEntranceAnimation(artworkOrigin, completed);
         if (_isLoaded)
         {
             _ = _trackInfo is null ? LoadTrackAsync() : EnsureSelectedPageLoadedAsync();
@@ -257,7 +253,10 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _lastBackdropArtwork = null;
         HideArtistPictureLoading(immediately: true);
         _isHeroTransitioning = false;
-        ResetHeroTransform();
+        _animationGeneration++;
+        HeroArtworkFrame.RenderTransform = Transform.Identity;
+        InfoShellSlide.BeginAnimation(TranslateTransform.YProperty, null);
+        InfoShellSlide.Y = 0;
         CancelLookups();
         _trackLookupInFlightKey = string.Empty;
         _artistLookupInFlightId = string.Empty;
@@ -272,62 +271,15 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _isHeroTransitioning = true;
         ShowArtworkHero(compactArtwork);
         UpdateLayout();
-        var heroPosition = new Point(
-            Canvas.GetLeft(HeroArtworkFrame),
-            Canvas.GetTop(HeroArtworkFrame));
-        var targetScale = HeroArtworkFrame.ActualWidth > 0
-            ? Math.Clamp(artworkTarget.Width / HeroArtworkFrame.ActualWidth, 0.05, 1)
-            : 1;
-        var duration = TimeSpan.FromMilliseconds(InformationTransitionDurationMilliseconds);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
-
-        InfoShell.BeginAnimation(OpacityProperty, new DoubleAnimation(
-            0,
-            TimeSpan.FromMilliseconds(InformationShellFadeDurationMilliseconds))
-        {
-            BeginTime = TimeSpan.FromMilliseconds(InformationExitShellDelayMilliseconds),
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        InfoShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.985, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        InfoShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.985, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(targetScale, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(targetScale, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(artworkTarget.X - heroPosition.X, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkFrame.BeginAnimation(OpacityProperty, new DoubleAnimation(
-            0,
-            TimeSpan.FromMilliseconds(InformationExitHandoffFadeDurationMilliseconds))
-        {
-            BeginTime = TimeSpan.FromMilliseconds(
-                InformationTransitionDurationMilliseconds
-                - InformationExitHandoffFadeDurationMilliseconds)
-        }, HandoffBehavior.SnapshotAndReplace);
-        var translateY = new DoubleAnimation(artworkTarget.Y - heroPosition.Y, duration)
-        {
-            EasingFunction = easing
-        };
-        translateY.Completed += (_, _) =>
-        {
-            if (generation == _animationGeneration)
+        PlayerMotion.Fade(InfoShell, 0, InformationShellFadeDurationMilliseconds);
+        InfoShellSlide.BeginAnimation(TranslateTransform.YProperty,
+            PlayerMotion.Tween(InfoShellSlide.Y, -14, InformationShellFadeDurationMilliseconds));
+        // Keep the cover opaque over the transparent shell handoff.
+        PlayerMotion.Move(HeroArtworkFrame, this, InformationTransitionDurationMilliseconds,
+            to: artworkTarget, completed: () =>
             {
-                completed();
-            }
-        };
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.YProperty, translateY, HandoffBehavior.SnapshotAndReplace);
+                if (generation == _animationGeneration) completed();
+            });
     }
 
     private void UserControl_Loaded(object sender, RoutedEventArgs e)
@@ -340,77 +292,22 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         }
     }
 
-    private void PlayEntranceAnimation(Rect artworkOrigin)
+    private void PlayEntranceAnimation(Rect artworkOrigin, Action completed)
     {
-        _animationGeneration++;
-        ResetHeroTransform();
-        UpdateLayout();
-        var heroPosition = HeroArtworkFrame.TranslatePoint(new Point(), this);
-        var startScale = HeroArtworkFrame.ActualWidth > 0
-            ? Math.Clamp(artworkOrigin.Width / HeroArtworkFrame.ActualWidth, 0.05, 1)
-            : 1;
-        var duration = TimeSpan.FromMilliseconds(InformationTransitionDurationMilliseconds);
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-        InfoShell.BeginAnimation(OpacityProperty, null);
-        InfoShell.Opacity = 0;
-        InfoShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        InfoShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        InfoShellScale.ScaleX = 0.985;
-        InfoShellScale.ScaleY = 0.985;
-        HeroArtworkFrame.BeginAnimation(OpacityProperty, null);
+        var generation = ++_animationGeneration;
         HeroArtworkFrame.Opacity = 1;
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        HeroArtworkScale.ScaleX = startScale;
-        HeroArtworkScale.ScaleY = startScale;
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.XProperty, null);
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.YProperty, null);
-        HeroArtworkTranslate.X = artworkOrigin.X - heroPosition.X;
-        HeroArtworkTranslate.Y = artworkOrigin.Y - heroPosition.Y;
-
-        InfoShell.BeginAnimation(OpacityProperty, new DoubleAnimation(
-            1,
-            TimeSpan.FromMilliseconds(InformationShellFadeDurationMilliseconds))
-        {
-            BeginTime = TimeSpan.FromMilliseconds(InformationEntranceShellDelayMilliseconds),
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        InfoShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        InfoShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, duration)
-        {
-            EasingFunction = easing
-        }, HandoffBehavior.SnapshotAndReplace);
-        var generation = _animationGeneration;
-        var translateY = new DoubleAnimation(0, duration)
-        {
-            EasingFunction = easing
-        };
-        translateY.Completed += (_, _) =>
-        {
-            if (generation == _animationGeneration && _isActive)
+        PlayerMotion.Fade(InfoShell, 1, InformationShellFadeDurationMilliseconds,
+            delay: InformationEntranceShellDelayMilliseconds, from: 0);
+        InfoShellSlide.BeginAnimation(TranslateTransform.YProperty,
+            PlayerMotion.Tween(-14, 0, InformationTransitionDurationMilliseconds));
+        PlayerMotion.Move(HeroArtworkFrame, this, InformationTransitionDurationMilliseconds,
+            from: artworkOrigin, completed: () =>
             {
-                ResetHeroTransform();
+                if (generation != _animationGeneration || !_isActive) return;
                 _isHeroTransitioning = false;
                 UpdateHeroForSelectedPage();
-            }
-        };
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.YProperty, translateY, HandoffBehavior.SnapshotAndReplace);
+                completed();
+            });
     }
 
     private async Task LoadTrackAsync(bool force = false)
@@ -2386,17 +2283,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             : LoadAlbumAsync(force: true);
     }
 
-    private void ResetHeroTransform()
-    {
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        HeroArtworkScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.XProperty, null);
-        HeroArtworkTranslate.BeginAnimation(TranslateTransform.YProperty, null);
-        HeroArtworkScale.ScaleX = 1;
-        HeroArtworkScale.ScaleY = 1;
-        HeroArtworkTranslate.X = 0;
-        HeroArtworkTranslate.Y = 0;
-    }
 
     private void SelectPage(MusicInfoPage page)
     {

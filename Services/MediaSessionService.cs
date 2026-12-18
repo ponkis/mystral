@@ -181,39 +181,29 @@ public sealed class MediaSessionService : IDisposable
         await RefreshAsync();
     }
 
-    public async Task TogglePlayPauseAsync()
+    public Task TogglePlayPauseAsync() => RunPlaybackCommandAsync(session => session.TryTogglePlayPauseAsync());
+
+    public Task NextAsync() => RunPlaybackCommandAsync(session => session.TrySkipNextAsync());
+
+    public Task PreviousAsync() => RunPlaybackCommandAsync(session => session.TrySkipPreviousAsync());
+
+    public Task StopAsync() => RunPlaybackCommandAsync(session => session.TryStopAsync());
+
+    private async Task RunPlaybackCommandAsync(
+        Func<GlobalSystemMediaTransportControlsSession, Windows.Foundation.IAsyncOperation<bool>> command)
     {
-        var session = _session;
-        if (session is null)
+        if (_session is not { } session) return;
+
+        try
         {
-            return;
+            await command(session);
+        }
+        catch (Exception ex)
+        {
+            // A provider can disappear or withdraw a command between snapshot and click.
+            System.Diagnostics.Debug.WriteLine($"Playback command failed: {ex.Message}");
         }
 
-        await session.TryTogglePlayPauseAsync();
-        await RefreshAsync();
-    }
-
-    public async Task NextAsync()
-    {
-        var session = _session;
-        if (session is null)
-        {
-            return;
-        }
-
-        await session.TrySkipNextAsync();
-        await RefreshAsync();
-    }
-
-    public async Task PreviousAsync()
-    {
-        var session = _session;
-        if (session is null)
-        {
-            return;
-        }
-
-        await session.TrySkipPreviousAsync();
         await RefreshAsync();
     }
 
@@ -540,6 +530,7 @@ public sealed class MediaSessionService : IDisposable
             TimelineUpdatedAt = timelineUpdatedAt,
             HasReliableTimelineUpdatedAt = hasReliableTimelineUpdatedAt,
             PlaybackRate = playbackRate,
+            CanStop = controls.IsStopEnabled,
             CoverArtFingerprint = coverArt.Fingerprint,
             SessionCoverArtFingerprint = coverArt.Fingerprint,
             Genres = genres

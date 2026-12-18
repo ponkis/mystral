@@ -197,13 +197,12 @@
                 BorderBrush="#9BCFE2E8"
                 BorderThickness="1,0,1,1"
                 Effect="{StaticResource InfoShellShadow}"
-                Opacity="0"
-                RenderTransformOrigin="0.5,0.5">
+                Opacity="0">
             <Border.Background>
                 <SolidColorBrush x:Name="InfoShellBaseBrush" Color="#20232B30" />
             </Border.Background>
             <Border.RenderTransform>
-                <ScaleTransform x:Name="InfoShellScale" ScaleX="0.985" ScaleY="0.985" />
+                <TranslateTransform x:Name="InfoShellSlide" />
             </Border.RenderTransform>
             <Grid x:Name="InfoShellSurface"
                   ClipToBounds="True"
@@ -240,6 +239,9 @@
                            Opacity="0.16"
                            IsHitTestVisible="False"
                            RenderOptions.BitmapScalingMode="LowQuality">
+                        <Image.CacheMode>
+                            <BitmapCache />
+                        </Image.CacheMode>
                         <Image.Effect>
                             <BlurEffect Radius="28" KernelType="Gaussian" />
                         </Image.Effect>
@@ -534,12 +536,6 @@
                 Effect="{StaticResource HeroShadow}"
                 Opacity="0"
                 RenderTransformOrigin="0,0">
-            <Border.RenderTransform>
-                <TransformGroup>
-                    <ScaleTransform x:Name="HeroArtworkScale" ScaleX="1" ScaleY="1" />
-                    <TranslateTransform x:Name="HeroArtworkTranslate" />
-                </TransformGroup>
-            </Border.RenderTransform>
             <Border x:Name="HeroArtworkClip"
                     Margin="1"
                     CornerRadius="8"

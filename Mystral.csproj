@@ -33,6 +33,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Resources\Images\Playback\*.png" />
+    <Resource Include="Resources\Shaders\PlaybackAccent.ps" />
     <Content Include="Resources\*.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

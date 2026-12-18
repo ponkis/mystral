@@ -168,101 +168,6 @@
             </Setter>
         </Style>
 
-        <Style x:Key="GlassButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="38" />
-            <Setter Property="Margin" Value="4,0" />
-            <Setter Property="Foreground" Value="#F7FAF7" />
-            <Setter Property="BorderBrush" Value="#7CDCE9EE" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="ButtonShell"
-                                CornerRadius="22"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#74FFFFFF" Offset="0" />
-                                    <GradientStop Color="#29FFFFFF" Offset="0.44" />
-                                    <GradientStop Color="#21000000" Offset="0.45" />
-                                    <GradientStop Color="#38000000" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Grid>
-                                <Border Margin="1"
-                                        CornerRadius="21"
-                                        Opacity="0.65">
-                                    <Border.Background>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                            <GradientStop Color="#68FFFFFF" Offset="0" />
-                                            <GradientStop Color="#12FFFFFF" Offset="0.52" />
-                                            <GradientStop Color="#00000000" Offset="0.53" />
-                                        </LinearGradientBrush>
-                                    </Border.Background>
-                                </Border>
-                                <ContentPresenter HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonShell" Property="BorderBrush" Value="#E7FFFFFF" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonShell" Property="Opacity" Value="0.78" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonShell" Property="Opacity" Value="0.38" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="InfoButtonStyle" TargetType="Button" BasedOn="{StaticResource GlassButtonStyle}">
-            <Setter Property="Content" Value="." />
-            <Setter Property="ContentTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <Path Width="14"
-                              Height="14"
-                              Stretch="Uniform"
-                              Stroke="#F7FAF7"
-                              StrokeThickness="1.8"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              Data="M 3,5 L 15,5 M 3,9 L 15,9 M 3,13 L 15,13" />
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="LyricsButtonStyle" TargetType="Button" BasedOn="{StaticResource GlassButtonStyle}">
-            <Setter Property="Content" Value="." />
-            <Setter Property="ContentTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <Path Width="15"
-                              Height="15"
-                              Stretch="Uniform"
-                              Stroke="#F7FAF7"
-                              StrokeThickness="1.7"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              StrokeLineJoin="Round"
-                              Data="M 2,3.5 C 2,2.3 3,1.5 4.2,1.5 L 13.8,1.5 C 15,1.5 16,2.3 16,3.5 L 16,10.5 C 16,11.7 15,12.5 13.8,12.5 L 8.5,12.5 L 5,15 L 5.8,12.5 L 4.2,12.5 C 3,12.5 2,11.7 2,10.5 Z M 5,5.2 L 13,5.2 M 5,8 L 11,8" />
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="GlassSliderStyle" TargetType="Slider">
             <Setter Property="Height" Value="18" />
             <Setter Property="Cursor" Value="Hand" />
@@ -368,125 +273,13 @@
             <EventSetter Event="ValueChanged" Handler="ProgressSlider_ValueChanged" />
         </Style>
 
-        <Style x:Key="VolumeSliderStyle" TargetType="Slider" BasedOn="{StaticResource GlassSliderStyle}">
-            <Setter Property="Minimum" Value="0" />
-            <Setter Property="Maximum" Value="100" />
-            <Setter Property="IsMoveToPointEnabled" Value="True" />
-            <EventSetter Event="ValueChanged" Handler="VolumeSlider_ValueChanged" />
-        </Style>
-
-        <ControlTemplate x:Key="VolumeButtonTemplate" TargetType="Button">
-            <Image x:Name="VolumeIcon"
-                   Source="pack://siteoforigin:,,,/Resources/Images/vol_mid.png"
-                   RenderOptions.BitmapScalingMode="HighQuality" />
-        </ControlTemplate>
-
-        <Style x:Key="AeroTransportButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="3,0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Style.Triggers>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Cursor" Value="No" />
-                    <Setter Property="ForceCursor" Value="True" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="AeroPreviousButtonStyle" TargetType="Button" BasedOn="{StaticResource AeroTransportButtonStyle}">
-            <Setter Property="Width" Value="41" />
-            <Setter Property="Height" Value="25" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Image x:Name="ButtonImage"
-                               Source="pack://siteoforigin:,,,/Resources/Images/PreviewPrevButton.png"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewPrevButtonHover.png" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewPrevButtonPressed.png" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonImage" Property="Opacity" Value="0.45" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="AeroNextButtonStyle" TargetType="Button" BasedOn="{StaticResource AeroTransportButtonStyle}">
-            <Setter Property="Width" Value="41" />
-            <Setter Property="Height" Value="25" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Image x:Name="ButtonImage"
-                               Source="pack://siteoforigin:,,,/Resources/Images/PreviewNextButton.png"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewNextButtonHover.png" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewNextButtonPressed.png" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonImage" Property="Opacity" Value="0.45" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="AeroPlayPauseButtonStyle" TargetType="Button" BasedOn="{StaticResource AeroTransportButtonStyle}">
-            <Setter Property="Width" Value="42" />
-            <Setter Property="Height" Value="43" />
-            <Setter Property="Margin" Value="0" />
-            <EventSetter Event="MouseEnter" Handler="PlayPauseButton_MouseEnter" />
-            <EventSetter Event="MouseLeave" Handler="PlayPauseButton_MouseLeave" />
-            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="PlayPauseButton_PreviewMouseLeftButtonDown" />
-            <EventSetter Event="PreviewMouseLeftButtonUp" Handler="PlayPauseButton_PreviewMouseLeftButtonUp" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Image x:Name="PlayPauseIcon"
-                               Width="42"
-                               Height="43"
-                               Source="pack://siteoforigin:,,,/Resources/Images/play.png"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.72" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
     </Window.Resources>
 
     <Grid x:Name="WindowSurface"
           ClipToBounds="False">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="InformationSlide" />
+        </Grid.RenderTransform>
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="MusicInfoSurfaceScale" ScaleX="1" ScaleY="1" />
         </Grid.LayoutTransform>
@@ -537,6 +330,9 @@
                        Opacity="0.13"
                        IsHitTestVisible="False"
                        RenderOptions.BitmapScalingMode="LowQuality">
+                    <Image.CacheMode>
+                        <BitmapCache />
+                    </Image.CacheMode>
                     <Image.Effect>
                         <BlurEffect Radius="24" KernelType="Gaussian" />
                     </Image.Effect>
@@ -577,8 +373,10 @@
                         BorderThickness="0,1,1,1"
                         IsHitTestVisible="False" />
 
+                <!-- The first 8 DIPs sit behind the information sheet. The
+                     remaining width is available to the glow and row edges. -->
                 <Grid x:Name="MusicInfoLyricsViewport"
-                      Margin="24,12,14,12"
+                      Margin="8,12,0,12"
                       Background="Transparent"
                       ClipToBounds="True"
                       MouseEnter="LyricsSection_MouseEnter"
@@ -590,11 +388,12 @@
                                   CanContentScroll="False"
                                   PanningMode="VerticalOnly">
                         <StackPanel x:Name="MusicInfoLyricsStackPanel"
-                                    Margin="0,10,0,110"
+                                    Margin="16,10,14,110"
                                     VerticalAlignment="Top" />
                     </ScrollViewer>
 
                     <Border x:Name="MusicInfoLyricsMessagePanel"
+                            Margin="16,0,14,0"
                             HorizontalAlignment="Stretch"
                             VerticalAlignment="Center"
                             Padding="12,13"
@@ -643,7 +442,7 @@
                     <controls:LyricOffsetOverlay x:Name="MusicInfoLyricsOffsetOverlay"
                                                  HorizontalAlignment="Center"
                                                  VerticalAlignment="Bottom"
-                                                 Margin="0,0,0,4"
+                                                 Margin="16,0,14,4"
                                                  Visibility="Collapsed"
                                                  Opacity="0"
                                                  IsHitTestVisible="False" />
@@ -684,6 +483,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition x:Name="CompactTitleRow" Height="25" />
                 <RowDefinition x:Name="CompactMediaRow" Height="90" />
+                <RowDefinition Height="Auto" />
                 <RowDefinition x:Name="CompactControlsRow" Height="*" />
             </Grid.RowDefinitions>
 
@@ -953,7 +753,7 @@
                                         BorderBrush="#80FFFFFF"
                                         BorderThickness="1"
                                         Background="#6F1A2023">
-                                    <Path Width="13"
+                                    <Path x:Name="AlbumActionGlyph" Width="13"
                                           Height="13"
                                           Stretch="Uniform"
                                           Stroke="#F7FAF7"
@@ -1025,7 +825,8 @@
             </Border>
 
             <Border x:Name="ActionBar"
-                    Grid.Row="2"
+                    RenderTransform="{Binding RenderTransform, ElementName=LyricsDrawer}"
+                    Grid.Row="3"
                     Grid.Column="1"
                     Panel.ZIndex="5"
                     ClipToBounds="True"
@@ -1034,123 +835,23 @@
                     IsHitTestVisible="False"
                     Visibility="Collapsed">
 
-                <Border x:Name="LegacyPlaybackShell"
-                        Height="36"
-                        Margin="12,6,12,7"
-                        VerticalAlignment="Center"
-                        CornerRadius="18"
-                        BorderBrush="#9EB3C8D7"
-                        BorderThickness="1"
-                        Effect="{StaticResource FloatingPillShadow}"
-                        Opacity="0"
-                        ClipToBounds="False">
-                    <Border.RenderTransform>
+                <Grid Margin="12,0">
+                    <Grid.RenderTransform>
                         <TranslateTransform x:Name="CompactPillSlideTransform" Y="-54" />
-                    </Border.RenderTransform>
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop x:Name="LegacyPlaybackTopStop" Color="#F4FBFEFF" Offset="0" />
-                            <GradientStop x:Name="LegacyPlaybackUpperStop" Color="#DCEBF5FB" Offset="0.48" />
-                            <GradientStop x:Name="LegacyPlaybackCreaseStop" Color="#C5D3E2EA" Offset="0.51" />
-                            <GradientStop x:Name="LegacyPlaybackBottomStop" Color="#E7F4FAFD" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                    <Grid Margin="12,-4,6,-4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center"
-                                    HorizontalAlignment="Left">
-                            <Button x:Name="CompactVolumeButton"
-                                    Width="20"
-                                    Height="20"
-                                    Cursor="Hand"
-                                    Visibility="Collapsed"
-                                    Template="{StaticResource VolumeButtonTemplate}"
-                                    Click="VolumeButton_Click"
-                                    ToolTip="Mute" />
-                            <Slider x:Name="CompactVolumeSlider"
-                                    Width="55"
-                                    Margin="4,0,0,0"
-                                    Style="{StaticResource VolumeSliderStyle}"
-                                    Visibility="Collapsed" />
-                        </StackPanel>
-
-                    <Canvas Grid.Column="1"
-                            Width="108"
-                            Height="43"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                        <Button x:Name="PreviousButton"
-                                Canvas.Left="0"
-                                Canvas.Top="9"
-                                Panel.ZIndex="0"
-                                Style="{StaticResource AeroPreviousButtonStyle}"
-                                Click="PreviousButton_Click"
-                                ToolTip="Previous" />
-
-                        <Button x:Name="NextButton"
-                                Canvas.Left="67"
-                                Canvas.Top="9"
-                                Panel.ZIndex="0"
-                                Style="{StaticResource AeroNextButtonStyle}"
-                                Click="NextButton_Click"
-                                ToolTip="Next" />
-
-                        <Button x:Name="PlayPauseButton"
-                                Canvas.Left="33"
-                                Canvas.Top="0"
-                                Panel.ZIndex="2"
-                                Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                CommandParameter="Play"
-                                Click="PlayPauseButton_Click"
-                                ToolTip="Play or pause" />
-                    </Canvas>
-
-                        <StackPanel Grid.Column="2"
-                                    Orientation="Horizontal"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    Margin="0,0,-2,0">
-                            <Button x:Name="CompactLyricsButton"
-                                    Style="{StaticResource LyricsButtonStyle}"
-                                    Width="28"
-                                    Height="28"
-                                    Margin="0,0,3,0"
-                                    Visibility="Collapsed"
-                                    Click="LyricsButton_Click"
-                                    ToolTip="Lyrics" />
-                            <Button x:Name="CompactInfoButton"
-                                    Style="{StaticResource InfoButtonStyle}"
-                                    Width="28"
-                                    Height="28"
-                                    Margin="0"
-                                    Visibility="Collapsed"
-                                    Click="InfoButton_Click"
-                                    ToolTip="More" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
+                    </Grid.RenderTransform>
+                    <controls:PlaybackPill x:Name="CompactPill" Effect="{StaticResource FloatingPillShadow}" Opacity="0" />
+                </Grid>
             </Border>
 
             <Border x:Name="ExpandedPanel"
-                    Grid.RowSpan="3"
+                    Grid.RowSpan="4"
                     Grid.Column="1"
                     Margin="1"
                     CornerRadius="8"
                     Background="#FF141719"
                     Visibility="Collapsed"
                     Opacity="0"
-                    RenderTransformOrigin="0.5,0.5"
                     Panel.ZIndex="30">
-                <Border.RenderTransform>
-                    <ScaleTransform x:Name="ExpandedPanelScale" ScaleX="1" ScaleY="1" />
-                </Border.RenderTransform>
                 <Grid x:Name="ExpandedSurface"
                       ClipToBounds="True"
                       SizeChanged="RoundedSurface_SizeChanged">
@@ -1182,7 +883,7 @@
                                RenderOptions.BitmapScalingMode="HighQuality" />
                     </Grid>
 
-                    <Border Opacity="0.92">
+                    <Border x:Name="ExpandedScrim" Opacity="0.92">
                         <Border.Background>
                             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                 <GradientStop x:Name="ExpandedTintTopStop" Color="#08000000" Offset="0" />
@@ -1223,7 +924,7 @@
                                 IsHitTestVisible="False" />
 
                         <Grid VerticalAlignment="Bottom"
-                              Margin="28,0,28,22">
+                              Margin="28,0,28,18">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -1278,279 +979,95 @@
                                            Text="-0:00" />
                             </Grid>
 
-                            <Grid Grid.Row="5">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0"
-                                            Orientation="Horizontal"
-                                            VerticalAlignment="Center"
-                                            HorizontalAlignment="Left">
-                                    <Button x:Name="ExpandedVolumeButton"
-                                            Width="22"
-                                            Height="22"
-                                            Cursor="Hand"
-                                            Visibility="Collapsed"
-                                            Template="{StaticResource VolumeButtonTemplate}"
-                                            Click="VolumeButton_Click"
-                                            ToolTip="Mute" />
-                                    <Slider x:Name="ExpandedVolumeSlider"
-                                            Width="55"
-                                            Margin="4,0,0,0"
-                                            Style="{StaticResource VolumeSliderStyle}"
-                                            Visibility="Collapsed" />
-                                </StackPanel>
-
-                                <Canvas Grid.Column="1"
-                                        Width="108"
-                                        Height="43"
-                                        HorizontalAlignment="Center">
-                                    <Button x:Name="ExpandedPreviousButton"
-                                            Canvas.Left="0"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroPreviousButtonStyle}"
-                                            Click="PreviousButton_Click"
-                                            ToolTip="Previous" />
-
-                                    <Button x:Name="ExpandedNextButton"
-                                            Canvas.Left="67"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroNextButtonStyle}"
-                                            Click="NextButton_Click"
-                                            ToolTip="Next" />
-
-                                    <Button x:Name="ExpandedPlayPauseButton"
-                                            Canvas.Left="33"
-                                            Canvas.Top="0"
-                                            Panel.ZIndex="2"
-                                            Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                            CommandParameter="Play"
-                                            Click="PlayPauseButton_Click"
-                                            ToolTip="Play" />
-                                </Canvas>
-
-                                <StackPanel Grid.Column="2"
-                                            Orientation="Horizontal"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center">
-                                    <Button x:Name="ExpandedLyricsButton"
-                                            Style="{StaticResource LyricsButtonStyle}"
-                                            Width="34"
-                                            Height="34"
-                                            Margin="0,0,3,0"
-                                            Visibility="Collapsed"
-                                            Click="LyricsButton_Click"
-                                            ToolTip="Lyrics" />
-                                    <Button x:Name="ExpandedInfoButton"
-                                            Style="{StaticResource InfoButtonStyle}"
-                                            Width="34"
-                                            Height="34"
-                                            Margin="0"
-                                            Visibility="Collapsed"
-                                            Click="InfoButton_Click"
-                                            ToolTip="More" />
-                                </StackPanel>
-                            </Grid>
+                            <controls:PlaybackPill x:Name="ExpandedPill" Grid.Row="5" Margin="-17,0" />
                         </Grid>
                     </Grid>
                 </Grid>
             </Border>
 
-            <Border x:Name="LyricsPanel"
-                    Grid.RowSpan="3"
-                    Grid.Column="1"
-                    Margin="1"
-                    CornerRadius="8"
-                    Background="Transparent"
-                    Visibility="Collapsed"
-                    Opacity="0"
-                    RenderTransformOrigin="0.5,0.5"
-                    Panel.ZIndex="35">
-                <Border.RenderTransform>
-                    <ScaleTransform x:Name="LyricsPanelScale" ScaleX="1" ScaleY="1" />
-                </Border.RenderTransform>
-                <Grid x:Name="LyricsSurface"
-                      ClipToBounds="True"
-                      SizeChanged="RoundedSurface_SizeChanged">
-                    <Image x:Name="LyricsArtImage"
-                           Stretch="UniformToFill"
-                           Opacity="0.34"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="LowQuality">
-                        <Image.CacheMode>
-                            <BitmapCache RenderAtScale="1" />
-                        </Image.CacheMode>
-                        <Image.Effect>
-                            <BlurEffect Radius="24"
-                                        KernelType="Gaussian" />
-                        </Image.Effect>
-                    </Image>
+            <!-- A stationary edge hides the sliding glass behind the media card.
+                 The top corners and both top strokes stay above this seam. -->
+            <Grid x:Name="LyricsPanel"
+                  Grid.Row="2"
+                  Grid.Column="1"
+                  Margin="20,0"
+                  Panel.ZIndex="8"
+                  ClipToBounds="True"
+                  Visibility="Collapsed">
+                <Border x:Name="LyricsDrawer"
+                        Margin="0,-9,0,0"
+                        CornerRadius="9"
+                        BorderThickness="1"
+                        BorderBrush="{Binding BorderBrush, ElementName=PlayerCardBorder}"
+                        Background="{Binding Background, ElementName=PlayerCardBorder}">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="LyricsDrawerSlide" />
+                    </Border.RenderTransform>
+                    <Grid x:Name="LyricsSurface"
+                          ClipToBounds="True"
+                          SizeChanged="RoundedSurface_SizeChanged">
+                        <Image x:Name="LyricsArtImage"
+                               Stretch="UniformToFill"
+                               Opacity="0.34"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="LowQuality">
+                            <Image.CacheMode>
+                                <BitmapCache RenderAtScale="1" />
+                            </Image.CacheMode>
+                            <Image.Effect>
+                                <BlurEffect Radius="24"
+                                            KernelType="Gaussian" />
+                            </Image.Effect>
+                        </Image>
 
-                    <Border Opacity="0.72">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop x:Name="LyricsTintTopStop" Color="#C61A2022" Offset="0" />
-                                <GradientStop x:Name="LyricsTintMidStop" Color="#B8182024" Offset="0.48" />
-                                <GradientStop x:Name="LyricsTintBottomStop" Color="#D30E1215" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        <Border Opacity="0.72">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop x:Name="LyricsTintTopStop" Color="#C61A2022" Offset="0" />
+                                    <GradientStop x:Name="LyricsTintMidStop" Color="#B8182024" Offset="0.48" />
+                                    <GradientStop x:Name="LyricsTintBottomStop" Color="#D30E1215" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
 
-                    <Border x:Name="LyricsGlassGlowOverlay"
-                            Opacity="0.24">
-                        <Border.Background>
-                            <RadialGradientBrush Center="0.32,0.95"
-                                                 GradientOrigin="0.32,0.95"
-                                                 RadiusX="0.82"
-                                                 RadiusY="0.54">
-                                <GradientStop Color="#92DDEEF2" Offset="0" />
-                                <GradientStop Color="#285D7478" Offset="0.45" />
-                                <GradientStop Color="#00000000" Offset="1" />
-                            </RadialGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        <Border x:Name="LyricsGlassGlowOverlay"
+                                Opacity="0.24">
+                            <Border.Background>
+                                <RadialGradientBrush Center="0.32,0.95"
+                                                     GradientOrigin="0.32,0.95"
+                                                     RadiusX="0.82"
+                                                     RadiusY="0.54">
+                                    <GradientStop Color="#92DDEEF2" Offset="0" />
+                                    <GradientStop Color="#285D7478" Offset="0.45" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Border.Background>
+                        </Border>
 
-                    <Rectangle x:Name="LyricsGlassGloss"
-                               Height="92"
-                               VerticalAlignment="Top"
-                               Opacity="0.16">
-                        <Rectangle.Fill>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop Color="#FFFFFFFF" Offset="0" />
-                                <GradientStop Color="#00FFFFFF" Offset="1" />
-                            </LinearGradientBrush>
-                        </Rectangle.Fill>
-                    </Rectangle>
+                        <Rectangle x:Name="LyricsGlassGloss"
+                                   Height="92"
+                                   VerticalAlignment="Top"
+                                   Opacity="0.16">
+                            <Rectangle.Fill>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#FFFFFFFF" Offset="0" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                        </Rectangle>
 
-                    <Border Margin="1"
-                            CornerRadius="8"
-                            BorderBrush="#36FFFFFF"
-                            BorderThickness="1"
-                            IsHitTestVisible="False" />
+                        <Border Margin="1"
+                                CornerRadius="8"
+                                BorderBrush="#36FFFFFF"
+                                BorderThickness="1"
+                                IsHitTestVisible="False" />
 
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="98" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="118" />
-                        </Grid.RowDefinitions>
-
-                        <Grid Grid.Row="0"
-                              Margin="16,28,22,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="38" />
-                                <ColumnDefinition Width="10" />
-                                <ColumnDefinition Width="58" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-
-                            <Button x:Name="LyricsBackButton"
-                                    Grid.Column="0"
-                                    Style="{StaticResource GlassButtonStyle}"
-                                    Width="34"
-                                    Height="34"
-                                    Margin="0"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Click="CloseLyricsModeButton_Click">
-                                <Path Width="14"
-                                      Height="14"
-                                      Stretch="Uniform"
-                                      Stroke="#F7FAF7"
-                                      StrokeThickness="2"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      StrokeLineJoin="Round"
-                                      Data="M 9,1 L 2,8 L 9,15 M 3,8 L 16,8" />
-                            </Button>
-
-                            <Border Grid.Column="2"
-                                    Width="58"
-                                    Height="58"
-                                    CornerRadius="5"
-                                    BorderBrush="#AEEAF5F1"
-                                    BorderThickness="1"
-                                    Background="#242D3230"
-                                    ClipToBounds="True">
-                                <Grid SizeChanged="RoundedSurface_SizeChanged">
-                                    <Image x:Name="LyricsHeaderArtPlaceholderText"
-                                           Source="pack://siteoforigin:,,,/Resources/Images/unknown.png"
-                                           Stretch="UniformToFill"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <Image x:Name="LyricsHeaderArtImage"
-                                           Stretch="UniformToFill" />
-                                    <Image x:Name="LyricsHeaderArtVideoImage"
-                                           Stretch="UniformToFill"
-                                           Opacity="0"
-                                           IsHitTestVisible="False" />
-                                    <Image x:Name="LyricsHeaderArtFrozenFrameImage"
-                                           Stretch="UniformToFill"
-                                           Opacity="0"
-                                           IsHitTestVisible="False" />
-                                    <!-- Track-change loading: the outgoing cover, grayed and dimmed, under the busy wheel. -->
-                                    <Grid x:Name="LyricsHeaderArtLoadingVeil"
-                                          Visibility="Collapsed"
-                                          Opacity="0"
-                                          IsHitTestVisible="False">
-                                        <Image x:Name="LyricsHeaderArtLoadingVeilImage"
-                                               Stretch="UniformToFill"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <Rectangle Fill="#80101418" />
-                                        <Image x:Name="LyricsHeaderArtLoadingSpinner"
-                                               Width="20"
-                                               Height="20"
-                                               HorizontalAlignment="Center"
-                                               VerticalAlignment="Center"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                    </Grid>
-                                    <Rectangle Height="24"
-                                               VerticalAlignment="Top"
-                                               Opacity="0.30">
-                                        <Rectangle.Fill>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                <GradientStop Color="#FFFFFFFF" Offset="0" />
-                                                <GradientStop Color="#00FFFFFF" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Rectangle.Fill>
-                                    </Rectangle>
-                                </Grid>
-                            </Border>
-
-                            <StackPanel Grid.Column="4"
-                                        VerticalAlignment="Center">
-                                <controls:MarqueeText x:Name="LyricsTitleText"
-                                                      Foreground="#F8FBF7"
-                                                      FontSize="16"
-                                                      FontWeight="Bold"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="No active track" />
-                                <controls:MarqueeText x:Name="LyricsArtistText"
-                                                      Margin="0,1,0,0"
-                                                      Foreground="#BCC9C1"
-                                                      FontSize="12.6"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="Start playback in any media app" />
-                                <TextBlock x:Name="LyricsStatusText"
-                                           Margin="0,6,0,0"
-                                           Foreground="#8ED9A8"
-                                           FontSize="10.5"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis"
-                                           Visibility="Collapsed"
-                                           Text="" />
-                            </StackPanel>
-                        </Grid>
-
+                        <!-- Leave the glow and the highlight the full width of the glass.
+                             The text inset lives inside the scrollable content. -->
                         <Grid x:Name="LyricsViewport"
-                              Grid.Row="1"
-                              Margin="30,4,30,12"
+                              Opacity="0"
+                              Margin="0,8,0,0"
                               Background="Transparent"
                               ClipToBounds="True"
                               MouseEnter="LyricsSection_MouseEnter"
@@ -1562,11 +1079,12 @@
                                           CanContentScroll="False"
                                           PanningMode="VerticalOnly">
                                 <StackPanel x:Name="LyricsStackPanel"
-                                            Margin="0,10,0,132"
+                                            Margin="22,16,22,132"
                                             VerticalAlignment="Top" />
                             </ScrollViewer>
 
                             <Border x:Name="LyricsMessagePanel"
+                                    Margin="14,0"
                                     HorizontalAlignment="Stretch"
                                     VerticalAlignment="Center"
                                     Padding="18,16"
@@ -1616,170 +1134,76 @@
                             <controls:LyricOffsetOverlay x:Name="LyricsOffsetOverlay"
                                                          HorizontalAlignment="Center"
                                                          VerticalAlignment="Bottom"
-                                                         Margin="0,0,0,6"
+                                                         Margin="0,0,0,18"
                                                          Visibility="Collapsed"
                                                          Opacity="0"
                                                          IsHitTestVisible="False" />
                         </Grid>
-
-                        <Grid Grid.Row="2"
-                              Margin="30,0,30,17"
-                              VerticalAlignment="Bottom">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="12" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <Grid Grid.Row="0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="45" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="54" />
-                                </Grid.ColumnDefinitions>
-
-                                <TextBlock x:Name="LyricsElapsedText"
-                                           Foreground="#DCE7DD"
-                                           FontSize="12"
-                                           VerticalAlignment="Center"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="0:00" />
-                                <Slider x:Name="LyricsProgressSlider"
-                                        Grid.Column="1"
-                                        Style="{StaticResource TimelineSliderStyle}" />
-                                <TextBlock x:Name="LyricsDurationText"
-                                           Grid.Column="2"
-                                           HorizontalAlignment="Right"
-                                           Foreground="#DCE7DD"
-                                           FontSize="12"
-                                           VerticalAlignment="Center"
-                                           Effect="{StaticResource TextShadow}"
-                                           Text="-0:00" />
-                            </Grid>
-
-                            <Grid Grid.Row="2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0"
-                                            Orientation="Horizontal"
-                                            VerticalAlignment="Center"
-                                            HorizontalAlignment="Left">
-                                    <Button x:Name="LyricsVolumeButton"
-                                            Width="22"
-                                            Height="22"
-                                            Cursor="Hand"
-                                            Visibility="Collapsed"
-                                            Template="{StaticResource VolumeButtonTemplate}"
-                                            Click="VolumeButton_Click"
-                                            ToolTip="Mute" />
-                                    <Slider x:Name="LyricsVolumeSlider"
-                                            Width="55"
-                                            Margin="4,0,0,0"
-                                            Style="{StaticResource VolumeSliderStyle}"
-                                            Visibility="Collapsed" />
-                                </StackPanel>
-
-                                <Canvas Grid.Column="1"
-                                        Width="108"
-                                        Height="43"
-                                        HorizontalAlignment="Center">
-                                    <Button x:Name="LyricsPreviousButton"
-                                            Canvas.Left="0"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroPreviousButtonStyle}"
-                                            Click="PreviousButton_Click"
-                                            ToolTip="Previous" />
-
-                                    <Button x:Name="LyricsNextButton"
-                                            Canvas.Left="67"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroNextButtonStyle}"
-                                            Click="NextButton_Click"
-                                            ToolTip="Next" />
-
-                                    <Button x:Name="LyricsPlayPauseButton"
-                                            Canvas.Left="33"
-                                            Canvas.Top="0"
-                                            Panel.ZIndex="2"
-                                            Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                            CommandParameter="Play"
-                                            Click="PlayPauseButton_Click"
-                                            ToolTip="Play" />
-                                </Canvas>
-
-                                <StackPanel Grid.Column="2"
-                                            Orientation="Horizontal"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center">
-                                    <Button x:Name="LyricsInfoButton"
-                                            Style="{StaticResource InfoButtonStyle}"
-                                            Width="34"
-                                            Height="34"
-                                            Margin="0"
-                                            Visibility="Collapsed"
-                                            Click="InfoButton_Click"
-                                            ToolTip="More" />
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
                     </Grid>
-                </Grid>
-            </Border>
+                </Border>
+                <Rectangle Height="15"
+                           VerticalAlignment="Top"
+                           IsHitTestVisible="False">
+                    <Rectangle.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#60000000" Offset="0" />
+                            <GradientStop Color="#1C000000" Offset="0.38" />
+                            <GradientStop Color="#00000000" Offset="1" />
+                        </LinearGradientBrush>
+                    </Rectangle.Fill>
+                </Rectangle>
+            </Grid>
  
             <Border x:Name="FullscreenPanel"
-                    Grid.RowSpan="3"
+                    Grid.RowSpan="4"
                     Grid.Column="1"
                     Background="Transparent"
                     Visibility="Collapsed"
-                    Opacity="0"
                     Panel.ZIndex="50">
                 <Grid x:Name="FullscreenSurface"
                       SizeChanged="FullscreenLayout_SizeChanged"
                       ClipToBounds="True">
                     
-                    <!-- Solid Opaque Base to prevent desktop showing through -->
-                    <Border Background="#FF0C0F12" />
-                    
-                    <!-- Background: blurred art + color overlay -->
-                    <Image x:Name="FullscreenBlurredArtImage"
-                           Stretch="UniformToFill"
-                           Opacity="0.4"
-                           RenderOptions.BitmapScalingMode="LowQuality">
-                        <Image.CacheMode>
-                            <BitmapCache RenderAtScale="1" />
-                        </Image.CacheMode>
-                        <Image.Effect>
-                            <BlurEffect Radius="60" KernelType="Gaussian" />
-                        </Image.Effect>
-                    </Image>
+                    <Grid x:Name="FullscreenBackdrop">
+                        <!-- Solid Opaque Base to prevent desktop showing through -->
+                        <Border Background="#FF0C0F12" />
 
-                    <Border Opacity="0.8">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                <GradientStop x:Name="FullscreenTintTopStop" Color="#161A22" Offset="0" />
-                                <GradientStop x:Name="FullscreenTintMidStop" Color="#0D1115" Offset="0.5" />
-                                <GradientStop x:Name="FullscreenTintBottomStop" Color="#070A0C" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        <!-- Cache the blurred result at reduced resolution. The
+                             foreground cover, text and controls stay at native DPI. -->
+                        <Grid>
+                            <Grid.CacheMode>
+                                <BitmapCache RenderAtScale="0.5" />
+                            </Grid.CacheMode>
+                            <Image x:Name="FullscreenBlurredArtImage"
+                                   Stretch="UniformToFill"
+                                   Opacity="0.4"
+                                   RenderOptions.BitmapScalingMode="LowQuality">
+                                <Image.Effect>
+                                    <BlurEffect Radius="60" KernelType="Gaussian" />
+                                </Image.Effect>
+                            </Image>
+                        </Grid>
 
-                    <!-- Subtle colored glow overlay -->
-                    <Border Opacity="0.35">
-                        <Border.Background>
-                            <RadialGradientBrush Center="0.5,0.5" RadiusX="0.8" RadiusY="0.8">
-                                <GradientStop x:Name="FullscreenGlowStop" Color="#E6F4FA" Offset="0" />
-                                <GradientStop Color="#00000000" Offset="1" />
-                            </RadialGradientBrush>
-                        </Border.Background>
-                    </Border>
+                        <Border Opacity="0.8">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop x:Name="FullscreenTintTopStop" Color="#161A22" Offset="0" />
+                                    <GradientStop x:Name="FullscreenTintMidStop" Color="#0D1115" Offset="0.5" />
+                                    <GradientStop x:Name="FullscreenTintBottomStop" Color="#070A0C" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
 
-
+                        <!-- Subtle colored glow overlay -->
+                        <Border Opacity="0.35">
+                            <Border.Background>
+                                <RadialGradientBrush Center="0.5,0.5" RadiusX="0.8" RadiusY="0.8">
+                                    <GradientStop x:Name="FullscreenGlowStop" Color="#E6F4FA" Offset="0" />
+                                    <GradientStop Color="#00000000" Offset="1" />
+                                </RadialGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
 
                     <!-- Content container with two views: Lyrics view and Single view -->
                     <Grid x:Name="FullscreenContentGrid"
@@ -1788,13 +1212,13 @@
                             <!-- Column 0: Music Info (Album Art, title, controls) -->
                             <ColumnDefinition x:Name="FullscreenInfoColumn" Width="*" />
                             <!-- Column 1: Spacer (when lyrics are visible) -->
-                            <ColumnDefinition x:Name="FullscreenSpacerColumn" Width="0" />
+                            <ColumnDefinition Width="80" />
                             <!-- Column 2: Lyrics View -->
-                            <ColumnDefinition x:Name="FullscreenLyricsColumn" Width="0" />
+                            <ColumnDefinition Width="1.5*" />
                         </Grid.ColumnDefinitions>
 
                         <!-- Music Info Pane -->
-                        <Grid x:Name="FullscreenInfoPanel"
+                        <Grid x:Name="FullscreenInfoPanel" Grid.ColumnSpan="3"
                               Grid.Column="0"
                               VerticalAlignment="Center"
                               HorizontalAlignment="Center">
@@ -1874,144 +1298,70 @@
                                      </Grid>
                                  </Border>
 
-                                <!-- Title, Artist/Album Info -->
-                                <controls:MarqueeText x:Name="FullscreenTitleText"
-                                                      Margin="0,28,0,0"
-                                                      Foreground="#FBFCF7"
-                                                      FontSize="26"
-                                                      FontWeight="Bold"
-                                                      HorizontalAlignment="Center"
-                                                      TextAlignment="Center"
-                                                      MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="No active track" />
+                                <StackPanel x:Name="FullscreenDetails">
+                                    <!-- Title, Artist/Album Info -->
+                                    <controls:MarqueeText x:Name="FullscreenTitleText"
+                                                          Margin="0,28,0,0"
+                                                          Foreground="#FBFCF7"
+                                                          FontSize="26"
+                                                          FontWeight="Bold"
+                                                          HorizontalAlignment="Center"
+                                                          TextAlignment="Center"
+                                                          MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                          Effect="{StaticResource TextShadow}"
+                                                          Text="No active track" />
 
-                                <controls:MarqueeText x:Name="FullscreenArtistText"
-                                                      Margin="0,6,0,0"
-                                                      Foreground="#CCFFFFFF"
-                                                      FontSize="18"
-                                                      HorizontalAlignment="Center"
-                                                      TextAlignment="Center"
-                                                      MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
-                                                      Effect="{StaticResource TextShadow}"
-                                                      Text="Start playback in any media app" />
+                                    <controls:MarqueeText x:Name="FullscreenArtistText"
+                                                          Margin="0,6,0,0"
+                                                          Foreground="#CCFFFFFF"
+                                                          FontSize="18"
+                                                          HorizontalAlignment="Center"
+                                                          TextAlignment="Center"
+                                                          MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                          Effect="{StaticResource TextShadow}"
+                                                          Text="Start playback in any media app" />
 
-                                <!-- Progress Slider & Times -->
-                                <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="FullscreenElapsedText"
-                                               Grid.Column="0"
-                                               VerticalAlignment="Center"
-                                               Foreground="#CCFFFFFF"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Effect="{StaticResource TextShadow}"
-                                               Text="0:00" />
-                                    <Slider x:Name="FullscreenProgressSlider"
-                                            Grid.Column="1"
-                                            Margin="10,0"
-                                            Style="{StaticResource TimelineSliderStyle}" />
-                                    <TextBlock x:Name="FullscreenDurationText"
-                                               Grid.Column="2"
-                                               VerticalAlignment="Center"
-                                               Foreground="#CCFFFFFF"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Effect="{StaticResource TextShadow}"
-                                               Text="-0:00" />
-                                </Grid>
-
-                                <!-- Playback Controls Row -->
-                                <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    
-                                    <!-- Volume Slider on Left of controls -->
-                                    <Grid Grid.Column="0"
-                                          Width="110"
-                                          HorizontalAlignment="Left">
-                                        <StackPanel Orientation="Horizontal"
-                                                    VerticalAlignment="Center"
-                                                    HorizontalAlignment="Left">
-                                            <Button x:Name="FullscreenVolumeButton"
-                                                    Width="24"
-                                                    Height="24"
-                                                    Cursor="Hand"
-                                                    Template="{StaticResource VolumeButtonTemplate}"
-                                                    Click="VolumeButton_Click"
-                                                    ToolTip="Mute" />
-                                            <Slider x:Name="FullscreenVolumeSlider"
-                                                    Width="80"
-                                                    Margin="6,0,0,0"
-                                                    Style="{StaticResource VolumeSliderStyle}" />
-                                        </StackPanel>
+                                    <!-- Progress Slider & Times -->
+                                    <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="FullscreenElapsedText"
+                                                   Grid.Column="0"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="#CCFFFFFF"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Effect="{StaticResource TextShadow}"
+                                                   Text="0:00" />
+                                        <Slider x:Name="FullscreenProgressSlider"
+                                                Grid.Column="1"
+                                                Margin="10,0"
+                                                Style="{StaticResource TimelineSliderStyle}" />
+                                        <TextBlock x:Name="FullscreenDurationText"
+                                                   Grid.Column="2"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="#CCFFFFFF"
+                                                   FontSize="13"
+                                                   FontWeight="SemiBold"
+                                                   Effect="{StaticResource TextShadow}"
+                                                   Text="-0:00" />
                                     </Grid>
 
-                                    <!-- Transport buttons in center -->
-                                    <Canvas Grid.Column="1"
-                                            Width="108"
-                                            Height="44"
-                                            HorizontalAlignment="Center">
-                                        <Button x:Name="FullscreenPreviousButton"
-                                                Canvas.Left="0"
-                                                Canvas.Top="9"
-                                                Style="{StaticResource AeroPreviousButtonStyle}"
-                                                Click="PreviousButton_Click"
-                                                ToolTip="Previous" />
-
-                                        <Button x:Name="FullscreenNextButton"
-                                                Canvas.Left="67"
-                                                Canvas.Top="9"
-                                                Style="{StaticResource AeroNextButtonStyle}"
-                                                Click="NextButton_Click"
-                                                ToolTip="Next" />
-
-                                        <Button x:Name="FullscreenPlayPauseButton"
-                                                Canvas.Left="33"
-                                                Canvas.Top="0"
-                                                Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                                CommandParameter="Play"
-                                                Click="PlayPauseButton_Click"
-                                                ToolTip="Play or pause" />
-                                    </Canvas>
-
-                                    <!-- Right buttons: Lyrics Toggle and Last.fm Info -->
-                                    <Grid Grid.Column="2"
-                                          Width="110"
-                                          HorizontalAlignment="Right">
-                                        <StackPanel Orientation="Horizontal"
-                                                    VerticalAlignment="Center"
-                                                    HorizontalAlignment="Right">
-                                            <Button x:Name="FullscreenLyricsToggle"
-                                                    Style="{StaticResource LyricsButtonStyle}"
-                                                    Width="32"
-                                                    Height="32"
-                                                    Margin="0,0,6,0"
-                                                    Click="FullscreenLyricsToggle_Click"
-                                                    ToolTip="Lyrics" />
-                                            <Button x:Name="FullscreenInfoButton"
-                                                    Style="{StaticResource InfoButtonStyle}"
-                                                    Width="32"
-                                                    Height="32"
-                                                    Margin="0"
-                                                    Click="InfoButton_Click"
-                                                    ToolTip="More" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Grid>
+                                    <controls:PlaybackPill x:Name="FullscreenPill" Margin="0,18,0,0"
+                                                           Width="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                           HorizontalAlignment="Center" />
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
 
-                        <!-- Scrollable Lyrics Pane on the right -->
+                        <!-- Extend the glow into the spacer and outer margin
+                             without changing the width of the text column. -->
                         <Grid x:Name="FullscreenLyricsPanel"
                               Grid.Column="2"
+                              Margin="-40,0"
                               Background="Transparent"
                               Visibility="Collapsed"
                               Opacity="0"
@@ -2026,7 +1376,7 @@
                                           PreviewMouseWheel="FullscreenLyricsViewport_PreviewMouseWheel"
                                           SizeChanged="FullscreenLayout_SizeChanged">
                                 <StackPanel x:Name="FullscreenLyricsStackPanel"
-                                            Margin="0"
+                                            Margin="40,0"
                                             VerticalAlignment="Top" />
                             </ScrollViewer>
 

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -24,6 +25,7 @@ public partial class BurningWindow
     {
         public BurnTrackDraft Track => track;
         public int Number => int.Parse(track.TrackNumber);
+        public string FileName => Path.GetFileName(track.SourcePath);
         public string Title => track.Title.Length == 0 ? Path.GetFileNameWithoutExtension(track.SourcePath) : track.Title;
         public BitmapSource Cover => track.CoverArtwork?.Preview ?? placeholder;
         public string Length => FormatLength(track.Duration);
@@ -37,6 +39,7 @@ public partial class BurningWindow
     }
 
     private TrackRow[] _rows = [];
+    private (DataGridColumn Column, DataGridLength Width, Visibility Visibility)[] _defaultColumns = [];
     private static string FormatLength(TimeSpan time) => $"{(int)time.TotalMinutes}:{time.Seconds:00}";
 
     private void InitializeLibrary()
@@ -69,11 +72,14 @@ public partial class BurningWindow
         Library.Visibility = PaneSplitter.Visibility = IndividualArtwork.Visibility = Visibility.Visible;
         ReplaceSongButton.Visibility = Visibility.Collapsed;
         SaveButton.Content = "Burn CD";
-        TrackNumberBox.IsReadOnly = TrackTotalBox.IsReadOnly = true;
-        TrackNumbers.ToolTip = "Use Move up and Move down to change the track order.";
+        TrackNumberBox.Visibility = Visibility.Collapsed;
+        TrackTotalBox.IsReadOnly = true;
+        TrackPosition.ItemsSource = Enumerable.Range(1, _disc.Tracks.Count);
+        TrackPosition.Visibility = Visibility.Visible;
+        _defaultColumns = TrackList.Columns.Select(c => (c, c.Width, c.Visibility)).ToArray();
         _rows = _disc.Tracks.Select(t => new TrackRow(t, _placeholderArtwork, RateRow)).ToArray();
         TrackList.ItemsSource = new ListCollectionView(_rows);
-        SortTracks(NumberHeader, ListSortDirection.Ascending);
+        SortTracks(NumberColumn, ListSortDirection.Ascending);
     }
 
     private void LoadEditorContext()
@@ -94,8 +100,8 @@ public partial class BurningWindow
         DiscTip.Visibility = EditingDisc ? Visibility.Visible : Visibility.Collapsed;
         FetchButton.Content = EditingDisc ? "Fetch all tracks" : "Fetch song data";
         DiscButton.IsEnabled = !EditingDisc;
-        MoveUp.IsEnabled = !EditingDisc && _draft != _disc.Tracks[0];
-        MoveDown.IsEnabled = !EditingDisc && _draft != _disc.Tracks[^1];
+        EditCdLabel.Visibility = visibility;
+        TrackPosition.SelectedIndex = EditingDisc ? -1 : int.Parse(_draft.TrackNumber) - 1;
         UpdateArtworkAccess();
         RefreshDiscSummary();
     }
@@ -106,7 +112,9 @@ public partial class BurningWindow
         var cd = _disc.Details;
         DiscThumbnail.Source = cd.CoverArtwork?.Preview ?? _placeholderArtwork;
         DiscName.Text = cd.Album.Length > 0 ? cd.Album : "My CD";
-        DiscSummary.Text = $"{_disc.Tracks.Count} tracks   •   {FormatLength(cd.Duration)}   •   {cd.Artist}";
+        DiscArtist.Text = cd.Artist.Length > 0 ? cd.Artist : "Unknown artist";
+        DiscSummary.Text = string.Join("   •   ", new[] { $"{_disc.Tracks.Count} tracks",
+            FormatLength(cd.Duration), cd.Year, cd.Genre }.Where(s => s.Length > 0));
     }
 
     private bool CanEditArtwork => _disc == null || EditingDisc || IndividualArtwork.IsChecked == true;
@@ -177,34 +185,78 @@ public partial class BurningWindow
         await RefreshArtworkUiAsync();
     }
 
-    private GridViewColumnHeader? _sortHeader;
-    private ListSortDirection _sortDirection;
-
-    private void TrackHeader_Click(object sender, RoutedEventArgs e)
+    private void TrackList_Sorting(object sender, DataGridSortingEventArgs e)
     {
-        var header = (GridViewColumnHeader)sender;
-        var descending = _sortHeader == header && _sortDirection == ListSortDirection.Ascending;
-        SortTracks(header, descending ? ListSortDirection.Descending : ListSortDirection.Ascending);
+        e.Handled = true;
+        SortTracks(e.Column);
     }
 
-    private void SortTracks(GridViewColumnHeader header, ListSortDirection direction)
+    private void SortTracks(DataGridColumn column, ListSortDirection? direction = null)
     {
-        if (_sortHeader != null) _sortHeader.ContentStringFormat = null;
-        _sortHeader = header;
-        _sortDirection = direction;
-        header.ContentStringFormat = direction == ListSortDirection.Ascending ? "{0} ↑" : "{0} ↓";
-        RefreshList(new SortDescription((string)header.Tag, direction));
+        direction ??= column.SortDirection == ListSortDirection.Ascending
+            ? ListSortDirection.Descending : ListSortDirection.Ascending;
+        foreach (var item in TrackList.Columns)
+            item.SortDirection = item == column ? direction : null;
+        RefreshList(new SortDescription(column.SortMemberPath, direction.Value));
     }
 
-    private void MoveTrack_Click(object sender, RoutedEventArgs e)
+    private void TrackHeaderMenu_Opened(object sender, RoutedEventArgs e)
     {
-        if (_isBusy || _disc == null || TrackList.SelectedItem is not TrackRow row) return;
-        var offset = sender == MoveUp ? -1 : 1;
-        if (!_disc.MoveTo(row.Track, row.Number - 1 + offset)) return;
+        var menu = (ContextMenu)sender;
+        menu.Items.Clear();
+        if (menu.PlacementTarget is DataGridColumnHeader { Column: { } target })
+        {
+            var sort = new MenuItem { Header = $"Sort by '{target.Header}'" };
+            sort.Click += (_, _) => SortTracks(target);
+            menu.Items.Add(sort);
+            menu.Items.Add(new Separator());
+        }
+
+        var choose = new MenuItem { Header = "Choose columns" };
+        foreach (var column in TrackList.Columns.OrderBy(c => c.DisplayIndex))
+        {
+            var toggle = new MenuItem
+            {
+                Header = column == NumberColumn ? "Track number" : column.Header,
+                IsCheckable = true,
+                IsChecked = column.Visibility == Visibility.Visible,
+                IsEnabled = column != TitleColumn,
+                StaysOpenOnClick = true
+            };
+            toggle.Click += (_, _) =>
+            {
+                column.Visibility = toggle.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+                if (!toggle.IsChecked && column.SortDirection.HasValue)
+                    SortTracks(NumberColumn.Visibility == Visibility.Visible ? NumberColumn : TitleColumn,
+                        ListSortDirection.Ascending);
+            };
+            choose.Items.Add(toggle);
+        }
+        menu.Items.Add(choose);
+        var restore = new MenuItem { Header = "Restore columns" };
+        restore.Click += (_, _) =>
+        {
+            for (var i = 0; i < _defaultColumns.Length; i++)
+            {
+                var (column, width, visibility) = _defaultColumns[i];
+                column.DisplayIndex = i;
+                column.Width = width;
+                column.Visibility = visibility;
+            }
+            if (TrackList.Columns.Any(c => c.SortDirection.HasValue && c.Visibility != Visibility.Visible))
+                SortTracks(NumberColumn, ListSortDirection.Ascending);
+        };
+        menu.Items.Add(restore);
+    }
+
+    private void TrackPosition_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isInitialized || _isBusy || _disc == null || TrackList.SelectedItem is not TrackRow row) return;
+        if (!_disc.MoveTo(row.Track, TrackPosition.SelectedIndex)) return;
         _discChanged = true;
         LoadDraftIntoEditor(row.Track);
         foreach (var item in _rows) item.Refresh();
-        SortTracks(NumberHeader, ListSortDirection.Ascending);
+        SortTracks(NumberColumn, ListSortDirection.Ascending);
         TrackList.ScrollIntoView(row);
     }
 
@@ -217,7 +269,7 @@ public partial class BurningWindow
     private void RateRow(TrackRow row, int stars)
     {
         if (_isBusy) return;
-        // The picker consumes the mouse click before the ListView sees it.
+        // The picker consumes the mouse click before the grid sees it.
         TrackList.SelectedItem = row;
         SetTrackRating(stars);
     }

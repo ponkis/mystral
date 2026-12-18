@@ -53,7 +53,6 @@ public partial class MainWindow
     [
         (ArtLoadingVeil, ArtLoadingVeilImage, ArtLoadingSpinner),
         (ExpandedArtLoadingVeil, ExpandedArtLoadingVeilImage, ExpandedArtLoadingSpinner),
-        (LyricsHeaderArtLoadingVeil, LyricsHeaderArtLoadingVeilImage, LyricsHeaderArtLoadingSpinner),
         (FullscreenArtLoadingVeil, FullscreenArtLoadingVeilImage, FullscreenArtLoadingSpinner),
         (MusicInfoPanel.ArtworkLoadingVeil, MusicInfoPanel.ArtworkLoadingVeilImage, MusicInfoPanel.ArtworkLoadingSpinner)
     ];

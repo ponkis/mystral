@@ -108,11 +108,11 @@ public partial class SettingsWindow : Window
         Closed += (s, e) =>
         {
             _isWindowClosed = true;
+            (Application.Current.MainWindow as MainWindow)?.PreviewPlaybackTint(null);
             _mediaSourcesRefreshGeneration++;
             _cacheStatsRefreshGeneration++;
             _scrobblingAvatarGeneration++;
             CancelSocialSignIn(restoreProfile: false);
-            _pendingThemePreviewColor = null;
             ApplyPlayerThemePreview(null);
             ApplyGlassTransparencyPreview(null);
             _globeConnectionService.StateChanged -= GlobeConnectionService_StateChanged;
@@ -237,6 +237,7 @@ public partial class SettingsWindow : Window
         GlassTransparencySlider.Value = glassTransparency;
         UpdateGlassTransparencyControls(glassTransparency);
         SideActionButtonsCheckBox.IsChecked = settings.Appearance.CompactSideActionButtons;
+        TintPlaybackControlsCheckBox.IsChecked = settings.Appearance.TintPlaybackControls;
         var globeState = _globeConnectionService.State;
         _isSocialAccountLinked = globeState.IsLinked;
         _isSocialSharingAvailable = globeState.CanShare;
@@ -468,7 +469,7 @@ public partial class SettingsWindow : Window
 
         if (PlayerThemeComboBox.SelectedIndex == 1)
         {
-            if (!TryChoosePlayerThemeColor())
+            if (!TryChoosePlayerThemeColor(wasAutomatic: true))
             {
                 _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
                 SetPlayerThemeMode(0);
@@ -477,9 +478,7 @@ public partial class SettingsWindow : Window
         else
         {
             _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
-            _pendingThemePreviewColor = null;
-            ApplyPlayerThemePreview(null);
-            ApplyGlassTransparencyPreview(null);
+            ApplyPlayerThemePreview(null, automatic: true);
         }
 
         UpdatePlayerThemeControls();
@@ -488,7 +487,7 @@ public partial class SettingsWindow : Window
 
     private void ChoosePlayerThemeColorButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!TryChoosePlayerThemeColor())
+        if (!TryChoosePlayerThemeColor(wasAutomatic: PlayerThemeComboBox.SelectedIndex == 0))
         {
             return;
         }
@@ -498,9 +497,7 @@ public partial class SettingsWindow : Window
         RefreshDirtyState();
     }
 
-    private Color? _pendingThemePreviewColor;
-
-    private bool TryChoosePlayerThemeColor()
+    private bool TryChoosePlayerThemeColor(bool wasAutomatic)
     {
         var picker = new ThemeColorPickerWindow(_selectedPlayerThemeColor)
         {
@@ -522,7 +519,7 @@ public partial class SettingsWindow : Window
         if (picker.ShowDialog() != true)
         {
             UpdatePlayerThemeControls();
-            ApplyPlayerThemePreview(_pendingThemePreviewColor);
+            ApplyPlayerThemePreview(wasAutomatic ? null : _selectedPlayerThemeColor, automatic: wasAutomatic);
             return false;
         }
 
@@ -530,8 +527,7 @@ public partial class SettingsWindow : Window
             picker.SelectedColor.R,
             picker.SelectedColor.G,
             picker.SelectedColor.B);
-        _pendingThemePreviewColor = _selectedPlayerThemeColor;
-        ApplyPlayerThemePreview(_pendingThemePreviewColor);
+        ApplyPlayerThemePreview(_selectedPlayerThemeColor);
         return true;
     }
 
@@ -559,9 +555,15 @@ public partial class SettingsWindow : Window
 
     // The live player carries the preview: an accepted color stays applied until
     // it is saved for real or this window closes without saving.
-    private void ApplyPlayerThemePreview(Color? color)
+    private void ApplyPlayerThemePreview(Color? color, bool automatic = false)
     {
-        (Application.Current.MainWindow as MainWindow)?.PreviewPlayerThemeColor(color);
+        (Application.Current.MainWindow as MainWindow)?.PreviewPlayerThemeColor(color, automatic);
+    }
+
+    private void TintPlaybackControlsCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        (Application.Current.MainWindow as MainWindow)?.PreviewPlaybackTint(TintPlaybackControlsCheckBox.IsChecked == true);
+        RefreshDirtyState();
     }
 
     private void GlassTransparencySlider_ValueChanged(
@@ -669,7 +671,7 @@ public partial class SettingsWindow : Window
             _settingsService.Save(settings);
             // The saved settings now carry the chosen appearance; drop the
             // temporary preview so they are the single source of truth.
-            _pendingThemePreviewColor = null;
+            (Application.Current.MainWindow as MainWindow)?.PreviewPlaybackTint(null);
             ApplyPlayerThemePreview(null);
             ApplyGlassTransparencyPreview(null);
             _knownSourceRules.Clear();
@@ -766,6 +768,7 @@ public partial class SettingsWindow : Window
                         _selectedPlayerThemeColor.B)
                     : string.Empty,
                 GlassTransparency = GetSelectedGlassTransparency(),
+                TintPlaybackControls = TintPlaybackControlsCheckBox.IsChecked == true,
                 CompactSideActionButtons = SideActionButtonsCheckBox.IsChecked == true
             },
             Social = new SocialSettings

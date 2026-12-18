@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Wpf = System.Windows.Controls;
 using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Parsing;
@@ -42,6 +43,12 @@ internal static class Program
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
+            ("player resize preserves the outgoing layout and cover position across intermediate frames", PlayerMotionTests.HoldsLayoutDuringResize),
+            ("player motion starts at the rendered cover and reverses without resizing layout", PlayerMotionTests.ReversesInPlace),
+            ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
+            ("lyrics glow and highlight extend past both text edges in every player view", PlaybackPillTests.LyricsGlow),
+            ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
+            ("playback accent recolors blue while preserving gloss, transparency and mute red", PlaybackPillTests.TintsBlueControls),
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
             ("local scrobble cache adds, removes, caps, and tolerates corrupt files", LocalScrobbleCacheServiceTests.ManagesHistory),
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
@@ -103,7 +110,7 @@ internal static class Program
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
             ("CD burn preserves track order, artwork exceptions, ratings and sources", AudioTagServiceTests.BurnsDisc),
-            ("CD editor bounds both panes, moves tracks, rates rows and gates artwork editing", AudioTagServiceTests.EditsDisc),
+            ("CD editor customizes columns, bounds panes, orders tracks, rates rows and gates artwork editing", AudioTagServiceTests.EditsDisc),
             ("burn covers crop to the visible square and save to the copy only", AudioTagServiceTests.CropsCovers),
             ("automatic burn fetch respects missing fields and disc numbering", AudioTagServiceTests.MergesLookup),
             ("audio burning reads headers and saves metadata to a separate WAV copy", AudioTagServiceTests.ReadsAndSavesMetadataWithoutTouchingSource),
@@ -747,6 +754,7 @@ static class AppSettingsServiceTests
             {
                 PlayerThemeColor = "  #a1b2c3  ",
                 GlassTransparency = 78,
+                TintPlaybackControls = true,
                 CompactSideActionButtons = true
             },
             Social = new SocialSettings
@@ -766,6 +774,7 @@ static class AppSettingsServiceTests
         Check.Equal(BurnLyricsProvider.Lrclib, service.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", service.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, service.Settings.Appearance.GlassTransparency);
+        Check.True(service.Settings.Appearance.TintPlaybackControls);
         Check.True(service.Settings.Appearance.CompactSideActionButtons);
         Check.True(service.Settings.Social.IsAccountLinked);
         Check.True(service.Settings.Social.AutomaticallyShareBurns);
@@ -785,6 +794,7 @@ static class AppSettingsServiceTests
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, reloaded.Settings.Appearance.GlassTransparency);
+        Check.True(reloaded.Settings.Appearance.TintPlaybackControls);
         Check.True(reloaded.Settings.Appearance.CompactSideActionButtons);
         Check.False(reloaded.Settings.Social.IsAccountLinked);
         Check.True(reloaded.Settings.Social.AutomaticallyShareBurns);
@@ -802,6 +812,7 @@ static class AppSettingsServiceTests
         Check.NotNull(nullNested.Settings.Appearance);
         Check.Equal(string.Empty, nullNested.Settings.Appearance.PlayerThemeColor);
         Check.Equal(AppearanceSettings.DefaultGlassTransparency, nullNested.Settings.Appearance.GlassTransparency);
+        Check.False(nullNested.Settings.Appearance.TintPlaybackControls);
         Check.False(nullNested.Settings.Appearance.CompactSideActionButtons);
         Check.NotNull(nullNested.Settings.Social);
         Check.Equal(
@@ -844,6 +855,7 @@ static class AppSettingsServiceTests
         Check.True(invalidProvider.Settings.Behavior.PreferOnlineCoverArt);
         Check.Equal(string.Empty, invalidProvider.Settings.Appearance.PlayerThemeColor);
         Check.Equal(AppearanceSettings.MaximumGlassTransparency, invalidProvider.Settings.Appearance.GlassTransparency);
+        Check.False(invalidProvider.Settings.Appearance.TintPlaybackControls);
         Check.False(invalidProvider.Settings.Appearance.CompactSideActionButtons);
 
         var negativeTransparencyPath = Path.Combine(temp.Path, "negative-transparency-settings.json");
@@ -2324,6 +2336,270 @@ static class GlobeConnectionServiceTests
             connection.RateMusicAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go", 3).GetAwaiter().GetResult());
         Check.False(connection.HasStoredToken);
         Check.Equal(GlobeLinkRevocationSource.RatingRequest, revokedArgs!.Source);
+    }
+}
+
+static class PlayerMotionTests
+{
+    public static void HoldsLayoutDuringResize()
+    {
+        var host = new Wpf.Grid();
+        var slide = new TranslateTransform();
+        var surface = new Wpf.Grid { RenderTransform = slide };
+        var cover = new Wpf.Border
+        {
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = System.Windows.VerticalAlignment.Center,
+            Width = 64,
+            Height = 64
+        };
+        host.Children.Add(surface);
+        surface.Children.Add(cover);
+        void Arrange(double width, double height)
+        {
+            var size = new System.Windows.Size(width, height);
+            host.Measure(size);
+            host.Arrange(new System.Windows.Rect(size));
+        }
+
+        Arrange(420, 147);
+        var original = PlayerMotion.Bounds(cover, host);
+        var offset = new TranslateTransform();
+        PlayerMotion.HoldLayout(surface, offset, () =>
+        {
+            foreach (var (width, height, x, y) in new[]
+            {
+                (352, 147, 0, 0), (352, 352, 34, 0),
+                (980, 520, -150, -10), (1920, 1080, -152, -138)
+            })
+            {
+                offset.X = -x;
+                offset.Y = -y;
+                Arrange(width, height);
+                Check.Equal(new System.Windows.Size(420, 147), surface.RenderSize);
+                var displayed = PlayerMotion.Bounds(cover, host);
+                displayed.Offset(x, y);
+                Check.Equal(original, displayed);
+            }
+        });
+        Arrange(352, 352);
+        Check.Equal(new System.Windows.Size(352, 352), surface.RenderSize);
+        Check.True(ReferenceEquals(slide, surface.RenderTransform));
+        Check.Equal(new System.Windows.Rect(144, 144, 64, 64), PlayerMotion.Bounds(cover, host));
+    }
+
+    public static void ReversesInPlace()
+    {
+        var host = new Wpf.Canvas();
+        var art = new Wpf.Border { Width = 350, Height = 350 };
+        Wpf.Canvas.SetLeft(art, 25);
+        Wpf.Canvas.SetTop(art, 10);
+        host.Children.Add(art);
+        var size = new System.Windows.Size(800, 600);
+        void Layout()
+        {
+            host.Measure(size);
+            host.Arrange(new System.Windows.Rect(size));
+            // A disconnected Canvas has no presentation source to flush
+            // child-only arrange invalidations between frames.
+            art.Arrange(new System.Windows.Rect(25, 10, 350, 350));
+        }
+
+        Layout();
+        var cover = new System.Windows.Rect(41, 48, 64, 64);
+        PlayerMotion.Move(art, host, 340, from: cover);
+        Layout();
+        Check.Equal(cover, PlayerMotion.Bounds(art, host));
+        Check.Equal(new System.Windows.Size(350, 350), art.RenderSize);
+
+        // Simulate a partially completed entrance, then reverse from that
+        // exact frame. The new endpoint must use the original layout offset.
+        art.RenderTransform = new MatrixTransform(0.5, 0, 0, 0.5, 8, 18);
+        Layout();
+        var current = PlayerMotion.Bounds(art, host);
+        Check.Equal(new System.Windows.Rect(33, 28, 175, 175), current);
+        PlayerMotion.Move(art, host, 280, to: cover);
+        Layout();
+        Check.Equal(current, PlayerMotion.Bounds(art, host));
+        Check.Equal(new System.Windows.Size(350, 350), art.RenderSize);
+    }
+}
+
+static class PlaybackPillTests
+{
+    public static void RegularLyricsLayout()
+    {
+        var origin = new System.Windows.Point(150, 100);
+        var desktop = new System.Windows.Rect(0, 0, 1200, 800);
+        Check.Equal(new System.Windows.Rect(150, 75, 352, 620), MainWindow.GetLyricsBounds(origin, false, desktop));
+        Check.Equal(new System.Windows.Rect(116, 100, 420, 595), MainWindow.GetLyricsBounds(origin, true, desktop));
+
+        var shortDisplay = new System.Windows.Rect(-1200, 0, 1200, 500);
+        Check.Equal(new System.Windows.Rect(-420, 0, 420, 500),
+            MainWindow.GetLyricsBounds(new System.Windows.Point(-60, 480), true, shortDisplay));
+    }
+
+    public static void LyricsGlow()
+    {
+        foreach (var secondary in new[] { false, true })
+        {
+            CheckLyricsGlow(310, 22, 22, 22, 13, secondary);
+            CheckLyricsGlow(251, 16, 14, 15.5, 8, secondary);
+            CheckLyricsGlow(944, 40, 40, 38, 22, secondary);
+        }
+    }
+
+    private static void CheckLyricsGlow(int width, int left, int right, double fontSize, int padding, bool secondary)
+    {
+        const int height = 200;
+        var stack = new System.Windows.Controls.StackPanel
+        {
+            Margin = new System.Windows.Thickness(left, 16, right, 132)
+        };
+        var viewer = new System.Windows.Controls.ScrollViewer
+        {
+            Content = stack,
+            HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Hidden
+        };
+        var visuals = new List<MainWindow.LyricVisual>();
+        var line = new LyricLine(TimeSpan.Zero, "Holding a note over two lines")
+        {
+            Alignment = secondary ? LyricVocalAlignment.Secondary : LyricVocalAlignment.Primary
+        };
+        MainWindow.AddHighlightedLyricBlock(stack, new List<System.Windows.Controls.TextBlock>(), visuals,
+            line.Text, fontSize, 0.3, new System.Windows.Thickness(0, padding, 0, padding), Colors.White, line);
+        var visual = visuals.Single();
+        var text = visual.Karaoke!.Main;
+        text.Overlay.Visibility = System.Windows.Visibility.Visible;
+        text.Overlay.Opacity = 1;
+        text.Glow.BlurRadius = text.GlowRadius * 1.6;
+        text.Glow.Opacity = 0.74;
+        viewer.Measure(new System.Windows.Size(width, height));
+        viewer.Arrange(new System.Windows.Rect(0, 0, width, height));
+        viewer.UpdateLayout();
+        Check.True(Math.Abs(visual.Row.ActualWidth - width) < 0.01);
+        Check.True(Math.Abs(text.Base.TranslatePoint(new System.Windows.Point(), viewer).X - left) < 0.01);
+        Check.True(Math.Abs(text.Base.ActualWidth - (width - left - right)) < 0.01);
+
+        // With the band still hidden, only the karaoke glow can light the gutter.
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(viewer);
+        var pixels = new byte[width * height * 4];
+        bitmap.CopyPixels(pixels, width * 4, 0);
+        var sampleX = secondary ? width - right + 3 : left - 4;
+        Check.True(Enumerable.Range(0, height).Any(y => pixels[(y * width + sampleX) * 4 + 3] > 0),
+            $"Missing glow outside the {line.Alignment} text at font size {fontSize}.");
+        foreach (var layer in new[] { visual.FillLayer, visual.TopEdgeLayer, visual.BottomEdgeLayer })
+        {
+            Check.True(Math.Abs(layer.ActualWidth - width) < 0.01);
+            Check.True(layer.OpacityMask is LinearGradientBrush fade
+                && fade.GradientStops.First().Color.A == 0 && fade.GradientStops.Last().Color.A == 0);
+        }
+    }
+
+    public static void TintsBlueControls()
+    {
+        var effect = new PlaybackAccentEffect();
+        var surface = new System.Windows.Controls.Border { Effect = effect };
+        surface.Measure(new System.Windows.Size(12, 12));
+        surface.Arrange(new System.Windows.Rect(0, 0, 12, 12));
+
+        Color Render(Color input)
+        {
+            surface.Background = new SolidColorBrush(input);
+            surface.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(12, 12, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(surface);
+            var pixel = new byte[4];
+            bitmap.CopyPixels(new System.Windows.Int32Rect(6, 6, 1, 1), pixel, 4, 0);
+            return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+        }
+
+        var blue = Color.FromRgb(13, 115, 217);
+        var original = Render(blue);
+        effect.SetTint(Color.FromRgb(0, 24, 4), immediate: true);
+        var enamel = Render(blue);
+        Check.True(enamel.G > 180 && enamel.R < 70 && enamel.B < 100);
+        Check.True(Render(Color.FromRgb(85, 181, 255)).G > enamel.G);
+        Check.True(Render(Color.FromRgb(5, 35, 82)).G < enamel.G);
+        Check.Equal((byte)128, Render(Color.FromArgb(128, 13, 115, 217)).A);
+        Check.Equal(Colors.Red, Render(Colors.Red));
+        Check.Equal(Colors.White, Render(Colors.White));
+        Check.Equal(Colors.Gray, Render(Colors.Gray));
+
+        effect.SetTint(Colors.Blue, immediate: true);
+        Check.True(Render(blue).G > 50);
+        effect.SetTint(Colors.Yellow, immediate: true);
+        Check.True(Render(blue).R < 205);
+        effect.SetTint(Colors.HotPink, immediate: false);
+        Check.True(effect.HasAnimatedProperties);
+        effect.SetTint(null, immediate: true);
+        Check.False(effect.HasAnimatedProperties);
+        Check.Equal(original, Render(blue));
+        effect.SetTint(Colors.Black, immediate: true);
+        Check.Equal(original, Render(blue));
+    }
+
+    public static void RendersSessionStateAndCentersTransport()
+    {
+        var pill = new PlaybackPill();
+        Check.False(pill.StopButton.IsEnabled);
+        var play = pill.PlayPauseIcon.Source;
+        Check.NotNull(play);
+        var active = MediaSnapshot.Empty with
+        {
+            HasSession = true, IsPlaying = true, CanPause = true, CanPrevious = true, CanNext = true,
+            CanStop = true
+        };
+        pill.SetPlaybackState(active);
+        Check.True(pill.StopButton.IsEnabled);
+        Check.False(ReferenceEquals(play, pill.PlayPauseIcon.Source));
+        Check.Equal("Pause", pill.PlayPauseButton.ToolTip);
+        foreach (var button in new[] { pill.LyricsButton, pill.InfoButton })
+        {
+            var icon = (System.Windows.Controls.Image)button.Content;
+            Check.True(icon.Source is DrawingImage { Width: 25, Height: 25 });
+        }
+        pill.LyricsButton.Visibility = pill.VolumeButton.Visibility = pill.VolumeSlider.Visibility = System.Windows.Visibility.Visible;
+        pill.VolumeSlider.Value = 70;
+        pill.SetVolumeIcon(70, false);
+        foreach (var width in new[] { 328, 402 })
+        {
+            pill.Measure(new System.Windows.Size(width, 51));
+            pill.Arrange(new System.Windows.Rect(0, 0, width, 51));
+            pill.UpdateLayout();
+            var center = pill.PlayPauseButton.TranslatePoint(new System.Windows.Point(22, 25), pill);
+            Check.Equal(width / 2d, center.X);
+            Check.True(pill.VolumeSlider.ActualWidth >= 59);
+            double Left(System.Windows.FrameworkElement item) => item.TranslatePoint(new System.Windows.Point(), pill).X;
+            Check.True(Left(pill.LyricsButton) < Left(pill.InfoButton) && Left(pill.InfoButton) < Left(pill.StopButton));
+            Check.True(Left(pill.VolumeSlider) > Left(pill.VolumeButton) && Left(pill.VolumeButton) > center.X);
+            Check.True(pill.Shell.Data.FillContains(center));
+            Check.False(pill.Shell.Data.FillContains(new System.Windows.Point(1, 1)));
+            Check.True(((BitmapSource)pill.PlayPauseIcon.Source).PixelWidth > 0);
+            Check.False(pill.Rim.IsFrozen || pill.TopStop.IsFrozen);
+            pill.TopStop.Color = Colors.RoyalBlue;
+            pill.Rim.Color = Colors.SlateBlue;
+            var track = (System.Windows.Controls.Primitives.Track)pill.VolumeSlider.Template.FindName("PART_Track", pill.VolumeSlider);
+            Check.Equal(12d, track.Thumb.ActualWidth);
+
+            var cap = (System.Windows.Controls.Border)VisualTreeHelper.GetChild(pill.LyricsButton, 0);
+            Check.Equal(3d, Left(cap));
+            Check.Equal(new System.Windows.CornerRadius(12.5, 4, 4, 12.5), cap.CornerRadius);
+            Check.Equal(25d, pill.InfoButton.ActualWidth);
+            var moreLeft = Left(pill.InfoButton);
+            pill.LyricsButton.Visibility = System.Windows.Visibility.Collapsed;
+            pill.UpdateLayout();
+            Check.True(Left(pill.InfoButton) < moreLeft);
+            Check.Equal(25d, pill.InfoButton.ActualWidth);
+            Check.Equal(pill.InfoButton.ActualWidth, pill.InfoButton.ActualHeight);
+            pill.LyricsButton.Visibility = System.Windows.Visibility.Visible;
+        }
+
+        pill.SetPlaybackState(MediaSnapshot.Empty);
+        Check.False(pill.StopButton.IsEnabled);
+        Check.False(pill.PlayPauseButton.IsEnabled);
     }
 }
 
@@ -4403,6 +4679,7 @@ static class ModelTests
         Check.Equal(0, AppearanceSettings.NormalizeGlassTransparency(-15));
         Check.Equal(65, AppearanceSettings.NormalizeGlassTransparency(65));
         Check.Equal(100, AppearanceSettings.NormalizeGlassTransparency(150));
+        Check.False(new AppearanceSettings().TintPlaybackControls);
         Check.False(new AppearanceSettings().CompactSideActionButtons);
         Check.Equal(
             "#0A7FFF",
@@ -8184,10 +8461,12 @@ static class AudioTagServiceTests
             Artist = "Eileen", Album = "Silver skies", Rating = n % 6, Duration = TimeSpan.FromSeconds(175 + n)
         }).ToArray();
         var window = new BurningWindow(tracks[0], new BurnDisc(tracks), new AudioTagService(), new ImageArtworkLoader(), settings, globe);
-        var list = (System.Windows.Controls.ListView)window.FindName("TrackList");
+        var list = (Wpf.DataGrid)window.FindName("TrackList");
         var album = (System.Windows.Controls.TextBox)window.FindName("AlbumBox");
         album.Text = "September";
         Check.True(tracks.All(t => t.Album == "September"));
+        Check.Equal("September", ((Wpf.TextBlock)window.FindName("DiscName")).Text);
+        Check.Equal("Eileen", ((Wpf.TextBlock)window.FindName("DiscArtist")).Text);
         list.SelectedIndex = 1;
         var title = (System.Windows.Controls.TextBox)window.FindName("TitleBox");
         title.Text = "New title";
@@ -8215,40 +8494,61 @@ static class AudioTagServiceTests
         Check.False(artwork.IsEnabled);
         Check.Equal("New title", title.Text);
         Check.False(list.AllowDrop);
-        var up = (System.Windows.Controls.Button)window.FindName("MoveUp");
-        var down = (System.Windows.Controls.Button)window.FindName("MoveDown");
-        var number = (System.Windows.Controls.GridViewColumnHeader)window.FindName("NumberHeader");
-        number.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check.Equal("2", tracks[1].TrackNumber);
-        Check.Equal(10, list.SelectedIndex);
-        up.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check.Equal("1", tracks[1].TrackNumber);
-        Check.Equal("2", tracks[0].TrackNumber);
-        Check.Equal("New title", title.Text);
-        Check.Equal(0, list.SelectedIndex);
-        Check.False(up.IsEnabled);
-        down.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check.Equal("2", tracks[1].TrackNumber);
-        Check.Equal(1, list.SelectedIndex);
-
+        var position = (Wpf.ComboBox)window.FindName("TrackPosition");
         var root = (System.Windows.FrameworkElement)window.Content;
-        var splitter = (System.Windows.Controls.GridSplitter)window.FindName("PaneSplitter");
+        var splitter = (Wpf.GridSplitter)window.FindName("PaneSplitter");
         var size = new System.Windows.Size(window.Width, window.Height);
         root.Measure(size);
         root.Arrange(new System.Windows.Rect(size));
         root.UpdateLayout();
-        static WmpStarRating? FindPicker(System.Windows.DependencyObject element)
+        static T? FindVisual<T>(System.Windows.DependencyObject element, Predicate<T>? match = null)
+            where T : System.Windows.DependencyObject
         {
-            if (element is WmpStarRating picker) return picker;
+            if (element is T target && (match == null || match(target))) return target;
             for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
             {
-                if (FindPicker(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+                if (FindVisual(VisualTreeHelper.GetChild(element, i), match) is { } child) return child;
             }
             return null;
         }
 
+        var number = FindVisual<Wpf.Primitives.DataGridColumnHeader>(list, h => h.Column == list.Columns[0])!;
+        var menu = number.ContextMenu;
+        menu.PlacementTarget = number;
+        menu.RaiseEvent(new System.Windows.RoutedEventArgs(Wpf.ContextMenu.OpenedEvent));
+        static void ClickItem(Wpf.MenuItem item) =>
+            item.RaiseEvent(new System.Windows.RoutedEventArgs(Wpf.MenuItem.ClickEvent));
+        var commands = menu.Items.OfType<Wpf.MenuItem>().ToArray();
+        Check.Equal("Sort by '#'", commands[0].Header);
+        ClickItem(commands[0]);
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(10, list.SelectedIndex);
+        var genre = list.Columns.Single(c => Equals(c.Header, "Genre"));
+        var showGenre = commands[1].Items.OfType<Wpf.MenuItem>()
+            .Single(item => Equals(item.Header, genre.Header));
+        Check.False(showGenre.IsChecked);
+        showGenre.IsChecked = true;
+        ClickItem(showGenre);
+        Check.Equal(System.Windows.Visibility.Visible, genre.Visibility);
+        genre.DisplayIndex = 0;
+        genre.Width = 220;
+        ClickItem(commands[2]);
+        Check.Equal(System.Windows.Visibility.Collapsed, genre.Visibility);
+        Check.Equal(list.Columns.IndexOf(genre), genre.DisplayIndex);
+        Check.Equal(100d, genre.Width.Value);
+        Check.Equal(10, list.SelectedIndex);
+        position.SelectedIndex = 0;
+        Check.Equal("1", tracks[1].TrackNumber);
+        Check.Equal("2", tracks[0].TrackNumber);
+        Check.Equal("New title", title.Text);
+        Check.Equal(0, list.SelectedIndex);
+        position.SelectedIndex = 1;
+        Check.Equal("2", tracks[1].TrackNumber);
+        Check.Equal(1, list.SelectedIndex);
+        root.UpdateLayout();
+
         var stars = (WmpStarRating)window.FindName("PreviewStars");
-        var rowStars = FindPicker(list.ItemContainerGenerator.ContainerFromIndex(0))!;
+        var rowStars = FindVisual<WmpStarRating>(list.ItemContainerGenerator.ContainerFromIndex(0))!;
         Check.Equal(1, rowStars.UserRating);
         rowStars.SimulateHover(4);
         Check.Equal(WmpStarSpriteState.HoverFilled, rowStars.GetDisplayedState(4));
@@ -8257,6 +8557,7 @@ static class AudioTagServiceTests
         Check.Equal(4, tracks[0].Rating);
         Check.Equal(2, tracks[1].Rating);
         Check.Equal(4, stars.UserRating);
+        Check.Equal(4, ((WmpStarRating)window.FindName("TrackStars")).UserRating);
         rowStars.SimulateClick(4);
         Check.Equal(0, tracks[0].Rating);
         stars.SimulateClick(5);

@@ -532,6 +532,13 @@
                                 Click="ChoosePlayerThemeColorButton_Click" />
                     </StackPanel>
 
+                    <CheckBox x:Name="TintPlaybackControlsCheckBox"
+                              Margin="0,14,0,0"
+                              Content="Tint playback controls"
+                              Click="TintPlaybackControlsCheckBox_Click" />
+                    <TextBlock Margin="0,4,0,0" Foreground="#555555" TextWrapping="Wrap"
+                               Text="Match the buttons and sliders to the artwork or custom theme color." />
+
                     <Grid Width="245"
                           Margin="0,18,0,0"
                           HorizontalAlignment="Left">
@@ -594,7 +601,7 @@
                     <TextBlock Margin="0,5,0,0"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Place Close and Minimize on the left and Always on top and Fullscreen on the right in the regular player." />
+                               Text="Place the window buttons on either side of the media card in compact and lyrics views." />
                 </StackPanel>
 
                 <StackPanel x:Name="SocialPanel"

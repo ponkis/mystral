@@ -290,83 +290,134 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition x:Name="EditorColumn" Width="*" />
                         </Grid.ColumnDefinitions>
-                        <DockPanel x:Name="Library" Visibility="Collapsed" Margin="14,12,8,8">
-                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                                <Image x:Name="DiscThumbnail" Width="44" Height="44" Margin="0,0,10,0"
-                                       Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                <Button x:Name="DiscButton" DockPanel.Dock="Right" VerticalAlignment="Center"
-                                        Content="Edit CD" MinWidth="75" Height="23" Click="DiscButton_Click" />
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <TextBlock x:Name="DiscName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="DiscSummary" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                            </DockPanel>
-                            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                                <Button x:Name="MoveUp" Content="Move up" MinWidth="78" Height="23" Margin="0,0,6,0"
-                                        Click="MoveTrack_Click" />
-                                <Button x:Name="MoveDown" Content="Move down" MinWidth="78" Height="23"
-                                        Click="MoveTrack_Click" />
-                            </StackPanel>
-                            <ListView x:Name="TrackList" IsSynchronizedWithCurrentItem="False" SelectionMode="Single"
-                                      SelectionChanged="TrackList_SelectionChanged" AutomationProperties.Name="CD tracks"
-                                      BorderThickness="1" BorderBrush="#7F9DB9" Background="White"
-                                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                      ScrollViewer.VerticalScrollBarVisibility="Auto">
-                                <ListView.ItemContainerStyle>
-                                    <Style TargetType="ListViewItem">
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                    </Style>
-                                </ListView.ItemContainerStyle>
-                                <ListView.View>
-                                    <GridView AllowsColumnReorder="False">
-                                        <GridViewColumn Width="36" DisplayMemberBinding="{Binding Number}">
-                                            <GridViewColumn.Header>
-                                                <GridViewColumnHeader x:Name="NumberHeader" Content="#" Tag="Number" Click="TrackHeader_Click" />
-                                            </GridViewColumn.Header>
-                                        </GridViewColumn>
-                                        <GridViewColumn Width="146">
-                                            <GridViewColumn.Header>
-                                                <GridViewColumnHeader Content="Title" Tag="Title" Click="TrackHeader_Click" />
-                                            </GridViewColumn.Header>
-                                            <GridViewColumn.CellTemplate>
+                        <Border x:Name="Library" Visibility="Collapsed" Margin="14,12,8,8"
+                                BorderThickness="1" BorderBrush="#A1B6CB" Background="White">
+                            <DockPanel>
+                                <Button x:Name="DiscButton" DockPanel.Dock="Top" Click="DiscButton_Click"
+                                        AutomationProperties.Name="Edit CD" ToolTip="Edit shared CD details and artwork"
+                                        HorizontalContentAlignment="Stretch" Cursor="Hand">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Summary" Padding="10,8" Background="White"
+                                                    BorderBrush="#BCD1E5" BorderThickness="0,0,0,1">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Summary" Property="Background" Value="#EDF6FE" />
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter TargetName="Summary" Property="Background" Value="#E1F1FF" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <DockPanel>
+                                        <Image x:Name="DiscThumbnail" Width="54" Height="54" Margin="0,0,10,0"
+                                               Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <DockPanel>
+                                                <TextBlock x:Name="EditCdLabel" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                           Foreground="#07589C" Text="Edit CD" Margin="8,0,0,0" />
+                                                <TextBlock x:Name="DiscName" FontWeight="SemiBold" FontSize="15" Foreground="#124A80"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <TextBlock x:Name="DiscArtist" Foreground="#172F45" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock x:Name="DiscSummary" Foreground="#476583" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                                <DataGrid x:Name="TrackList" AutomationProperties.Name="CD tracks" AutoGenerateColumns="False"
+                                          IsReadOnly="True" IsSynchronizedWithCurrentItem="False" HeadersVisibility="Column"
+                                          SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="TrackList_SelectionChanged"
+                                          Sorting="TrackList_Sorting" CanUserResizeRows="False" CanUserReorderColumns="True"
+                                          Background="White" Foreground="#122538" BorderThickness="0" RowHeight="24"
+                                          ColumnHeaderHeight="26" GridLinesVisibility="Vertical" VerticalGridLinesBrush="#DFEAF5">
+                                    <DataGrid.Resources>
+                                        <ContextMenu x:Key="TrackHeaderMenu" Opened="TrackHeaderMenu_Opened" />
+                                        <Style x:Key="TrackText" TargetType="TextBlock">
+                                            <Setter Property="Margin" Value="6,0" />
+                                            <Setter Property="VerticalAlignment" Value="Center" />
+                                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                        </Style>
+                                        <Style x:Key="TrackValue" TargetType="TextBlock" BasedOn="{StaticResource TrackText}">
+                                            <Setter Property="TextAlignment" Value="Right" />
+                                        </Style>
+                                    </DataGrid.Resources>
+                                    <DataGrid.ColumnHeaderStyle>
+                                        <Style TargetType="DataGridColumnHeader">
+                                            <Setter Property="Padding" Value="6,0" />
+                                            <Setter Property="Foreground" Value="#214C78" />
+                                            <Setter Property="ContextMenu" Value="{StaticResource TrackHeaderMenu}" />
+                                        </Style>
+                                    </DataGrid.ColumnHeaderStyle>
+                                    <DataGrid.RowStyle>
+                                        <Style TargetType="DataGridRow">
+                                            <Setter Property="Background" Value="White" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="#EFF7FF" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter Property="Background" Value="#D6ECFF" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </DataGrid.RowStyle>
+                                    <DataGrid.CellStyle>
+                                        <Style TargetType="DataGridCell">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="#122538" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#77A9D7" />
+                                                </Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </DataGrid.CellStyle>
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn x:Name="NumberColumn" Header="#" Width="40" MinWidth="36"
+                                                            Binding="{Binding Number}" ElementStyle="{StaticResource TrackValue}" />
+                                        <DataGridTemplateColumn x:Name="TitleColumn" Header="Title" SortMemberPath="Title" Width="2*" MinWidth="120">
+                                            <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <DockPanel ToolTip="{Binding Track.SourcePath}">
+                                                    <DockPanel ToolTip="{Binding Track.SourcePath}" Margin="5,0">
                                                         <Image Source="{Binding Cover}" Width="18" Height="18" Margin="0,0,5,0"
                                                                Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
                                                         <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                                     </DockPanel>
                                                 </DataTemplate>
-                                            </GridViewColumn.CellTemplate>
-                                        </GridViewColumn>
-                                        <GridViewColumn Width="98" DisplayMemberBinding="{Binding Track.Artist}">
-                                            <GridViewColumn.Header>
-                                                <GridViewColumnHeader Content="Artist" Tag="Track.Artist" Click="TrackHeader_Click" />
-                                            </GridViewColumn.Header>
-                                        </GridViewColumn>
-                                        <GridViewColumn Width="64" DisplayMemberBinding="{Binding Length}">
-                                            <GridViewColumn.Header>
-                                                <GridViewColumnHeader Content="Length" Tag="Track.Duration" Click="TrackHeader_Click" />
-                                            </GridViewColumn.Header>
-                                        </GridViewColumn>
-                                        <GridViewColumn Width="116">
-                                            <GridViewColumn.Header>
-                                                <GridViewColumnHeader Content="Rating" Tag="Rating" Click="TrackHeader_Click" />
-                                            </GridViewColumn.Header>
-                                            <GridViewColumn.CellTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="Artist" Width="*" MinWidth="85" Binding="{Binding Track.Artist}"
+                                                            ElementStyle="{StaticResource TrackText}" />
+                                        <DataGridTextColumn Header="Album" Width="*" MinWidth="85" Binding="{Binding Track.Album}"
+                                                            ElementStyle="{StaticResource TrackText}" />
+                                        <DataGridTextColumn Header="Album artist" Width="125" Visibility="Collapsed"
+                                                            Binding="{Binding Track.AlbumArtist}" ElementStyle="{StaticResource TrackText}" />
+                                        <DataGridTextColumn Header="Genre" Width="100" Visibility="Collapsed"
+                                                            Binding="{Binding Track.Genre}" ElementStyle="{StaticResource TrackText}" />
+                                        <DataGridTextColumn Header="Release year" Width="96" Visibility="Collapsed"
+                                                            Binding="{Binding Track.Year}" ElementStyle="{StaticResource TrackValue}" />
+                                        <DataGridTextColumn Header="Length" Width="66" Binding="{Binding Length}" SortMemberPath="Track.Duration"
+                                                            ElementStyle="{StaticResource TrackValue}" />
+                                        <DataGridTemplateColumn Header="Rating" SortMemberPath="Rating" Width="110" MinWidth="106">
+                                            <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
-                                                    <controls:WmpStarRating StarScale="1" UserRating="{Binding Rating, Mode=TwoWay}" />
+                                                    <controls:WmpStarRating HorizontalAlignment="Center" StarScale="1"
+                                                                            UserRating="{Binding Rating, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                                 </DataTemplate>
-                                            </GridViewColumn.CellTemplate>
-                                        </GridViewColumn>
-                                        <GridViewColumn Width="107" DisplayMemberBinding="{Binding Track.Album}">
-                                            <GridViewColumn.Header>
-                                                <GridViewColumnHeader Content="Album" Tag="Track.Album" Click="TrackHeader_Click" />
-                                            </GridViewColumn.Header>
-                                        </GridViewColumn>
-                                    </GridView>
-                                </ListView.View>
-                            </ListView>
-                        </DockPanel>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTextColumn Header="File name" Width="160" Visibility="Collapsed"
+                                                            Binding="{Binding FileName}" ElementStyle="{StaticResource TrackText}" />
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </DockPanel>
+                        </Border>
                         <GridSplitter x:Name="PaneSplitter" Grid.Column="1" Width="10" Margin="0,12,0,8"
                                       Background="Transparent"
                                       Cursor="SizeWE" ToolTip="Resize track list"
@@ -418,6 +469,15 @@
                                     <StackPanel x:Name="TrackNumbers" Grid.Row="5"
                                                 Grid.Column="1"
                                                 Orientation="Horizontal">
+                                        <ComboBox x:Name="TrackPosition" Width="64" Height="29" Visibility="Collapsed"
+                                                  AutomationProperties.Name="CD track number" ToolTip="Change playback order"
+                                                  SelectionChanged="TrackPosition_SelectionChanged">
+                                            <ComboBox.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <VirtualizingStackPanel />
+                                                </ItemsPanelTemplate>
+                                            </ComboBox.ItemsPanel>
+                                        </ComboBox>
                                         <TextBox x:Name="TrackNumberBox"
                                                  Width="64"
                                                  MaxLength="{x:Static models:BurnTrackDraft.MaxTrackNumberLength}"

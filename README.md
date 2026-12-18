@@ -98,16 +98,17 @@ highlight in regular, attached information, and fullscreen lyrics.
 For Apple Music on Windows, Mystral accounts for media sessions that combine the
 artist and album fields or omit the primary artist value.
 
+Under `Appearance`, choose an automatic artwork-based theme or a custom color. The `Transparency` slider adjusts the glass background across the player, lyrics, Music Information, artist photo preview, and burn editor; fullscreen and track notifications keep their default appearance. The experimental `Side window controls` option places the window controls in vertical rails beside the player.
+
 ### Music information
 
 Open **More** while a track is playing and choose **Track information**,
 **Artist information**, or **Album information**. The player unfolds into an
 attached information surface while playback controls remain available.
 
-The views contain matched recording, artist, release, and track-list details
-from MusicBrainz. Artist photographs are shown only when MusicBrainz links to a
-supported Wikimedia Commons image. If lyrics are opened from this surface, they
-slide out in an attached drawer without replacing the selected information tab.
+The views contain matched recording, artist, release, and track-list details from MusicBrainz. Artist photographs are shown only when MusicBrainz links to a supported Wikimedia Commons image. If lyrics are opened from this surface, they slide out in an attached drawer without replacing the selected information tab.
+
+MusicBrainz lookups do not require an account or API key.
 
 MusicBrainz lookups do not require an account or API key.
 
@@ -119,16 +120,16 @@ regular cover. Animated artwork is resolved through artwork.m8tec.top.
 
 ## Burn editor
 
-The burn editor always writes a separate same-format copy; it never modifies the
-selected source file. It can edit:
+Regular lyrics appear in a narrower glass drawer behind the player, keeping the cover, track details, and timeline in place. Synchronized lyrics can be clicked to seek when the active media session supports seeking; plain lyrics are read-only. Mystral supports word-timed and multi-singer lyrics, background vocals, and paused-lyrics dimming. A default lyric offset can be configured under `Behavior`, with optional per-track offsets.
+
+The burn editor always writes a separate same-format copy; it never modifies the selected source file. It can edit:
 
 - title, artist, album, date, track, genre, and related metadata;
 - cover and disc artwork;
 - plain lyrics;
 - synchronized LRC lyrics.
 
-**Fetch song data** uses MusicBrainz and the Cover Art Archive for metadata and
-artwork, and LRCLIB for lyric text. Results remain editable before saving.
+**Fetch song data** uses MusicBrainz and the Cover Art Archive for metadata and artwork, and LRCLIB for lyric text. Results remain editable before saving.
 
 ## Settings and credentials
 
@@ -139,8 +140,7 @@ Development: %LOCALAPPDATA%\Mystral Development\settings.json
 Production:  %LOCALAPPDATA%\Mystral\settings.json
 ~~~
 
-Last.fm credentials and the optional sharing token are stored separately using
-Windows per-user encryption; they are not written to settings.json.
+Last.fm credentials and the optional sharing token are stored separately using Windows per-user encryption; they are not written to settings.json.
 
 ## Updates
 
@@ -171,8 +171,6 @@ bin\<Configuration>\<AppEnvironment>
 ~~~
 
 Create a packaged development build:
-
-~~~powershell
 .\scripts\Build-Dev.ps1 -Clean -Run
 ~~~
 
@@ -219,7 +217,6 @@ tests/                 Headless test runner
 
 Mystral source code is licensed under the [MIT License](LICENSE).
 
-Some bundled assets remain under their original owners’ terms and are not
-covered by the project’s MIT grant. Redistributors should also read
+Some bundled assets remain under their original owners’ terms and are not covered by the project’s MIT grant. Redistributors should also read
 [NOTICE.md](NOTICE.md) and
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

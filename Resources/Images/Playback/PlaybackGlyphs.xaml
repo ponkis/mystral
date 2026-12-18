@@ -1,0 +1,41 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Match the blue enamel and translucent rim of the WMP Stop glyph.
+         Both drawings use the same 25-DIP canvas as the neighboring sprites. -->
+    <LinearGradientBrush x:Key="PlaybackBlue" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#55B5FF" Offset="0" />
+        <GradientStop Color="#3199FB" Offset="0.15" />
+        <GradientStop Color="#0B71D7" Offset="0.5" />
+        <GradientStop Color="#0067CD" Offset="0.78" />
+        <GradientStop Color="#0057C0" Offset="1" />
+    </LinearGradientBrush>
+    <Pen x:Key="PlaybackEdge" Brush="#B0F4FAFF" Thickness="1" LineJoin="Round" />
+
+    <DrawingImage x:Key="LyricsGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H25 V25 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PlaybackBlue}" Pen="{StaticResource PlaybackEdge}"
+                                 Geometry="M7,5.5 H18 Q20.5,5.5 20.5,8 V15 Q20.5,17.5 18,17.5 H12 L7.5,20.5 V17.5 H7 Q4.5,17.5 4.5,15 V8 Q4.5,5.5 7,5.5 Z" />
+                <GeometryDrawing Brush="#F2FFFFFF" Geometry="M7.5,9 H17.5 V10.5 H7.5 Z M7.5,12.5 H15 V14 H7.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+
+    <DrawingImage x:Key="MoreGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H25 V25 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PlaybackBlue}" Pen="{StaticResource PlaybackEdge}">
+                    <GeometryDrawing.Geometry>
+                        <GeometryGroup>
+                            <RectangleGeometry Rect="5.5,6.5,14,2.5" RadiusX="1" RadiusY="1" />
+                            <RectangleGeometry Rect="5.5,11.25,14,2.5" RadiusX="1" RadiusY="1" />
+                            <RectangleGeometry Rect="5.5,16,14,2.5" RadiusX="1" RadiusY="1" />
+                        </GeometryGroup>
+                    </GeometryDrawing.Geometry>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>
