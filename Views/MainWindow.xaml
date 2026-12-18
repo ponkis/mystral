@@ -226,43 +226,6 @@
             </Setter>
         </Style>
 
-        <Style x:Key="InfoButtonStyle" TargetType="Button" BasedOn="{StaticResource GlassButtonStyle}">
-            <Setter Property="Content" Value="." />
-            <Setter Property="ContentTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <Path Width="14"
-                              Height="14"
-                              Stretch="Uniform"
-                              Stroke="#F7FAF7"
-                              StrokeThickness="1.8"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              Data="M 3,5 L 15,5 M 3,9 L 15,9 M 3,13 L 15,13" />
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="LyricsButtonStyle" TargetType="Button" BasedOn="{StaticResource GlassButtonStyle}">
-            <Setter Property="Content" Value="." />
-            <Setter Property="ContentTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <Path Width="15"
-                              Height="15"
-                              Stretch="Uniform"
-                              Stroke="#F7FAF7"
-                              StrokeThickness="1.7"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              StrokeLineJoin="Round"
-                              Data="M 2,3.5 C 2,2.3 3,1.5 4.2,1.5 L 13.8,1.5 C 15,1.5 16,2.3 16,3.5 L 16,10.5 C 16,11.7 15,12.5 13.8,12.5 L 8.5,12.5 L 5,15 L 5.8,12.5 L 4.2,12.5 C 3,12.5 2,11.7 2,10.5 Z M 5,5.2 L 13,5.2 M 5,8 L 11,8" />
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="GlassSliderStyle" TargetType="Slider">
             <Setter Property="Height" Value="18" />
             <Setter Property="Cursor" Value="Hand" />
@@ -366,121 +329,6 @@
             <Setter Property="Value" Value="0" />
             <Setter Property="IsMoveToPointEnabled" Value="True" />
             <EventSetter Event="ValueChanged" Handler="ProgressSlider_ValueChanged" />
-        </Style>
-
-        <Style x:Key="VolumeSliderStyle" TargetType="Slider" BasedOn="{StaticResource GlassSliderStyle}">
-            <Setter Property="Minimum" Value="0" />
-            <Setter Property="Maximum" Value="100" />
-            <Setter Property="IsMoveToPointEnabled" Value="True" />
-            <EventSetter Event="ValueChanged" Handler="VolumeSlider_ValueChanged" />
-        </Style>
-
-        <ControlTemplate x:Key="VolumeButtonTemplate" TargetType="Button">
-            <Image x:Name="VolumeIcon"
-                   Source="pack://siteoforigin:,,,/Resources/Images/vol_mid.png"
-                   RenderOptions.BitmapScalingMode="HighQuality" />
-        </ControlTemplate>
-
-        <Style x:Key="AeroTransportButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="3,0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Style.Triggers>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Cursor" Value="No" />
-                    <Setter Property="ForceCursor" Value="True" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="AeroPreviousButtonStyle" TargetType="Button" BasedOn="{StaticResource AeroTransportButtonStyle}">
-            <Setter Property="Width" Value="41" />
-            <Setter Property="Height" Value="25" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Image x:Name="ButtonImage"
-                               Source="pack://siteoforigin:,,,/Resources/Images/PreviewPrevButton.png"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewPrevButtonHover.png" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewPrevButtonPressed.png" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonImage" Property="Opacity" Value="0.45" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="AeroNextButtonStyle" TargetType="Button" BasedOn="{StaticResource AeroTransportButtonStyle}">
-            <Setter Property="Width" Value="41" />
-            <Setter Property="Height" Value="25" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Image x:Name="ButtonImage"
-                               Source="pack://siteoforigin:,,,/Resources/Images/PreviewNextButton.png"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewNextButtonHover.png" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonImage" Property="Source" Value="pack://siteoforigin:,,,/Resources/Images/PreviewNextButtonPressed.png" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonImage" Property="Opacity" Value="0.45" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="AeroPlayPauseButtonStyle" TargetType="Button" BasedOn="{StaticResource AeroTransportButtonStyle}">
-            <Setter Property="Width" Value="42" />
-            <Setter Property="Height" Value="43" />
-            <Setter Property="Margin" Value="0" />
-            <EventSetter Event="MouseEnter" Handler="PlayPauseButton_MouseEnter" />
-            <EventSetter Event="MouseLeave" Handler="PlayPauseButton_MouseLeave" />
-            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="PlayPauseButton_PreviewMouseLeftButtonDown" />
-            <EventSetter Event="PreviewMouseLeftButtonUp" Handler="PlayPauseButton_PreviewMouseLeftButtonUp" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Image x:Name="PlayPauseIcon"
-                               Width="42"
-                               Height="43"
-                               Source="pack://siteoforigin:,,,/Resources/Images/play.png"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.72" />
-                                <Setter Property="Cursor" Value="No" />
-                                <Setter Property="ForceCursor" Value="True" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
     </Window.Resources>
@@ -1034,108 +882,12 @@
                     IsHitTestVisible="False"
                     Visibility="Collapsed">
 
-                <Border x:Name="LegacyPlaybackShell"
-                        Height="36"
-                        Margin="12,6,12,7"
-                        VerticalAlignment="Center"
-                        CornerRadius="18"
-                        BorderBrush="#9EB3C8D7"
-                        BorderThickness="1"
-                        Effect="{StaticResource FloatingPillShadow}"
-                        Opacity="0"
-                        ClipToBounds="False">
-                    <Border.RenderTransform>
+                <Grid Margin="12,0">
+                    <Grid.RenderTransform>
                         <TranslateTransform x:Name="CompactPillSlideTransform" Y="-54" />
-                    </Border.RenderTransform>
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop x:Name="LegacyPlaybackTopStop" Color="#F4FBFEFF" Offset="0" />
-                            <GradientStop x:Name="LegacyPlaybackUpperStop" Color="#DCEBF5FB" Offset="0.48" />
-                            <GradientStop x:Name="LegacyPlaybackCreaseStop" Color="#C5D3E2EA" Offset="0.51" />
-                            <GradientStop x:Name="LegacyPlaybackBottomStop" Color="#E7F4FAFD" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                    <Grid Margin="12,-4,6,-4">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0"
-                                    Orientation="Horizontal"
-                                    VerticalAlignment="Center"
-                                    HorizontalAlignment="Left">
-                            <Button x:Name="CompactVolumeButton"
-                                    Width="20"
-                                    Height="20"
-                                    Cursor="Hand"
-                                    Visibility="Collapsed"
-                                    Template="{StaticResource VolumeButtonTemplate}"
-                                    Click="VolumeButton_Click"
-                                    ToolTip="Mute" />
-                            <Slider x:Name="CompactVolumeSlider"
-                                    Width="55"
-                                    Margin="4,0,0,0"
-                                    Style="{StaticResource VolumeSliderStyle}"
-                                    Visibility="Collapsed" />
-                        </StackPanel>
-
-                    <Canvas Grid.Column="1"
-                            Width="108"
-                            Height="43"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                        <Button x:Name="PreviousButton"
-                                Canvas.Left="0"
-                                Canvas.Top="9"
-                                Panel.ZIndex="0"
-                                Style="{StaticResource AeroPreviousButtonStyle}"
-                                Click="PreviousButton_Click"
-                                ToolTip="Previous" />
-
-                        <Button x:Name="NextButton"
-                                Canvas.Left="67"
-                                Canvas.Top="9"
-                                Panel.ZIndex="0"
-                                Style="{StaticResource AeroNextButtonStyle}"
-                                Click="NextButton_Click"
-                                ToolTip="Next" />
-
-                        <Button x:Name="PlayPauseButton"
-                                Canvas.Left="33"
-                                Canvas.Top="0"
-                                Panel.ZIndex="2"
-                                Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                CommandParameter="Play"
-                                Click="PlayPauseButton_Click"
-                                ToolTip="Play or pause" />
-                    </Canvas>
-
-                        <StackPanel Grid.Column="2"
-                                    Orientation="Horizontal"
-                                    HorizontalAlignment="Right"
-                                    VerticalAlignment="Center"
-                                    Margin="0,0,-2,0">
-                            <Button x:Name="CompactLyricsButton"
-                                    Style="{StaticResource LyricsButtonStyle}"
-                                    Width="28"
-                                    Height="28"
-                                    Margin="0,0,3,0"
-                                    Visibility="Collapsed"
-                                    Click="LyricsButton_Click"
-                                    ToolTip="Lyrics" />
-                            <Button x:Name="CompactInfoButton"
-                                    Style="{StaticResource InfoButtonStyle}"
-                                    Width="28"
-                                    Height="28"
-                                    Margin="0"
-                                    Visibility="Collapsed"
-                                    Click="InfoButton_Click"
-                                    ToolTip="More" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
+                    </Grid.RenderTransform>
+                    <controls:PlaybackPill x:Name="CompactPill" Effect="{StaticResource FloatingPillShadow}" Opacity="0" />
+                </Grid>
             </Border>
 
             <Border x:Name="ExpandedPanel"
@@ -1223,7 +975,7 @@
                                 IsHitTestVisible="False" />
 
                         <Grid VerticalAlignment="Bottom"
-                              Margin="28,0,28,22">
+                              Margin="28,0,28,18">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
@@ -1278,84 +1030,7 @@
                                            Text="-0:00" />
                             </Grid>
 
-                            <Grid Grid.Row="5">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0"
-                                            Orientation="Horizontal"
-                                            VerticalAlignment="Center"
-                                            HorizontalAlignment="Left">
-                                    <Button x:Name="ExpandedVolumeButton"
-                                            Width="22"
-                                            Height="22"
-                                            Cursor="Hand"
-                                            Visibility="Collapsed"
-                                            Template="{StaticResource VolumeButtonTemplate}"
-                                            Click="VolumeButton_Click"
-                                            ToolTip="Mute" />
-                                    <Slider x:Name="ExpandedVolumeSlider"
-                                            Width="55"
-                                            Margin="4,0,0,0"
-                                            Style="{StaticResource VolumeSliderStyle}"
-                                            Visibility="Collapsed" />
-                                </StackPanel>
-
-                                <Canvas Grid.Column="1"
-                                        Width="108"
-                                        Height="43"
-                                        HorizontalAlignment="Center">
-                                    <Button x:Name="ExpandedPreviousButton"
-                                            Canvas.Left="0"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroPreviousButtonStyle}"
-                                            Click="PreviousButton_Click"
-                                            ToolTip="Previous" />
-
-                                    <Button x:Name="ExpandedNextButton"
-                                            Canvas.Left="67"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroNextButtonStyle}"
-                                            Click="NextButton_Click"
-                                            ToolTip="Next" />
-
-                                    <Button x:Name="ExpandedPlayPauseButton"
-                                            Canvas.Left="33"
-                                            Canvas.Top="0"
-                                            Panel.ZIndex="2"
-                                            Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                            CommandParameter="Play"
-                                            Click="PlayPauseButton_Click"
-                                            ToolTip="Play" />
-                                </Canvas>
-
-                                <StackPanel Grid.Column="2"
-                                            Orientation="Horizontal"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center">
-                                    <Button x:Name="ExpandedLyricsButton"
-                                            Style="{StaticResource LyricsButtonStyle}"
-                                            Width="34"
-                                            Height="34"
-                                            Margin="0,0,3,0"
-                                            Visibility="Collapsed"
-                                            Click="LyricsButton_Click"
-                                            ToolTip="Lyrics" />
-                                    <Button x:Name="ExpandedInfoButton"
-                                            Style="{StaticResource InfoButtonStyle}"
-                                            Width="34"
-                                            Height="34"
-                                            Margin="0"
-                                            Visibility="Collapsed"
-                                            Click="InfoButton_Click"
-                                            ToolTip="More" />
-                                </StackPanel>
-                            </Grid>
+                            <controls:PlaybackPill x:Name="ExpandedPill" Grid.Row="5" Margin="-17,0" />
                         </Grid>
                     </Grid>
                 </Grid>
@@ -1623,7 +1298,7 @@
                         </Grid>
 
                         <Grid Grid.Row="2"
-                              Margin="30,0,30,17"
+                              Margin="30,0,30,13"
                               VerticalAlignment="Bottom">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -1657,76 +1332,7 @@
                                            Text="-0:00" />
                             </Grid>
 
-                            <Grid Grid.Row="2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0"
-                                            Orientation="Horizontal"
-                                            VerticalAlignment="Center"
-                                            HorizontalAlignment="Left">
-                                    <Button x:Name="LyricsVolumeButton"
-                                            Width="22"
-                                            Height="22"
-                                            Cursor="Hand"
-                                            Visibility="Collapsed"
-                                            Template="{StaticResource VolumeButtonTemplate}"
-                                            Click="VolumeButton_Click"
-                                            ToolTip="Mute" />
-                                    <Slider x:Name="LyricsVolumeSlider"
-                                            Width="55"
-                                            Margin="4,0,0,0"
-                                            Style="{StaticResource VolumeSliderStyle}"
-                                            Visibility="Collapsed" />
-                                </StackPanel>
-
-                                <Canvas Grid.Column="1"
-                                        Width="108"
-                                        Height="43"
-                                        HorizontalAlignment="Center">
-                                    <Button x:Name="LyricsPreviousButton"
-                                            Canvas.Left="0"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroPreviousButtonStyle}"
-                                            Click="PreviousButton_Click"
-                                            ToolTip="Previous" />
-
-                                    <Button x:Name="LyricsNextButton"
-                                            Canvas.Left="67"
-                                            Canvas.Top="9"
-                                            Panel.ZIndex="0"
-                                            Style="{StaticResource AeroNextButtonStyle}"
-                                            Click="NextButton_Click"
-                                            ToolTip="Next" />
-
-                                    <Button x:Name="LyricsPlayPauseButton"
-                                            Canvas.Left="33"
-                                            Canvas.Top="0"
-                                            Panel.ZIndex="2"
-                                            Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                            CommandParameter="Play"
-                                            Click="PlayPauseButton_Click"
-                                            ToolTip="Play" />
-                                </Canvas>
-
-                                <StackPanel Grid.Column="2"
-                                            Orientation="Horizontal"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center">
-                                    <Button x:Name="LyricsInfoButton"
-                                            Style="{StaticResource InfoButtonStyle}"
-                                            Width="34"
-                                            Height="34"
-                                            Margin="0"
-                                            Visibility="Collapsed"
-                                            Click="InfoButton_Click"
-                                            ToolTip="More" />
-                                </StackPanel>
-                            </Grid>
+                            <controls:PlaybackPill x:Name="LyricsPill" Grid.Row="2" Margin="-19,0" />
                         </Grid>
                     </Grid>
                 </Grid>
@@ -1925,87 +1531,9 @@
                                                Text="-0:00" />
                                 </Grid>
 
-                                <!-- Playback Controls Row -->
-                                <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    
-                                    <!-- Volume Slider on Left of controls -->
-                                    <Grid Grid.Column="0"
-                                          Width="110"
-                                          HorizontalAlignment="Left">
-                                        <StackPanel Orientation="Horizontal"
-                                                    VerticalAlignment="Center"
-                                                    HorizontalAlignment="Left">
-                                            <Button x:Name="FullscreenVolumeButton"
-                                                    Width="24"
-                                                    Height="24"
-                                                    Cursor="Hand"
-                                                    Template="{StaticResource VolumeButtonTemplate}"
-                                                    Click="VolumeButton_Click"
-                                                    ToolTip="Mute" />
-                                            <Slider x:Name="FullscreenVolumeSlider"
-                                                    Width="80"
-                                                    Margin="6,0,0,0"
-                                                    Style="{StaticResource VolumeSliderStyle}" />
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <!-- Transport buttons in center -->
-                                    <Canvas Grid.Column="1"
-                                            Width="108"
-                                            Height="44"
-                                            HorizontalAlignment="Center">
-                                        <Button x:Name="FullscreenPreviousButton"
-                                                Canvas.Left="0"
-                                                Canvas.Top="9"
-                                                Style="{StaticResource AeroPreviousButtonStyle}"
-                                                Click="PreviousButton_Click"
-                                                ToolTip="Previous" />
-
-                                        <Button x:Name="FullscreenNextButton"
-                                                Canvas.Left="67"
-                                                Canvas.Top="9"
-                                                Style="{StaticResource AeroNextButtonStyle}"
-                                                Click="NextButton_Click"
-                                                ToolTip="Next" />
-
-                                        <Button x:Name="FullscreenPlayPauseButton"
-                                                Canvas.Left="33"
-                                                Canvas.Top="0"
-                                                Style="{StaticResource AeroPlayPauseButtonStyle}"
-                                                CommandParameter="Play"
-                                                Click="PlayPauseButton_Click"
-                                                ToolTip="Play or pause" />
-                                    </Canvas>
-
-                                    <!-- Right buttons: Lyrics Toggle and Last.fm Info -->
-                                    <Grid Grid.Column="2"
-                                          Width="110"
-                                          HorizontalAlignment="Right">
-                                        <StackPanel Orientation="Horizontal"
-                                                    VerticalAlignment="Center"
-                                                    HorizontalAlignment="Right">
-                                            <Button x:Name="FullscreenLyricsToggle"
-                                                    Style="{StaticResource LyricsButtonStyle}"
-                                                    Width="32"
-                                                    Height="32"
-                                                    Margin="0,0,6,0"
-                                                    Click="FullscreenLyricsToggle_Click"
-                                                    ToolTip="Lyrics" />
-                                            <Button x:Name="FullscreenInfoButton"
-                                                    Style="{StaticResource InfoButtonStyle}"
-                                                    Width="32"
-                                                    Height="32"
-                                                    Margin="0"
-                                                    Click="InfoButton_Click"
-                                                    ToolTip="More" />
-                                        </StackPanel>
-                                    </Grid>
-                                </Grid>
+                                <controls:PlaybackPill x:Name="FullscreenPill" Margin="0,18,0,0"
+                                                       Width="{Binding Width, ElementName=FullscreenArtBorder}"
+                                                       HorizontalAlignment="Center" />
                             </StackPanel>
                         </Grid>
 

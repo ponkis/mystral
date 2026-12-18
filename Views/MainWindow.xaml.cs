@@ -325,6 +325,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        PlaybackPills = [CompactPill, ExpandedPill, LyricsPill, FullscreenPill];
+        VolumeSliders = PlaybackPills.Select(pill => pill.VolumeSlider).ToArray();
 
         _settingsService = new AppSettingsService();
         _assetCacheService = new AssetCacheService(_settingsService);
@@ -449,10 +451,21 @@ public partial class MainWindow : Window
         RootCard.Opacity = 0;
         WindowScale.ScaleX = 0.96;
         WindowScale.ScaleY = 0.96;
+        foreach (var pill in PlaybackPills)
+        {
+            pill.PreviousButton.Click += PreviousButton_Click;
+            pill.NextButton.Click += NextButton_Click;
+            pill.PlayPauseButton.Click += PlayPauseButton_Click;
+            pill.StopButton.Click += async (_, _) => await _mediaService.StopAsync();
+            pill.VolumeButton.Click += VolumeButton_Click;
+            pill.VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
+            pill.InfoButton.Click += InfoButton_Click;
+            pill.LyricsButton.Click += LyricsButton_Click;
+        }
+        LyricsPill.LyricsButton.ToolTip = "Hide lyrics";
         InitializeInteractiveToolTips();
         ApplyPlayerAppearance();
         HandleLyricOffsetSettingsChanged();
-        ShowInfoButtons();
         InitializeTrayIcon();
         UpdateTaskbarPlaybackButtons(MediaSnapshot.Empty);
     }
@@ -513,7 +526,8 @@ public partial class MainWindow : Window
         {
             TitleText.Text = "Media controls unavailable";
             DescriptionText.Text = ex.Message;
-            SetTransportEnabled(false);
+            foreach (var pill in PlaybackPills) pill.SetPlaybackState(MediaSnapshot.Empty);
+            foreach (var slider in ProgressSliders) SetControlDisabledState(slider, false);
         }
     }
 
@@ -606,14 +620,9 @@ public partial class MainWindow : Window
             CreateVolumeToolTip);
     }
 
-    private Button[] PreviousButtons => [PreviousButton, ExpandedPreviousButton, LyricsPreviousButton, FullscreenPreviousButton];
-    private Button[] NextButtons => [NextButton, ExpandedNextButton, LyricsNextButton, FullscreenNextButton];
-    private Button[] PlayPauseButtons => [PlayPauseButton, ExpandedPlayPauseButton, LyricsPlayPauseButton, FullscreenPlayPauseButton];
-    private Button[] VolumeButtons => [CompactVolumeButton, ExpandedVolumeButton, LyricsVolumeButton, FullscreenVolumeButton];
-    private Button[] InfoButtons => [CompactInfoButton, ExpandedInfoButton, LyricsInfoButton, FullscreenInfoButton];
-    private Button[] LyricsButtons => [CompactLyricsButton, ExpandedLyricsButton, FullscreenLyricsToggle];
+    private PlaybackPill[] PlaybackPills { get; }
     private Slider[] ProgressSliders => [ProgressSlider, ExpandedProgressSlider, LyricsProgressSlider, FullscreenProgressSlider];
-    private Slider[] VolumeSliders => [CompactVolumeSlider, ExpandedVolumeSlider, LyricsVolumeSlider, FullscreenVolumeSlider];
+    private Slider[] VolumeSliders { get; }
     private TextBlock[] ElapsedTexts => [ElapsedText, ExpandedElapsedText, LyricsElapsedText, FullscreenElapsedText];
     private TextBlock[] DurationTexts => [DurationText, ExpandedDurationText, LyricsDurationText, FullscreenDurationText];
 
@@ -2145,7 +2154,7 @@ public partial class MainWindow : Window
             return _volumeService.IsMuted ? 0 : _volumeService.Volume * 100;
         }
 
-        return CompactVolumeSlider?.Value > 0 ? CompactVolumeSlider.Value : slider.Value;
+        return CompactPill.VolumeSlider.Value > 0 ? CompactPill.VolumeSlider.Value : slider.Value;
     }
 
     private void OnSnapshotChanged(object? sender, MediaSnapshot snapshot)
@@ -2295,27 +2304,15 @@ public partial class MainWindow : Window
             SetFullscreenMode(false);
         }
 
-        UpdateTrackActionVisibility(snapshot);
+        UpdateLyricsButtonVisibility(snapshot);
         _volumeService.SetTargetApp(snapshot.HasSession ? snapshot.SourceApp : null);
         SyncVolumeControls();
 
-        foreach (var button in PreviousButtons)
+        foreach (var pill in PlaybackPills)
         {
-            SetControlDisabledState(button, snapshot.CanPrevious);
+            pill.SetPlaybackState(snapshot);
         }
 
-        foreach (var button in NextButtons)
-        {
-            SetControlDisabledState(button, snapshot.CanNext);
-        }
-
-        var canPlayPause = snapshot.CanPlay || snapshot.CanPause;
-        foreach (var button in PlayPauseButtons)
-        {
-            SetControlDisabledState(button, canPlayPause);
-        }
-
-        SetPlayPauseButtonState(snapshot.IsPlaying);
         UpdateTaskbarPlaybackButtons(snapshot);
         var canSeek = snapshot.CanSeek && snapshot.Duration > TimeSpan.Zero;
         foreach (var slider in ProgressSliders)
@@ -2330,11 +2327,7 @@ public partial class MainWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         CompactBurnSlot.Visibility = snapshot.HasSession ? Visibility.Collapsed : Visibility.Visible;
-        if (!snapshot.HasSession)
-        {
-            ShowVolumeSliders(false);
-        }
-        else
+        if (snapshot.HasSession)
         {
             ResetCompactBurnDisc();
         }
@@ -2360,20 +2353,12 @@ public partial class MainWindow : Window
         SetCompactPillVisible(false, animate: false);
     }
 
-    private void UpdateTrackActionVisibility(MediaSnapshot snapshot)
+    private void UpdateLyricsButtonVisibility(MediaSnapshot snapshot)
     {
-        var volumeVisibility = snapshot.HasSession ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var button in VolumeButtons)
-        {
-            button.Visibility = volumeVisibility;
-        }
-
-        UpdateVolumeAvailability();
-
         var lyricsVisibility = ShouldShowLyricsButton(snapshot) ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var button in LyricsButtons)
+        foreach (var pill in PlaybackPills)
         {
-            button.Visibility = lyricsVisibility;
+            pill.LyricsButton.Visibility = lyricsVisibility;
         }
     }
 
@@ -2382,94 +2367,19 @@ public partial class MainWindow : Window
         return snapshot.HasSession && Lyrics.Status is LyricsStatus.Loading or LyricsStatus.Synced or LyricsStatus.Plain;
     }
 
-    private void SetPlayPauseButtonState(bool isPlaying)
-    {
-        var state = isPlaying ? "Pause" : "Play";
-        var tooltip = isPlaying ? "Pause" : "Play";
-
-        foreach (var button in PlayPauseButtons)
-        {
-            button.CommandParameter = state;
-            button.ToolTip = tooltip;
-            RefreshPlayPauseButtonImage(button);
-        }
-    }
-
-    private static void SetControlDisabledState(FrameworkElement element, bool isEnabled)
+    private static void SetControlDisabledState(Slider element, bool isEnabled)
     {
         element.IsEnabled = isEnabled;
-        element.Opacity = isEnabled ? 1.0 : element is Slider ? 0.42 : 0.45;
+        element.Opacity = isEnabled ? 1.0 : 0.42;
         element.Cursor = isEnabled
             ? System.Windows.Input.Cursors.Hand
             : System.Windows.Input.Cursors.No;
         element.ForceCursor = !isEnabled;
-
-        if (element is Button button)
-        {
-            RefreshPlayPauseButtonImage(button);
-        }
     }
 
     private static bool IsControlDisabled(object sender)
     {
         return sender is FrameworkElement { IsEnabled: false };
-    }
-
-    private void PlayPauseButton_MouseEnter(object sender, MouseEventArgs e)
-    {
-        if (sender is Button button && !IsControlDisabled(button))
-        {
-            RefreshPlayPauseButtonImage(button);
-        }
-    }
-
-    private void PlayPauseButton_MouseLeave(object sender, MouseEventArgs e)
-    {
-        if (sender is Button button)
-        {
-            RefreshPlayPauseButtonImage(button);
-        }
-    }
-
-    private void PlayPauseButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is Button button && !IsControlDisabled(button))
-        {
-            SetPlayPauseButtonImage(button, "pressed");
-        }
-    }
-
-    private void PlayPauseButton_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is Button button && !IsControlDisabled(button))
-        {
-            RefreshPlayPauseButtonImage(button);
-        }
-    }
-
-    private static void RefreshPlayPauseButtonImage(Button button)
-    {
-        var visualState = !IsControlDisabled(button) && button.IsPressed ? "pressed" : !IsControlDisabled(button) && button.IsMouseOver ? "hover" : "normal";
-        SetPlayPauseButtonImage(button, visualState);
-    }
-
-    private static void SetPlayPauseButtonImage(Button button, string visualState)
-    {
-        if (button.Template?.FindName("PlayPauseIcon", button) is not Image image)
-        {
-            return;
-        }
-
-        var action = button.CommandParameter as string == "Pause" ? "pause" : "play";
-        var suffix = visualState switch
-        {
-            _ when IsControlDisabled(button) => "_disabled",
-            "hover" => "_hover",
-            "pressed" => "_pressed",
-            _ => string.Empty
-        };
-
-        image.Source = GetSiteImageSource($"Resources/Images/{action}{suffix}.png");
     }
 
     private static ImageSource GetSiteImageSource(string relativePath)
@@ -3529,11 +3439,7 @@ public partial class MainWindow : Window
 
         var hasLyrics = Lyrics.Status is LyricsStatus.Synced or LyricsStatus.Plain;
         var isLoading = Lyrics.Status == LyricsStatus.Loading;
-        var lyricsButtonVisibility = ShouldShowLyricsButton(Snapshot) ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var button in LyricsButtons)
-        {
-            button.Visibility = lyricsButtonVisibility;
-        }
+        UpdateLyricsButtonVisibility(Snapshot);
 
         if (Lyrics.Status == LyricsStatus.Synced)
         {
@@ -5284,8 +5190,8 @@ public partial class MainWindow : Window
             {
                 CompactPillSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
                 CompactPillSlideTransform.Y = 0;
-                LegacyPlaybackShell.BeginAnimation(OpacityProperty, null);
-                LegacyPlaybackShell.Opacity = 1;
+                CompactPill.BeginAnimation(OpacityProperty, null);
+                CompactPill.Opacity = 1;
                 return;
             }
 
@@ -5298,7 +5204,7 @@ public partial class MainWindow : Window
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 },
                 HandoffBehavior.SnapshotAndReplace);
-            AnimateElementOpacity(LegacyPlaybackShell, 1, 160);
+            AnimateElementOpacity(CompactPill, 1, 160);
             return;
         }
 
@@ -5307,8 +5213,8 @@ public partial class MainWindow : Window
         {
             CompactPillSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
             CompactPillSlideTransform.Y = CompactPillHiddenOffsetY;
-            LegacyPlaybackShell.BeginAnimation(OpacityProperty, null);
-            LegacyPlaybackShell.Opacity = 0;
+            CompactPill.BeginAnimation(OpacityProperty, null);
+            CompactPill.Opacity = 0;
             ActionBar.Visibility = Visibility.Collapsed;
             return;
         }
@@ -5332,7 +5238,7 @@ public partial class MainWindow : Window
             TranslateTransform.YProperty,
             slideUp,
             HandoffBehavior.SnapshotAndReplace);
-        LegacyPlaybackShell.BeginAnimation(
+        CompactPill.BeginAnimation(
             OpacityProperty,
             new DoubleAnimation
             {
@@ -5347,7 +5253,6 @@ public partial class MainWindow : Window
     {
         SetCompactChromeButtonsVisible(visible, animate);
         SetCompactPillVisible(visible, animate);
-        ShowVolumeSliders(visible);
     }
 
     private void UpdateCompactBurnSlotPlacement()
@@ -5428,7 +5333,6 @@ public partial class MainWindow : Window
             var keepOpen = ShouldKeepCompactHoverControlsOpen();
             SetCompactChromeButtonsVisible(keepOpen, animate: false);
             SetCompactPillVisible(keepOpen, animate: false);
-            ShowVolumeSliders(keepOpen);
             return;
         }
 
@@ -5521,7 +5425,6 @@ public partial class MainWindow : Window
         if (_isMusicInfoMode)
         {
             KeepMusicInfoChromeVisible();
-            ShowVolumeSliders(true);
             return;
         }
 
@@ -5536,7 +5439,6 @@ public partial class MainWindow : Window
         {
             SetExpandedInfoVisible(true);
         }
-        ShowVolumeSliders(true);
     }
 
     private void Window_MouseLeave(object sender, MouseEventArgs e)
@@ -5545,7 +5447,6 @@ public partial class MainWindow : Window
         {
             CancelCompactHoverLeaveTimer();
             KeepMusicInfoChromeVisible();
-            ShowVolumeSliders(false);
             return;
         }
 
@@ -5564,7 +5465,6 @@ public partial class MainWindow : Window
         {
             SetExpandedInfoVisible(false);
         }
-        ShowVolumeSliders(false);
     }
 
     private void KeepMusicInfoChromeVisible()
@@ -5678,7 +5578,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetLyricsMode(true);
+        if (_isFullscreen)
+        {
+            SetFullscreenLyricsVisible(!_isFullscreenLyrics);
+            return;
+        }
+
+        SetLyricsMode(!_isLyricsMode);
     }
 
     private void CloseLyricsModeButton_Click(object sender, RoutedEventArgs e)
@@ -5816,7 +5722,7 @@ public partial class MainWindow : Window
         _isMusicInfoLyricsVisible = visible;
         _isMusicInfoLyricsTransitioning = true;
         StopMusicInfoLyricsScrollAnimation();
-        CompactLyricsButton.ToolTip = visible ? "Hide lyrics" : "Lyrics";
+        CompactPill.LyricsButton.ToolTip = visible ? "Hide lyrics" : "Lyrics";
 
         if (visible)
         {
@@ -6162,7 +6068,7 @@ public partial class MainWindow : Window
         ClearPausedScrollLighting(LyricSurface.MusicInfo);
         StopMusicInfoLyricsScrollAnimation();
         MusicInfoLyricsPanel.IsHitTestVisible = false;
-        CompactLyricsButton.ToolTip = "Lyrics";
+        CompactPill.LyricsButton.ToolTip = "Lyrics";
 
         if (!_isMusicInfoLyricsTransitioning)
         {
@@ -6229,7 +6135,7 @@ public partial class MainWindow : Window
         Panel.SetZIndex(MusicInfoLyricsPanel, 4);
         MusicInfoLyricsPanel.IsHitTestVisible = false;
         MusicInfoLyricsPanel.Visibility = Visibility.Collapsed;
-        CompactLyricsButton.ToolTip = "Lyrics";
+        CompactPill.LyricsButton.ToolTip = "Lyrics";
         _musicInfoLyricsWindowLeftBeforeOpen = double.NaN;
         _musicInfoLyricsWindowLeftWhenOpen = double.NaN;
         _musicInfoLyricsRestingTranslateX = 0;
@@ -6307,7 +6213,6 @@ public partial class MainWindow : Window
         var keepOpen = ShouldKeepCompactHoverControlsOpen();
         SetCompactChromeButtonsVisible(keepOpen, animate: false);
         SetCompactPillVisible(keepOpen, animate: false);
-        ShowVolumeSliders(keepOpen);
     }
 
     private void ShowPillForMusicInfo()
@@ -6321,8 +6226,8 @@ public partial class MainWindow : Window
         ActionBar.IsHitTestVisible = true;
         CompactPillSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         CompactPillSlideTransform.Y = 0;
-        LegacyPlaybackShell.BeginAnimation(OpacityProperty, null);
-        LegacyPlaybackShell.Opacity = 1;
+        CompactPill.BeginAnimation(OpacityProperty, null);
+        CompactPill.Opacity = 1;
     }
 
     private void ApplyMusicInfoControlsOnlyPresentation()
@@ -6559,14 +6464,17 @@ public partial class MainWindow : Window
     private void ApplyPlaybackPillTint(Color tint, bool immediate = false)
     {
         var transparency = GetEffectiveGlassTransparency();
-        AnimateColor(LegacyPlaybackTopStop, WithAlpha(Blend(tint, Colors.Black, 0.42), GlassTransparency.ScalePillBackingAlpha(0xA8, transparency)), immediate);
-        AnimateColor(LegacyPlaybackUpperStop, WithAlpha(Blend(tint, Colors.Black, 0.56), GlassTransparency.ScalePillBackingAlpha(0x84, transparency)), immediate);
-        AnimateColor(LegacyPlaybackCreaseStop, WithAlpha(Blend(tint, Colors.Black, 0.74), GlassTransparency.ScalePillBackingAlpha(0x7A, transparency)), immediate);
-        AnimateColor(LegacyPlaybackBottomStop, WithAlpha(Blend(tint, Colors.Black, 0.50), GlassTransparency.ScalePillBackingAlpha(0x90, transparency)), immediate);
-        AnimateBrushColor(
-            LegacyPlaybackShell.BorderBrush,
-            WithAlpha(Blend(tint, Colors.White, 0.38), GlassTransparency.ScaleBorderAlpha(0x74, transparency)),
-            immediate);
+        foreach (var pill in PlaybackPills)
+        {
+            AnimateColor(pill.TopStop, WithAlpha(Blend(tint, Colors.Black, 0.42), GlassTransparency.ScalePillBackingAlpha(0xA8, transparency)), immediate);
+            AnimateColor(pill.UpperStop, WithAlpha(Blend(tint, Colors.Black, 0.56), GlassTransparency.ScalePillBackingAlpha(0x84, transparency)), immediate);
+            AnimateColor(pill.CreaseStop, WithAlpha(Blend(tint, Colors.Black, 0.74), GlassTransparency.ScalePillBackingAlpha(0x7A, transparency)), immediate);
+            AnimateColor(pill.BottomStop, WithAlpha(Blend(tint, Colors.Black, 0.50), GlassTransparency.ScalePillBackingAlpha(0x90, transparency)), immediate);
+            AnimateBrushColor(
+                pill.Rim,
+                WithAlpha(Blend(tint, Colors.White, 0.38), GlassTransparency.ScaleBorderAlpha(0x74, transparency)),
+                immediate);
+        }
     }
 
     internal static Color ResolvePlayerTint(
@@ -7217,25 +7125,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetTransportEnabled(bool isEnabled)
-    {
-        foreach (var control in PlayPauseButtons.Cast<FrameworkElement>()
-                     .Concat(NextButtons)
-                     .Concat(PreviousButtons)
-                     .Concat(ProgressSliders))
-        {
-            SetControlDisabledState(control, isEnabled);
-        }
-
-        if (!isEnabled)
-        {
-            foreach (var button in PlayPauseButtons)
-            {
-                button.ToolTip = "Play";
-            }
-        }
-    }
-
     private void RenderSyncedLyrics(
         Panel panel,
         ICollection<TextBlock> blocks,
@@ -7375,7 +7264,6 @@ public partial class MainWindow : Window
     // visible but disabled until one appears.
 
     private bool _volumeUpdating;
-    private bool? _lastVolumeAvailability;
 
     private void InitializeVolume()
     {
@@ -7394,11 +7282,19 @@ public partial class MainWindow : Window
     /// <summary>Reflects the app's current level, mute and availability in every volume control.</summary>
     private void SyncVolumeControls()
     {
-        UpdateVolumeAvailability();
-        if (!_volumeService.IsAvailable)
+        var available = Snapshot.HasSession && _volumeService.IsAvailable;
+        foreach (var pill in PlaybackPills)
         {
-            return;
+            pill.VolumeButton.Visibility = Snapshot.HasSession ? Visibility.Visible : Visibility.Collapsed;
+            pill.VolumeButton.IsEnabled = available;
+            pill.VolumeSlider.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+            if (!available)
+            {
+                pill.VolumeButton.ToolTip = "Volume unavailable for this app";
+            }
         }
+
+        if (!available) return;
 
         if (!_volumeSliderInteraction.IsPointerDown)
         {
@@ -7414,32 +7310,6 @@ public partial class MainWindow : Window
 
         UpdateVolumeIcon();
         RefreshAllVolumeToolTips();
-    }
-
-    private void UpdateVolumeAvailability()
-    {
-        var isAvailable = _volumeService.IsAvailable;
-        if (_lastVolumeAvailability == isAvailable)
-        {
-            return;
-        }
-
-        _lastVolumeAvailability = isAvailable;
-        foreach (var button in VolumeButtons)
-        {
-            SetControlDisabledState(button, isAvailable);
-            ToolTipService.SetShowOnDisabled(button, true);
-            button.ToolTip = isAvailable ? "Mute" : "Volume unavailable for this app";
-        }
-
-        if (!isAvailable)
-        {
-            ShowVolumeSliders(false);
-        }
-        else if (IsMouseOver)
-        {
-            ShowVolumeSliders(true);
-        }
     }
 
     private void VolumeButton_Click(object sender, RoutedEventArgs e)
@@ -7507,37 +7377,9 @@ public partial class MainWindow : Window
 
     private void UpdateVolumeIcon()
     {
-        if (CompactVolumeSlider == null) return;
-        var vol = CompactVolumeSlider.Value;
-        var icon = (_volumeService.IsMuted || vol <= 0) ? "vol_muted.png" : vol switch
+        foreach (var pill in PlaybackPills)
         {
-            <= 33 => "vol_low.png",
-            <= 66 => "vol_mid.png",
-            _ => "vol_high.png"
-        };
-        var source = GetSiteImageSource($"Resources/Images/{icon}");
-        foreach (var button in VolumeButtons)
-        {
-            SetVolumeIcon(button, source);
-        }
-    }
-
-    private static void SetVolumeIcon(Button button, ImageSource source)
-    {
-        if (button == null) return;
-        if (button.Template?.FindName("VolumeIcon", button) is Image img)
-        {
-            img.Source = source;
-        }
-    }
-
-    private void ShowVolumeSliders(bool show)
-    {
-        if (show && (!Snapshot.HasSession || !_volumeService.IsAvailable)) return;
-        var vis = show ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var slider in VolumeSliders)
-        {
-            slider.Visibility = vis;
+            pill.SetVolumeIcon(CompactPill.VolumeSlider.Value, _volumeService.IsMuted);
         }
     }
 
@@ -7556,7 +7398,6 @@ public partial class MainWindow : Window
 
         _lastFmCts?.Cancel();
         CurrentLastFmInfo = null;
-        ShowInfoButtons();
 
         if (!_lastFmService.IsConfigured
             || !snapshot.HasSession
@@ -7588,14 +7429,6 @@ public partial class MainWindow : Window
     private static string CreateLastFmLookupKey(LastFmTrackQuery query)
     {
         return $"{query.ArtistName.Trim().ToLowerInvariant()}|{query.TrackName.Trim().ToLowerInvariant()}";
-    }
-
-    private void ShowInfoButtons()
-    {
-        foreach (var button in InfoButtons)
-        {
-            button.Visibility = Visibility.Visible;
-        }
     }
 
     // A play goes to every target that is on: globe's listening history
@@ -8216,7 +8049,7 @@ public partial class MainWindow : Window
             btn.ContextMenu = menu;
             menu.PlacementTarget = btn;
             menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
-            if (ReferenceEquals(btn, CompactInfoButton))
+            if (ReferenceEquals(btn, CompactPill.InfoButton))
             {
                 _isCompactContextMenuOpen = true;
                 menu.Closed += (_, _) =>
@@ -10222,11 +10055,6 @@ public partial class MainWindow : Window
         SetFullscreenMode(!_isFullscreen);
     }
 
-    private void FullscreenLyricsToggle_Click(object sender, RoutedEventArgs e)
-    {
-        SetFullscreenLyricsVisible(!_isFullscreenLyrics);
-    }
-
     private void SetFullscreenMode(bool isFullscreen)
     {
         if (isFullscreen && _pendingMusicInfoPageAfterFullscreen is not null)
@@ -10425,7 +10253,7 @@ public partial class MainWindow : Window
         var duration = TimeSpan.FromMilliseconds(300);
         var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
-        FullscreenLyricsToggle.Opacity = 1.0;
+        FullscreenPill.LyricsButton.ToolTip = visible ? "Hide lyrics" : "Lyrics";
 
         SetFullscreenArtSize(animate: true);
 
@@ -10495,24 +10323,6 @@ public partial class MainWindow : Window
         FullscreenArtPlaceholder.Visibility = Snapshot.CoverArt is null ? Visibility.Visible : Visibility.Collapsed;
         
         ApplyArtworkTint(Snapshot.CoverArt);
-        
-        foreach (var button in PreviousButtons)
-        {
-            SetControlDisabledState(button, Snapshot.CanPrevious);
-        }
-
-        foreach (var button in NextButtons)
-        {
-            SetControlDisabledState(button, Snapshot.CanNext);
-        }
-
-        var canPlayPause = Snapshot.CanPlay || Snapshot.CanPause;
-        foreach (var button in PlayPauseButtons)
-        {
-            SetControlDisabledState(button, canPlayPause);
-        }
-
-        SetPlayPauseButtonState(Snapshot.IsPlaying);
         
         var canSeek = Snapshot.CanSeek && Snapshot.Duration > TimeSpan.Zero;
         foreach (var slider in ProgressSliders)

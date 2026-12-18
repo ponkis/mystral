@@ -42,6 +42,7 @@ internal static class Program
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
+            ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
             ("WMP star sprites slice frames, quantize averages, and drive interactive rating charts", WmpStarRatingTests.MapsSpritesQuantizesAveragesAndHandlesInteraction),
             ("local scrobble cache adds, removes, caps, and tolerates corrupt files", LocalScrobbleCacheServiceTests.ManagesHistory),
             ("media timeline projects source anchors and reconciles stale seeks", PlaybackTimelineStabilizerTests.StabilizesSourceUpdatesAndSeeks),
@@ -2324,6 +2325,70 @@ static class GlobeConnectionServiceTests
             connection.RateMusicAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go", 3).GetAwaiter().GetResult());
         Check.False(connection.HasStoredToken);
         Check.Equal(GlobeLinkRevocationSource.RatingRequest, revokedArgs!.Source);
+    }
+}
+
+static class PlaybackPillTests
+{
+    public static void RendersSessionStateAndCentersTransport()
+    {
+        var pill = new PlaybackPill();
+        Check.False(pill.StopButton.IsEnabled);
+        var play = pill.PlayPauseIcon.Source;
+        Check.NotNull(play);
+        var active = MediaSnapshot.Empty with
+        {
+            HasSession = true, IsPlaying = true, CanPause = true, CanPrevious = true, CanNext = true,
+            CanStop = true
+        };
+        pill.SetPlaybackState(active);
+        Check.True(pill.StopButton.IsEnabled);
+        Check.False(ReferenceEquals(play, pill.PlayPauseIcon.Source));
+        Check.Equal("Pause", pill.PlayPauseButton.ToolTip);
+        foreach (var button in new[] { pill.LyricsButton, pill.InfoButton })
+        {
+            var icon = (System.Windows.Controls.Image)button.Content;
+            Check.True(icon.Source is DrawingImage { Width: 25, Height: 25 });
+        }
+        pill.LyricsButton.Visibility = pill.VolumeButton.Visibility = pill.VolumeSlider.Visibility = System.Windows.Visibility.Visible;
+        pill.VolumeSlider.Value = 70;
+        pill.SetVolumeIcon(70, false);
+        foreach (var width in new[] { 328, 402 })
+        {
+            pill.Measure(new System.Windows.Size(width, 51));
+            pill.Arrange(new System.Windows.Rect(0, 0, width, 51));
+            pill.UpdateLayout();
+            var center = pill.PlayPauseButton.TranslatePoint(new System.Windows.Point(22, 25), pill);
+            Check.Equal(width / 2d, center.X);
+            Check.True(pill.VolumeSlider.ActualWidth >= 59);
+            double Left(System.Windows.FrameworkElement item) => item.TranslatePoint(new System.Windows.Point(), pill).X;
+            Check.True(Left(pill.LyricsButton) < Left(pill.InfoButton) && Left(pill.InfoButton) < Left(pill.StopButton));
+            Check.True(Left(pill.VolumeSlider) > Left(pill.VolumeButton) && Left(pill.VolumeButton) > center.X);
+            Check.True(pill.Shell.Data.FillContains(center));
+            Check.False(pill.Shell.Data.FillContains(new System.Windows.Point(1, 1)));
+            Check.True(((BitmapSource)pill.PlayPauseIcon.Source).PixelWidth > 0);
+            Check.False(pill.Rim.IsFrozen || pill.TopStop.IsFrozen);
+            pill.TopStop.Color = Colors.RoyalBlue;
+            pill.Rim.Color = Colors.SlateBlue;
+            var track = (System.Windows.Controls.Primitives.Track)pill.VolumeSlider.Template.FindName("PART_Track", pill.VolumeSlider);
+            Check.Equal(12d, track.Thumb.ActualWidth);
+
+            var cap = (System.Windows.Controls.Border)VisualTreeHelper.GetChild(pill.LyricsButton, 0);
+            Check.Equal(3d, Left(cap));
+            Check.Equal(new System.Windows.CornerRadius(12.5, 4, 4, 12.5), cap.CornerRadius);
+            Check.Equal(25d, pill.InfoButton.ActualWidth);
+            var moreLeft = Left(pill.InfoButton);
+            pill.LyricsButton.Visibility = System.Windows.Visibility.Collapsed;
+            pill.UpdateLayout();
+            Check.True(Left(pill.InfoButton) < moreLeft);
+            Check.Equal(25d, pill.InfoButton.ActualWidth);
+            Check.Equal(pill.InfoButton.ActualWidth, pill.InfoButton.ActualHeight);
+            pill.LyricsButton.Visibility = System.Windows.Visibility.Visible;
+        }
+
+        pill.SetPlaybackState(MediaSnapshot.Empty);
+        Check.False(pill.StopButton.IsEnabled);
+        Check.False(pill.PlayPauseButton.IsEnabled);
     }
 }
 

@@ -138,6 +138,13 @@ the left, keep window-specific actions such as Always on top and Fullscreen on
 the right, and center the app icon and name where that identity is shown. In
 fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
+The Windows Media Player–style playback pill follows the current artwork or
+theme tint in compact, expanded, lyrics, Music Information, and fullscreen views.
+Hover over the compact player to reveal it. Play/Pause stays centered between
+Previous and Next. On the left, use the speech bubble to show or hide lyrics
+and the three bars to open More. Stop sits beside them and is enabled when
+the source app supports it. The speaker and volume slider are on the right.
+
 The playback timeline uses the media session's own update timestamp so Spotify
 and browser sessions do not rewind when Windows repeats a stale position. While a
 media session is active, Mystral's taskbar window preview also shows native
@@ -376,6 +383,7 @@ The test suite covers the vital headless app logic:
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
+- playback pill layout, tint brushes, Lyrics and More icons and hover shapes, and media command availability
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
@@ -566,5 +574,6 @@ artifacts\installer\Mystral-<version>-win-x64-setup.exe
 ## Runtime Assets
 
 All runtime assets are inside this project under `Resources`.
+See [NOTICE.md](NOTICE.md) for the playback artwork notice.
 Licenses for the Appearance color-picker dependencies are listed in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
