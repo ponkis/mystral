@@ -1,6 +1,7 @@
 <UserControl x:Class="Mystral.Controls.PlaybackPill"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:Mystral"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Height="51" MinWidth="328" MaxWidth="402" Focusable="False"
              RenderOptions.BitmapScalingMode="HighQuality">
     <UserControl.Resources>
@@ -148,7 +149,7 @@
                     </UniformGrid.Resources>
                     <!-- Inset the highlight 3 DIPs from the shell and keep its left arc
                          concentric with the end cap without shifting the glyph. -->
-                    <Button x:Name="LyricsButton" Style="{StaticResource PillButton}" ToolTip="Lyrics"
+                    <Button x:Name="LyricsButton" Style="{StaticResource PillButton}" ToolTip="{loc:Translate Lyrics}"
                             Margin="-3,0,0,0" Visibility="Collapsed">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
@@ -159,25 +160,25 @@
                         </Button.Template>
                         <Image Width="25" Height="25" Source="{StaticResource LyricsGlyph}" />
                     </Button>
-                    <Button x:Name="InfoButton" Width="25" Style="{StaticResource PillButton}" ToolTip="More">
+                    <Button x:Name="InfoButton" Width="25" Style="{StaticResource PillButton}" ToolTip="{loc:Translate More}">
                         <Image Width="25" Height="25" Source="{StaticResource MoreGlyph}" />
                     </Button>
                 </UniformGrid>
                 <Border Grid.Column="1" Height="19" Width="2" Background="#50FFFFFF" BorderBrush="#55000000" BorderThickness="1,0,0,0" />
-                <Button x:Name="StopButton" Grid.Column="2" Style="{StaticResource PillButton}" ToolTip="Stop">
+                <Button x:Name="StopButton" Grid.Column="2" Style="{StaticResource PillButton}" ToolTip="{loc:Translate Stop}">
                     <Image Width="25" Height="25" Source="../Resources/Images/Playback/stop.png" />
                 </Button>
             </Grid>
 
             <Canvas Grid.Column="1">
-                <Button x:Name="PreviousButton" Width="50" ToolTip="Previous" Style="{StaticResource TransportButton}"
+                <Button x:Name="PreviousButton" Width="50" ToolTip="{loc:Translate Previous}" Style="{StaticResource TransportButton}"
                         Clip="M0,12 H51 Q43,25 51,39 H0 Z">
                     <Canvas>
                         <Image Canvas.Left="-32" Style="{StaticResource TransportSkin}" />
                         <Image Canvas.Left="0" Canvas.Top="13" Width="53" Height="25" Source="../Resources/Images/Playback/previous.png" />
                     </Canvas>
                 </Button>
-                <Button x:Name="NextButton" Canvas.Left="86" Width="50" ToolTip="Next" Style="{StaticResource TransportButton}"
+                <Button x:Name="NextButton" Canvas.Left="86" Width="50" ToolTip="{loc:Translate Next}" Style="{StaticResource TransportButton}"
                         Clip="M50,12 H-1 Q7,25 -1,39 H50 Z">
                     <Canvas>
                         <Image Canvas.Left="-118" Style="{StaticResource TransportSkin}" />
@@ -200,12 +201,12 @@
                     <ColumnDefinition Width="25" />
                     <ColumnDefinition />
                 </Grid.ColumnDefinitions>
-                <Button x:Name="VolumeButton" Style="{StaticResource PillButton}" Visibility="Collapsed" ToolTip="Mute">
+                <Button x:Name="VolumeButton" Style="{StaticResource PillButton}" Visibility="Collapsed" ToolTip="{loc:Translate Mute}">
                     <Image x:Name="VolumeIcon" Width="25" Height="25" Source="{StaticResource Mid}" />
                 </Button>
                 <Slider x:Name="VolumeSlider" Grid.Column="1" Height="25" Cursor="Hand" Maximum="100"
                         Visibility="Collapsed" IsMoveToPointEnabled="True" Template="{StaticResource VolumeTrack}"
-                        AutomationProperties.Name="Volume" />
+                        AutomationProperties.Name="{loc:Translate Volume}" />
             </Grid>
         </Grid>
     </Grid>

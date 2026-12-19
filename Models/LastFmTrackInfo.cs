@@ -54,5 +54,5 @@ public sealed record LastFmSubmitResult(bool IsSuccess, string Message)
 
 public sealed record LastFmValidationResult(bool IsSuccess, string Message)
 {
-    public static LastFmValidationResult Success { get; } = new(true, "Last.fm API key and username verified.");
+    public static LastFmValidationResult Success { get; } = new(true, Loc.Get("LastFmAPIKeyAndUsernameVerified"));
 }

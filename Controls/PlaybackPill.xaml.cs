@@ -29,7 +29,7 @@ public partial class PlaybackPill : UserControl
         PreviousButton.IsEnabled = snapshot.CanPrevious;
         NextButton.IsEnabled = snapshot.CanNext;
         PlayPauseButton.IsEnabled = snapshot.CanPlay || snapshot.CanPause;
-        PlayPauseButton.ToolTip = snapshot.IsPlaying ? "Pause" : "Play";
+        PlayPauseButton.ToolTip = snapshot.IsPlaying ? Loc.Get("Pause") : Loc.Get("Play");
         PlayPauseIcon.Source = (ImageSource)Resources[snapshot.IsPlaying ? "Pause" : "Play"];
         StopButton.IsEnabled = snapshot.CanStop;
     }
@@ -42,6 +42,6 @@ public partial class PlaybackPill : UserControl
             <= 66 => "Mid",
             _ => "High"
         }];
-        VolumeButton.ToolTip = muted ? "Unmute" : "Mute";
+        VolumeButton.ToolTip = muted ? Loc.Get("Unmute") : Loc.Get("Mute");
     }
 }

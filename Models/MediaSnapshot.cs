@@ -64,12 +64,12 @@ public sealed record MediaSnapshot(
 
     public static MediaSnapshot Empty { get; } = new(
         HasSession: false,
-        Title: "No active track",
+        Title: Loc.Get("NoActiveTrack"),
         Artist: string.Empty,
         Album: string.Empty,
         SourceApp: string.Empty,
-        Description: "Start playback in any media app",
-        StatusText: "Idle",
+        Description: Loc.Get("StartPlaybackInAnyMediaApp"),
+        StatusText: Loc.Get("Idle"),
         Position: TimeSpan.Zero,
         Duration: TimeSpan.Zero,
         IsPlaying: false,

@@ -22,6 +22,7 @@ internal static class Program
     {
         var tests = new (string Name, Action Test)[]
         {
+            ("language packs cover English, preserve arguments, and fall back safely", LanguageTests.CheckPacks),
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
             ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
             ("LRC parser and vocal resolver classify multi-singer alignment safely", LrcParserTests.ParseDetectsMultiSingerVocalAlignment),
@@ -159,6 +160,79 @@ internal static class Program
 
         Console.Error.WriteLine(string.Join(Environment.NewLine + Environment.NewLine, failures));
         return 1;
+    }
+}
+
+static class LanguageTests
+{
+    public static void CheckPacks()
+    {
+        using var temp = TempDir.Create();
+        var path = Path.Combine(temp.Path, "settings.json");
+        var credentials = new MemorySecureCredentialStore();
+        var service = new AppSettingsService(path, credentials);
+        Check.Equal("en", service.Settings.Language);
+        service.Save(service.Settings with { Language = "pt-BR" });
+        Check.Equal("pt-BR", new AppSettingsService(path, credentials).Settings.Language);
+
+        var folder = Path.Combine(AppContext.BaseDirectory, "Languages");
+        Dictionary<string, string> Read(string code)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, code + ".json")));
+            return doc.RootElement.GetProperty("Strings").EnumerateObject()
+                .ToDictionary(p => p.Name, p => p.Value.GetString()!);
+        }
+
+        try
+        {
+            var english = Read("en");
+            foreach (var code in new[] { "en", "es", "fr", "pt-BR", "zh-Hans" })
+            {
+                Loc.Initialize(code);
+                Check.Equal(code, Loc.Resolve(code));
+                var strings = Read(code);
+                Check.Equal(english.Count, strings.Count);
+                foreach (var (key, original) in english)
+                {
+                    var value = strings[key];
+                    Check.True(!string.IsNullOrWhiteSpace(value) && Loc.HasMatchingPlaceholders(original, value),
+                        $"Invalid translation in {code} for {key}");
+                    Check.Equal(value, Loc.Get(key));
+                    System.Text.CompositeFormat.Parse(value);
+                }
+                var pill = new PlaybackPill();
+                Check.Equal(strings["Lyrics"], pill.LyricsButton.ToolTip);
+                pill.SetPlaybackState(MediaSnapshot.Empty with { IsPlaying = true });
+                Check.Equal(strings["Pause"], pill.PlayPauseButton.ToolTip);
+                Check.NotNull(pill.PlayPauseIcon.Source);
+            }
+
+            var custom = Path.Combine(temp.Path, "languages");
+            Directory.CreateDirectory(custom);
+            File.WriteAllText(Path.Combine(custom, "bad.json"), "{");
+            File.WriteAllText(Path.Combine(custom, "test.json"), """
+                {"Name":"Test","Strings":{"Save":"Keep","Close":" ","SeekPosition":"{9}","TrackPosition":"{1}/{0}"}}
+                """);
+            Loc.Initialize("TEST", custom);
+            Check.Equal("Keep", Loc.Get("Save"));
+            Check.Equal("Close", Loc.Get("Close"));
+            Check.Equal("Seek: 0:32", Loc.Get("SeekPosition", "0:32"));
+            Check.Equal("8/3", Loc.Get("TrackPosition", 3, 8));
+            Check.Equal("en", Loc.Resolve("bad"));
+            File.WriteAllText(Path.Combine(custom, "es.json"), """
+                {"Name":"Español","Strings":{"Save":"Aplicar","SeekPosition":"{0:bad}"}}
+                """);
+            Loc.Initialize("es", folder, custom);
+            Check.Equal("Aplicar", Loc.Get("Save"));
+            Check.Equal(Read("es")["Close"], Loc.Get("Close"));
+            Check.Equal(Read("es")["SeekPosition"], Loc.Get("SeekPosition"));
+            Loc.Initialize("missing", Path.Combine(temp.Path, "missing"));
+            Check.Equal("Save", Loc.Get("Save"));
+        }
+        finally
+        {
+            Loc.Initialize("en");
+        }
     }
 }
 

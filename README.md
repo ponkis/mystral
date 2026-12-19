@@ -260,6 +260,52 @@ offset in seconds (whether playing or paused); per-track offsets stack on top of
 the default offset, are saved locally, and are ignored whenever the hover
 setting is turned off.
 
+## Interface language
+
+Open **Settings → Behavior → Language** and choose English (default), Español,
+Français, Português (Brasil), or 简体中文 (Mandarin, Simplified Chinese).
+Save, choose **Exit** from the tray menu, and reopen Mystral. Closing the
+window can leave Mystral running in the tray.
+
+### Edit a translation or add a language
+
+Select **Open translations folder** beside the language picker. This creates
+a personal folder and an `en.json.example` reference with all the English
+messages. Changes here survive app updates. For example, save this UTF-8
+file as `es.json` to change just two Spanish labels.
+
+```json
+{
+  "Name": "Español",
+  "Strings": {
+    "Settings": "Configuración",
+    "Save": "Guardar cambios"
+  }
+}
+```
+
+Use the same filename as a bundled language to override its strings.
+
+| Language | File |
+| --- | --- |
+| English | [en.json](Languages/en.json) |
+| Español | [es.json](Languages/es.json) |
+| Français | [fr.json](Languages/fr.json) |
+| Português (Brasil) | [pt-BR.json](Languages/pt-BR.json) |
+| 简体中文 | [zh-Hans.json](Languages/zh-Hans.json) |
+
+For a new language, copy `en.json.example` to a new filename such as `it.json` and set
+`Name` to the native name shown in the picker. Keep the keys on the left
+and translate the values on the right. Keep placeholders such as `{0}` and
+`{1:N0}` intact, in any order. Omitted, blank or incorrectly formatted
+entries fall back to the bundled translation or English. Restart to reload
+the files and discover new languages. No build is required.
+
+To contribute a full translation, copy [Languages/en.json](Languages/en.json)
+inside the project’s `Languages` directory and translate every entry.
+The build includes new JSON files automatically. The interface setting
+leaves song metadata, lyrics and provider content in their original language.
+
 ## Music Information
 
 While a track is playing, open `More` and choose `Track information`, `Artist
@@ -403,6 +449,7 @@ dotnet restore .\tests\Mystral.Tests\Mystral.Tests.csproj --source "$env:USERPRO
 
 The test suite covers the vital headless app logic:
 
+- language preferences, bundled translations, formatting placeholders, playback tooltips, personal overrides and English fallback
 - LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
@@ -437,6 +484,9 @@ Release builds store settings in:
 %LOCALAPPDATA%\Mystral\settings.json
 ```
 
+Personal translations live alongside `settings.json` in `Languages\`.
+Remove a personal JSON file and restart to restore the bundled translation.
+
 Downloaded asset caches live alongside settings in `cache\` (`%LOCALAPPDATA%\Mystral Development\cache` in Debug, `%LOCALAPPDATA%\Mystral\cache` in Release).
 
 Last.fm credentials, the globe bearer token and the scrobbling server's token
@@ -450,7 +500,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.0.7</VersionPrefix>
+<VersionPrefix>3.1.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
@@ -603,7 +653,9 @@ artifacts\installer\Mystral-<version>-win-x64-setup.exe
 
 ## Runtime Assets
 
-All runtime assets are inside this project under `Resources`.
+Artwork and media assets live under `Resources`. Build and publish also copy
+`Languages/*.json` beside the executable in a `Languages` folder. English
+is embedded as a fallback.
 The compiled playback color effect is included in the project. Normal builds
 need no shader compiler. If you edit `Resources/Shaders/PlaybackAccent.hlsl`,
 run the Windows SDK `fxc` command at the top of that file and include the

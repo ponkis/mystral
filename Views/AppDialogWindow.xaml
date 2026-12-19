@@ -1,5 +1,6 @@
 <Window x:Class="Mystral.Views.AppDialogWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:Mystral"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Mystral"
         Icon="pack://siteoforigin:,,,/Resources/ico.ico"
@@ -112,7 +113,7 @@
                     <TextBlock Margin="0,2,0,0"
                                FontSize="10.5"
                                Foreground="#555555"
-                               Text="Mystral is not affiliated with Microsoft Corporation."
+                               Text="{loc:Translate MystralIsNotAffiliatedWithMicrosoftCorporation}"
                                TextWrapping="Wrap" />
                     <TextBlock Margin="0,6,0,0"
                                FontSize="10.5">
@@ -133,7 +134,7 @@
                            Margin="0,0,0,4"
                            FontSize="10.5"
                            Foreground="#555555"
-                           Text="Credits" />
+                           Text="{loc:Translate Credits}" />
                 <RichTextBox DockPanel.Dock="Top"
                              HorizontalAlignment="Stretch"
                              VerticalAlignment="Stretch"
@@ -147,10 +148,10 @@
                              VerticalScrollBarVisibility="Auto">
                     <FlowDocument PagePadding="4">
                         <Paragraph Margin="0,0,0,8">
-                            <Run Text="Mystral is an independent fan project created in good faith. Microsoft names, artwork, and interface assets remain the property of Microsoft Corporation." />
+                            <Run Text="{loc:Translate MystralIsAnIndependentFanProjectCreated}" />
                         </Paragraph>
                         <Paragraph Margin="0,0,0,8">
-                            <Run Text="Some code and assets are adapted from " />
+                            <Run Text="{loc:Translate SomeCodeAndAssetsAreAdaptedFrom}" />
                             <Hyperlink NavigateUri="https://github.com/not-nullptr/Aerochat"
                                        RequestNavigate="Hyperlink_RequestNavigate">
                                 <Run Text="not-nullptr/Aerochat" />
@@ -158,7 +159,7 @@
                             <Run Text="." />
                         </Paragraph>
                         <Paragraph Margin="0">
-                            <Run Text="Most Windows UI assets are sourced from " />
+                            <Run Text="{loc:Translate MostWindowsUIAssetsAreSourcedFrom}" />
                             <Hyperlink NavigateUri="https://github.com/bartekl1/windows-ui-assets/"
                                        RequestNavigate="Hyperlink_RequestNavigate">
                                 <Run Text="bartekl1/windows-ui-assets" />

@@ -71,7 +71,7 @@ public partial class BurningWindow
         EditorTabs.Margin = new Thickness(8, 12, 14, 8);
         Library.Visibility = PaneSplitter.Visibility = IndividualArtwork.Visibility = Visibility.Visible;
         ReplaceSongButton.Visibility = Visibility.Collapsed;
-        SaveButton.Content = "Burn CD";
+        SaveButton.Content = Loc.Get("BurnCD");
         TrackNumberBox.Visibility = Visibility.Collapsed;
         TrackTotalBox.IsReadOnly = true;
         TrackPosition.ItemsSource = Enumerable.Range(1, _disc.Tracks.Count);
@@ -90,15 +90,15 @@ public partial class BurningWindow
         ImportRatings.Visibility = _globeConnectionService.State.IsLinked ? Visibility.Visible : Visibility.Collapsed;
         if (_disc == null) return;
         _previous = _draft.Copy();
-        SelectionLabel.Text = EditingDisc ? "Album rating" : $"Track {_draft.TrackNumber} of {_draft.TrackTotal}";
+        SelectionLabel.Text = EditingDisc ? Loc.Get("AlbumRating") : Loc.Get("TrackProgressLabel", _draft.TrackNumber, _draft.TrackTotal);
         var visibility = EditingDisc ? Visibility.Collapsed : Visibility.Visible;
         if (EditingDisc && LyricsTab.IsSelected) EditorTabs.SelectedIndex = 0;
         LyricsTab.Visibility = TitleLabel.Visibility = TitleBox.Visibility = TrackRatingRow.Visibility =
             TrackLabel.Visibility = TrackNumbers.Visibility = SharedArtwork.Visibility = visibility;
         SharedArtwork.IsChecked = !EditingDisc && _disc.SharesArtwork(_draft);
-        ArtistLabel.Text = EditingDisc ? "Album artist" : "Artist";
+        ArtistLabel.Text = EditingDisc ? Loc.Get("AlbumArtist") : Loc.Get("Artist");
         DiscTip.Visibility = EditingDisc ? Visibility.Visible : Visibility.Collapsed;
-        FetchButton.Content = EditingDisc ? "Fetch all tracks" : "Fetch song data";
+        FetchButton.Content = EditingDisc ? Loc.Get("FetchAllTracks") : Loc.Get("FetchSongData");
         DiscButton.IsEnabled = !EditingDisc;
         EditCdLabel.Visibility = visibility;
         TrackPosition.SelectedIndex = EditingDisc ? -1 : int.Parse(_draft.TrackNumber) - 1;
@@ -111,9 +111,9 @@ public partial class BurningWindow
         if (_disc == null) return;
         var cd = _disc.Details;
         DiscThumbnail.Source = cd.CoverArtwork?.Preview ?? _placeholderArtwork;
-        DiscName.Text = cd.Album.Length > 0 ? cd.Album : "My CD";
-        DiscArtist.Text = cd.Artist.Length > 0 ? cd.Artist : "Unknown artist";
-        DiscSummary.Text = string.Join("   •   ", new[] { $"{_disc.Tracks.Count} tracks",
+        DiscName.Text = cd.Album.Length > 0 ? cd.Album : Loc.Get("MyCD");
+        DiscArtist.Text = cd.Artist.Length > 0 ? cd.Artist : Loc.Get("UnknownArtist");
+        DiscSummary.Text = string.Join("   •   ", new[] { Loc.Get("Tracks", _disc.Tracks.Count),
             FormatLength(cd.Duration), cd.Year, cd.Genre }.Where(s => s.Length > 0));
     }
 
@@ -123,7 +123,7 @@ public partial class BurningWindow
     {
         if (!CanEditArtwork && ArtworkTab.IsSelected) EditorTabs.SelectedIndex = 0;
         ArtworkTab.IsEnabled = CanEditArtwork;
-        ArtworkTab.ToolTip = CanEditArtwork ? null : "Enable individual track artwork in Options.";
+        ArtworkTab.ToolTip = CanEditArtwork ? null : Loc.Get("EnableIndividualTrackArtworkInOptions");
         JewelPreview.IsEnabled = CanEditArtwork && !_isBusy;
     }
 
@@ -206,18 +206,18 @@ public partial class BurningWindow
         menu.Items.Clear();
         if (menu.PlacementTarget is DataGridColumnHeader { Column: { } target })
         {
-            var sort = new MenuItem { Header = $"Sort by '{target.Header}'" };
+            var sort = new MenuItem { Header = Loc.Get("SortBy", target.Header) };
             sort.Click += (_, _) => SortTracks(target);
             menu.Items.Add(sort);
             menu.Items.Add(new Separator());
         }
 
-        var choose = new MenuItem { Header = "Choose columns" };
+        var choose = new MenuItem { Header = Loc.Get("ChooseColumns") };
         foreach (var column in TrackList.Columns.OrderBy(c => c.DisplayIndex))
         {
             var toggle = new MenuItem
             {
-                Header = column == NumberColumn ? "Track number" : column.Header,
+                Header = column == NumberColumn ? Loc.Get("TrackNumber") : column.Header,
                 IsCheckable = true,
                 IsChecked = column.Visibility == Visibility.Visible,
                 IsEnabled = column != TitleColumn,
@@ -233,7 +233,7 @@ public partial class BurningWindow
             choose.Items.Add(toggle);
         }
         menu.Items.Add(choose);
-        var restore = new MenuItem { Header = "Restore columns" };
+        var restore = new MenuItem { Header = Loc.Get("RestoreColumns") };
         restore.Click += (_, _) =>
         {
             for (var i = 0; i < _defaultColumns.Length; i++)
@@ -289,17 +289,17 @@ public partial class BurningWindow
         try { BurnDiscService.Validate(_disc); }
         catch (InvalidDataException ex)
         {
-            AppDialogWindow.ShowWarning(this, "Check the metadata", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("CheckTheMetadata"), ex.Message);
             return false;
         }
-        var picker = new OpenFolderDialog { Title = "Choose where to create the new CD folder" };
+        var picker = new OpenFolderDialog { Title = Loc.Get("ChooseWhereToCreateTheNewCD") };
         if (picker.ShowDialog(this) != true) return false;
 
         _isSaving = true;
         try
         {
             var parent = picker.FolderName;
-            var completed = RunDiscOperation("Burning CD", "Writing copies and artwork…", async (window, token) =>
+            var completed = RunDiscOperation(Loc.Get("BurningCD"), Loc.Get("WritingCopiesAndArtwork"), async (window, token) =>
             {
                 var progress = new Progress<double>(p => window.SetProgress(p));
                 _savedFolder = await Task.Run(() => BurnDiscService.SaveAsync(_disc, _audioTagService, parent, progress, token));

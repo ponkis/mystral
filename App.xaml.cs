@@ -62,7 +62,9 @@ public partial class App : Application
         _activationListenerCancellation = new CancellationTokenSource();
         _ = ListenForActivationAsync(_activationListenerCancellation.Token);
 
-        var mainWindow = new MainWindow();
+        var settings = new AppSettingsService();
+        Loc.Initialize(settings.Settings.Language, overrides: Loc.UserDirectory);
+        var mainWindow = new MainWindow(settings);
         MainWindow = mainWindow;
         mainWindow.Loaded += MainWindow_ActivationReady;
         if (startInTray)

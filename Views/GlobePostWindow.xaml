@@ -1,7 +1,8 @@
 <Window x:Class="Mystral.Views.GlobePostWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:Mystral"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Post to globe"
+        Title="{loc:Translate PostToGlobe}"
         Width="460"
         SizeToContent="Height"
         ResizeMode="NoResize"
@@ -56,7 +57,7 @@
                                 VerticalAlignment="Center">
                         <TextBlock FontSize="19"
                                    Foreground="#284F82"
-                                   Text="Post to globe"
+                                   Text="{loc:Translate PostToGlobe}"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="AccountText"
                                    Margin="0,1,0,0"
@@ -144,7 +145,7 @@
                                FontSize="12"
                                Foreground="#888888"
                                IsHitTestVisible="False"
-                               Text="Write something about this track (optional)..."
+                               Text="{loc:Translate WriteSomethingAboutThisTrackOptional}"
                                TextWrapping="Wrap" />
                 </Grid>
 
@@ -219,7 +220,7 @@
                     <TextBlock VerticalAlignment="Center"
                                Margin="0,0,6,0"
                                Foreground="#333333"
-                               Text="Privacy:" />
+                               Text="{loc:Translate Privacy}" />
                     <ComboBox x:Name="VisibilityComboBox"
                               Width="120"
                               Height="23"
@@ -231,14 +232,14 @@
                             Orientation="Horizontal"
                             HorizontalAlignment="Right">
                     <Button x:Name="PostButton"
-                            Content="Post"
+                            Content="{loc:Translate Post}"
                             Foreground="Black"
                             Height="23"
                             MinWidth="75"
                             Padding="12,0"
                             Click="PostButton_Click" />
                     <Button x:Name="CancelButton"
-                            Content="Cancel"
+                            Content="{loc:Translate Cancel}"
                             Foreground="Black"
                             Height="23"
                             MinWidth="75"

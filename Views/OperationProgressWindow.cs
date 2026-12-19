@@ -28,7 +28,7 @@ internal sealed class OperationProgressWindow : Window
     };
     private readonly Button _cancelButton = new()
     {
-        Content = "Cancel",
+        Content = Loc.Get("Cancel"),
         Height = 23,
         MinWidth = 72
     };
@@ -189,11 +189,11 @@ internal sealed class OperationProgressWindow : Window
             var progress = Math.Clamp(completedBytes / (double)totalBytes.Value, 0, 1);
             SetProgress(
                 progress,
-                $"{progress:P0} ({FormatBytes(completedBytes)} of {FormatBytes(totalBytes.Value)})");
+                Loc.Get("DownloadProgress", progress, FormatBytes(completedBytes), FormatBytes(totalBytes.Value)));
             return;
         }
 
-        SetIndeterminate($"Downloaded {FormatBytes(completedBytes)}");
+        SetIndeterminate(Loc.Get("Downloaded", FormatBytes(completedBytes)));
     }
 
     public void CloseOperationWindow()
@@ -225,7 +225,7 @@ internal sealed class OperationProgressWindow : Window
     private void RequestCancel()
     {
         _cancelButton.IsEnabled = false;
-        _progressText.Text = "Canceling…";
+        _progressText.Text = Loc.Get("Canceling");
         if (_isCanceling)
         {
             return;

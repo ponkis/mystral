@@ -1,5 +1,6 @@
 <Window x:Class="Mystral.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:Mystral"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -35,17 +36,17 @@
         <TaskbarItemInfo x:Name="WindowTaskbarItemInfo">
             <TaskbarItemInfo.ThumbButtonInfos>
                 <ThumbButtonInfo x:Name="TaskbarPreviousButton"
-                                 Description="Previous"
+                                 Description="{loc:Translate Previous}"
                                  Visibility="Collapsed"
                                  IsEnabled="False"
                                  Click="TaskbarPreviousButton_Click" />
                 <ThumbButtonInfo x:Name="TaskbarPlayPauseButton"
-                                 Description="Play"
+                                 Description="{loc:Translate Play}"
                                  Visibility="Collapsed"
                                  IsEnabled="False"
                                  Click="TaskbarPlayPauseButton_Click" />
                 <ThumbButtonInfo x:Name="TaskbarNextButton"
-                                 Description="Next"
+                                 Description="{loc:Translate Next}"
                                  Visibility="Collapsed"
                                  IsEnabled="False"
                                  Click="TaskbarNextButton_Click" />
@@ -435,7 +436,7 @@
                                        TextAlignment="Center"
                                        TextWrapping="Wrap"
                                        Effect="{StaticResource TextShadow}"
-                                       Text="Looking for lyrics" />
+                                       Text="{loc:Translate LookingForLyrics}" />
                         </Grid>
                     </Border>
 
@@ -595,7 +596,7 @@
                                 Style="{StaticResource FloatingChromeButtonStyle}"
                                 Tag="ChromeLeftEdge"
                                 Click="CloseButton_Click"
-                                ToolTip="Close">
+                                ToolTip="{loc:Translate Close}">
                             <Path Width="11"
                                   Height="11"
                                   Stretch="Uniform"
@@ -606,7 +607,7 @@
                         <Button x:Name="MinimizeButton"
                                 Style="{StaticResource FloatingChromeButtonStyle}"
                                 Click="MinimizeButton_Click"
-                                ToolTip="Minimize">
+                                ToolTip="{loc:Translate Minimize}">
                             <Path Width="11"
                                   Height="11"
                                   Stretch="Uniform"
@@ -622,7 +623,7 @@
                         <Button x:Name="TopmostButton"
                                 Style="{StaticResource FloatingChromeButtonStyle}"
                                 Click="TopmostButton_Click"
-                                ToolTip="Always on top">
+                                ToolTip="{loc:Translate AlwaysOnTop}">
                             <Path Width="11"
                                   Height="11"
                                   Stretch="Uniform"
@@ -632,7 +633,7 @@
                         <Button x:Name="CollapseExpandedButton"
                                 Style="{StaticResource ChromeButtonStyle}"
                                 Click="CollapseExpandedButton_Click"
-                                ToolTip="Collapse"
+                                ToolTip="{loc:Translate Collapse}"
                                 Visibility="Collapsed">
                             <Path Width="12"
                                   Height="12"
@@ -647,7 +648,7 @@
                                 Style="{StaticResource FloatingChromeButtonStyle}"
                                 Tag="ChromeRightEdge"
                                 Click="FullscreenButton_Click"
-                                ToolTip="Fullscreen">
+                                ToolTip="{loc:Translate Fullscreen}">
                             <Path x:Name="FullscreenButtonPath"
                                   Width="11"
                                   Height="11"
@@ -781,7 +782,7 @@
                                               FontSize="16"
                                               FontWeight="Bold"
                                               Effect="{StaticResource TextShadow}"
-                                              Text="No active track" />
+                                              Text="{loc:Translate NoActiveTrack}" />
 
                         <controls:MarqueeText x:Name="DescriptionText"
                                               Grid.Row="1"
@@ -790,7 +791,7 @@
                                               FontSize="12.2"
                                               FontWeight="Regular"
                                               Effect="{StaticResource TextShadow}"
-                                              Text="Start playback in any media app" />
+                                              Text="{loc:Translate StartPlaybackInAnyMediaApp}" />
 
                         <Grid x:Name="CompactProgressRow"
                               Grid.Row="3"
@@ -942,7 +943,7 @@
                                                   FontSize="18"
                                                   FontWeight="Bold"
                                                   Effect="{StaticResource TextShadow}"
-                                                  Text="No active track" />
+                                                  Text="{loc:Translate NoActiveTrack}" />
 
                             <controls:MarqueeText x:Name="ExpandedDescriptionText"
                                                   Grid.Row="1"
@@ -951,7 +952,7 @@
                                                   Foreground="#E7ECE8"
                                                   FontSize="13.5"
                                                   Effect="{StaticResource TextShadow}"
-                                                  Text="Start playback in any media app" />
+                                                  Text="{loc:Translate StartPlaybackInAnyMediaApp}" />
 
                             <Grid Grid.Row="3">
                                 <Grid.ColumnDefinitions>
@@ -1127,7 +1128,7 @@
                                                TextAlignment="Center"
                                                TextWrapping="Wrap"
                                                Effect="{StaticResource TextShadow}"
-                                               Text="Looking for lyrics" />
+                                               Text="{loc:Translate LookingForLyrics}" />
                                 </Grid>
                             </Border>
 
@@ -1309,7 +1310,7 @@
                                                           TextAlignment="Center"
                                                           MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
                                                           Effect="{StaticResource TextShadow}"
-                                                          Text="No active track" />
+                                                          Text="{loc:Translate NoActiveTrack}" />
 
                                     <controls:MarqueeText x:Name="FullscreenArtistText"
                                                           Margin="0,6,0,0"
@@ -1319,7 +1320,7 @@
                                                           TextAlignment="Center"
                                                           MaxWidth="{Binding Width, ElementName=FullscreenArtBorder}"
                                                           Effect="{StaticResource TextShadow}"
-                                                          Text="Start playback in any media app" />
+                                                          Text="{loc:Translate StartPlaybackInAnyMediaApp}" />
 
                                     <!-- Progress Slider & Times -->
                                     <Grid Margin="0,24,0,0" Width="{Binding Width, ElementName=FullscreenArtBorder}" HorizontalAlignment="Center">
@@ -1423,7 +1424,7 @@
                                                TextAlignment="Center"
                                                TextWrapping="Wrap"
                                                Effect="{StaticResource TextShadow}"
-                                               Text="Looking for lyrics" />
+                                               Text="{loc:Translate LookingForLyrics}" />
                                 </Grid>
                             </Border>
 

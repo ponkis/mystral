@@ -47,17 +47,17 @@ public static class TaskbarPlaybackPolicy
             Previous: new TaskbarPlaybackButtonState(
                 IsVisible: active,
                 IsEnabled: canPrevious,
-                Description: "Previous",
+                Description: Loc.Get("Previous"),
                 Glyph: TaskbarPlaybackGlyph.Previous),
             PlayPause: new TaskbarPlaybackButtonState(
                 IsVisible: active,
                 IsEnabled: canPlayPause,
-                Description: isPlaying ? "Pause" : "Play",
+                Description: isPlaying ? Loc.Get("Pause") : Loc.Get("Play"),
                 Glyph: isPlaying ? TaskbarPlaybackGlyph.Pause : TaskbarPlaybackGlyph.Play),
             Next: new TaskbarPlaybackButtonState(
                 IsVisible: active,
                 IsEnabled: canNext,
-                Description: "Next",
+                Description: Loc.Get("Next"),
                 Glyph: TaskbarPlaybackGlyph.Next));
     }
 

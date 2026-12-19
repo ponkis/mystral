@@ -18,7 +18,7 @@ internal sealed class BurnDisc
         _tracks = tracks.OrderBy(t => int.TryParse(t.TrackNumber, out var n) && n > 0 ? n : int.MaxValue)
             .ThenBy(t => Path.GetFileName(t.SourcePath), StringComparer.CurrentCultureIgnoreCase).ToList();
         if (_tracks.Count is < 2 or > GlobeBurnShareRequest.MaximumTrackCount)
-            throw new InvalidDataException($"Select between 2 and {GlobeBurnShareRequest.MaximumTrackCount} tracks.");
+            throw new InvalidDataException(Loc.Get("SelectBetween2AndTracks", GlobeBurnShareRequest.MaximumTrackCount));
 
         _originals = _tracks.ToDictionary(t => t, t => t.Copy());
         string Common(Func<BurnTrackDraft, string> select)

@@ -145,12 +145,12 @@ public sealed class AssetCacheService : IDisposable
     public static string GetCategoryDisplayName(AssetCacheCategory category) =>
         category switch
         {
-            AssetCacheCategory.AlbumCovers => "Album covers",
-            AssetCacheCategory.AnimatedCovers => "Animated covers",
-            AssetCacheCategory.ArtistPhotos => "Artist photos",
-            AssetCacheCategory.Lyrics => "Lyrics",
-            AssetCacheCategory.MusicInfo => "Music information",
-            AssetCacheCategory.ProfileAvatars => "Profile pictures",
+            AssetCacheCategory.AlbumCovers => Loc.Get("AlbumCovers"),
+            AssetCacheCategory.AnimatedCovers => Loc.Get("AnimatedCovers"),
+            AssetCacheCategory.ArtistPhotos => Loc.Get("ArtistPhotos"),
+            AssetCacheCategory.Lyrics => Loc.Get("Lyrics"),
+            AssetCacheCategory.MusicInfo => Loc.Get("MusicInformation"),
+            AssetCacheCategory.ProfileAvatars => Loc.Get("ProfilePictures"),
             _ => category.ToString()
         };
 

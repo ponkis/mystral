@@ -23,7 +23,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
     internal const string LegacyConnectionId = "default";
     internal const int MaximumConnections = 10;
     internal const int MaximumCachedAvatarBytes = ListenBrainzClient.MaximumAvatarBytes;
-    public const string RefusedTokenMessage = "Disconnected: the server refused the token.";
+    public static string RefusedTokenMessage => Loc.Get("DisconnectedTheServerRefusedTheToken");
 
     private const int CurrentFileVersion = 2;
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
@@ -472,7 +472,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         }
 
         var cleanToken = NormalizeToken(token)
-            ?? throw new ListenBrainzRefusedException("Paste the token the server gave you.");
+            ?? throw new ListenBrainzRefusedException(Loc.Get("PasteTheTokenTheServerGaveYou"));
 
         await _validationGate.WaitAsync(cancellationToken);
         try
@@ -505,7 +505,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
                     if (existing is null && _entries.Count >= MaximumConnections)
                     {
                         throw new ListenBrainzRefusedException(
-                            $"You can connect at most {MaximumConnections} scrobbling servers at once.");
+                            Loc.Get("YouCanConnectAtMostScrobblingServers", MaximumConnections));
                     }
 
                     targetId = existing?.Id ?? AllocateConnectionIdLocked();
@@ -903,8 +903,8 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
 
     internal static string FormatOfflineMessage(string host)
     {
-        var label = string.IsNullOrWhiteSpace(host) ? "The scrobbling server" : host.Trim();
-        return $"{label} might be offline. Mystral kept your connection and will check again automatically. Plays will be queued until it returns.";
+        var label = string.IsNullOrWhiteSpace(host) ? Loc.Get("TheScrobblingServer") : host.Trim();
+        return Loc.Get("MightBeOfflineMystralKeptYourConnection", label);
     }
 
     internal static string GetTokenCredentialKey(string connectionId) =>

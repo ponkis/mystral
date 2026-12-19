@@ -58,7 +58,7 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
             return;
         }
 
-        var title = string.IsNullOrWhiteSpace(artistName) ? "Artist photo" : artistName.Trim();
+        var title = string.IsNullOrWhiteSpace(artistName) ? Loc.Get("ArtistPhoto") : artistName.Trim();
         HeaderTitleText.Text = title;
         Title = title;
 
@@ -267,7 +267,7 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
         _currentIndex = index;
         var item = _photos[index];
 
-        CounterText.Text = _photos.Count > 1 ? $"{index + 1} of {_photos.Count}" : string.Empty;
+        CounterText.Text = _photos.Count > 1 ? Loc.Get("PhotoPosition", index + 1, _photos.Count) : string.Empty;
         PreviousButton.IsEnabled = _photos.Count > 1;
         NextButton.IsEnabled = _photos.Count > 1;
 
@@ -365,7 +365,7 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
         }
 
         SourceLinkBlock.Visibility = Visibility.Visible;
-        SourceLinkBlock.Inlines.Add(CreateExternalHyperlink("Open on Wikimedia Commons", uri.AbsoluteUri));
+        SourceLinkBlock.Inlines.Add(CreateExternalHyperlink(Loc.Get("OpenOnWikimediaCommons"), uri.AbsoluteUri));
     }
 
     private static Hyperlink CreateExternalHyperlink(string text, string url)

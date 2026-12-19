@@ -24,9 +24,9 @@ public sealed class GlobeApiClient : IDisposable
     private const int MaximumUsernameLength = 80;
     private const int MaximumDisplayNameLength = 160;
     private const int MaximumAvatarUrlLength = 2048;
-    private const string LinkCancelledMessage = "The globe account link was canceled.";
-    private const string LinkExpiredMessage =
-        "The globe link request expired. Start again from Mystral.";
+    private static string LinkCancelledMessage => Loc.Get("TheGlobeAccountLinkWasCanceled");
+    private static string LinkExpiredMessage =>
+        Loc.Get("TheGlobeLinkRequestExpiredStartAgain");
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
@@ -248,7 +248,7 @@ public sealed class GlobeApiClient : IDisposable
         var root = UnwrapData(document.RootElement);
         if (TryReadBoolean(root, "linked", out var linked) && !linked)
         {
-            throw new GlobeAuthenticationException("Your globe account is no longer linked.");
+            throw new GlobeAuthenticationException(Loc.Get("YourGlobeAccountIsNoLongerLinked"));
         }
 
         return ReadProfile(root);
@@ -1204,7 +1204,7 @@ public sealed class GlobeApiClient : IDisposable
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             throw new GlobeAuthenticationException(
-                "Your globe account is no longer linked.",
+                Loc.Get("YourGlobeAccountIsNoLongerLinked"),
                 response.StatusCode);
         }
     }
@@ -1242,64 +1242,64 @@ public sealed class GlobeApiClient : IDisposable
         var code = errorCode.Trim().ToLowerInvariant();
         if (statusCode == HttpStatusCode.TooManyRequests || code == "too_many_requests")
         {
-            return "globe is receiving too many requests. Please wait a moment and try again.";
+            return Loc.Get("GlobeIsReceivingTooManyRequestsPlease");
         }
 
         if (code == "invalid_cover")
         {
-            return "globe couldn't use the cover image. Choose another image and try again.";
+            return Loc.Get("GlobeCouldntUseTheCoverImage");
         }
 
         if (code is "cover_validation_busy" or "cover_storage_unavailable")
         {
-            return "globe couldn't process the cover right now. Please try again.";
+            return Loc.Get("GlobeCouldntProcessTheCoverRight");
         }
 
         if (code is "invalid_burn" or "invalid_idempotency_key")
         {
-            return "globe couldn't share this CD. Check the album details and try again.";
+            return Loc.Get("GlobeShareInvalid");
         }
 
         if (code == "standing_restricted")
         {
             return string.IsNullOrWhiteSpace(standingRestrictedMessage)
-                ? "Your globe account can't make song posts right now."
+                ? Loc.Get("YourGlobeAccountCanTMakeSong")
                 : standingRestrictedMessage;
         }
 
         if (code == "account_suspended")
         {
-            return "Your globe account is suspended.";
+            return Loc.Get("YourGlobeAccountIsSuspended");
         }
 
         if (code == "region_unavailable")
         {
-            return "globe isn't available for this account's region.";
+            return Loc.Get("GlobeIsntAvailableForThisAccount");
         }
 
         if (code == "caption_too_long")
         {
-            return "Your message is too long for globe. Shorten it and try again.";
+            return Loc.Get("YourMessageIsTooLongForGlobe");
         }
 
         if (code == "invalid_audience")
         {
-            return "Choose a valid privacy setting and try again.";
+            return Loc.Get("ChooseAValidPrivacySettingAndTry");
         }
 
         if (code == "invalid_song_post")
         {
-            return "globe couldn't post this track. Check the track details and try again.";
+            return Loc.Get("GlobeCouldntPostThisTrackCheck");
         }
 
         if (code == "invalid_rating")
         {
-            return "globe couldn't save that rating. Please try again.";
+            return Loc.Get("GlobeCouldntSaveThatRatingPlease");
         }
 
         if (code is "invalid_track" or "invalid_music_target")
         {
-            return "globe couldn't look up this music item.";
+            return Loc.Get("GlobeCouldntLookUpThisMusic");
         }
 
         if (code is "invalid_link_code"
@@ -1313,7 +1313,7 @@ public sealed class GlobeApiClient : IDisposable
             or "link_claim_failed"
             or "acknowledgement_failed")
         {
-            return "Mystral couldn't complete the account link. Please try again.";
+            return Loc.Get("MystralCouldntCompleteTheAccountLink");
         }
 
         if (statusCode is HttpStatusCode.RequestTimeout
@@ -1321,12 +1321,12 @@ public sealed class GlobeApiClient : IDisposable
             or HttpStatusCode.ServiceUnavailable
             or HttpStatusCode.GatewayTimeout)
         {
-            return "globe is unavailable right now. Please try again.";
+            return Loc.Get("GlobeIsUnavailableRightNowPleaseTry");
         }
 
         if ((int)statusCode >= 500)
         {
-            return "globe couldn't complete the request right now. Please try again.";
+            return Loc.Get("GlobeCouldntCompleteTheRequestRight");
         }
 
         // Every fallback is authored locally for its operation. Server prose is
@@ -1357,9 +1357,9 @@ public sealed class GlobeApiClient : IDisposable
     {
         return restrictionCode.Trim().ToLowerInvariant() switch
         {
-            "account_suspended" => "Your globe account is suspended.",
-            "region_unavailable" => "globe isn't available for this account's region.",
-            _ => "Your globe account can't make song posts right now."
+            "account_suspended" => Loc.Get("YourGlobeAccountIsSuspended"),
+            "region_unavailable" => Loc.Get("GlobeIsntAvailableForThisAccount"),
+            _ => Loc.Get("YourGlobeAccountCanTMakeSong")
         };
     }
 
@@ -1369,13 +1369,13 @@ public sealed class GlobeApiClient : IDisposable
     {
         return restrictionCode.Trim().ToLowerInvariant() switch
         {
-            "account_suspended" => "Your globe account is suspended.",
-            "region_unavailable" => "globe isn't available for this account's region.",
+            "account_suspended" => Loc.Get("YourGlobeAccountIsSuspended"),
+            "region_unavailable" => Loc.Get("GlobeIsntAvailableForThisAccount"),
             _ => entityType switch
             {
-                GlobeMusicEntityType.Artist => "Your globe account can't rate artists right now.",
-                GlobeMusicEntityType.Album => "Your globe account can't rate albums right now.",
-                _ => "Your globe account can't rate tracks right now."
+                GlobeMusicEntityType.Artist => Loc.Get("YourGlobeAccountCanTRateArtists"),
+                GlobeMusicEntityType.Album => Loc.Get("YourGlobeAccountCanTRateAlbums"),
+                _ => Loc.Get("YourGlobeAccountCanTRateTracks")
             }
         };
     }

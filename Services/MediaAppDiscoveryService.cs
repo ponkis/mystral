@@ -620,12 +620,12 @@ public sealed class MediaAppDiscoveryService
     {
         return presence switch
         {
-            DiscoveredMediaAppPresence.PlayingMedia => "Playing",
-            DiscoveredMediaAppPresence.PausedMedia => "Paused",
-            DiscoveredMediaAppPresence.ActiveMedia => "Media app",
-            DiscoveredMediaAppPresence.PlayingAudio => "Playing audio",
-            DiscoveredMediaAppPresence.InactiveAudio => "Audio app",
-            _ => "Not running"
+            DiscoveredMediaAppPresence.PlayingMedia => Loc.Get("Playing"),
+            DiscoveredMediaAppPresence.PausedMedia => Loc.Get("Paused"),
+            DiscoveredMediaAppPresence.ActiveMedia => Loc.Get("MediaApp"),
+            DiscoveredMediaAppPresence.PlayingAudio => Loc.Get("PlayingAudio"),
+            DiscoveredMediaAppPresence.InactiveAudio => Loc.Get("AudioApp"),
+            _ => Loc.Get("NotRunning")
         };
     }
 
@@ -633,7 +633,7 @@ public sealed class MediaAppDiscoveryService
     {
         if (rule.Kind == MediaAppMatchKind.PackageFamily)
         {
-            return "Store app";
+            return Loc.Get("StoreApp");
         }
 
         if (rule.Kind == MediaAppMatchKind.Executable)

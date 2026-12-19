@@ -1,6 +1,7 @@
 <UserControl x:Class="Mystral.Controls.MusicInfoPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:Mystral"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:Mystral.Controls"
              Width="720"
              Height="520"
@@ -317,7 +318,7 @@
                                               FontSize="18"
                                               FontWeight="Bold"
                                               Effect="{StaticResource InfoTextShadow}"
-                                              Text="Music information" />
+                                              Text="{loc:Translate MusicInformation}" />
                         <StackPanel Grid.Row="1" Orientation="Horizontal">
                             <controls:MarqueeText x:Name="HeaderArtistText"
                                                   MaxWidth="170"
@@ -334,7 +335,7 @@
                                 Style="{StaticResource InfoTabControlStyle}"
                                 SelectionChanged="InfoTabs_SelectionChanged">
                         <TabItem x:Name="TrackTab"
-                                 Header="Track"
+                                 Header="{loc:Translate Track}"
                                  Style="{StaticResource InfoTabItemStyle}">
                             <Grid Background="Transparent">
                                 <ScrollViewer x:Name="TrackScrollViewer"
@@ -369,7 +370,7 @@
                                             <TextBlock x:Name="TrackStatusText"
                                                        Grid.Column="1"
                                                        Style="{StaticResource InfoStatusTextStyle}"
-                                                       Text="Finding track information..." />
+                                                       Text="{loc:Translate FindingTrackInformation}" />
                                         </Grid>
                                         <TextBlock x:Name="TrackRetryButton"
                                                    Margin="0,8,0,0"
@@ -378,7 +379,7 @@
                                                    Visibility="Collapsed"
                                                    MouseLeftButtonDown="RetryLinkHost_MouseLeftButtonDown">
                                             <Hyperlink Style="{StaticResource InfoRetryLinkStyle}"
-                                                       Click="TrackRetryButton_Click">Try again</Hyperlink>
+                                                       Click="TrackRetryButton_Click"><Run Text="{loc:Translate TryAgain}" /></Hyperlink>
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>
@@ -386,7 +387,7 @@
                         </TabItem>
 
                         <TabItem x:Name="ArtistTab"
-                                 Header="Artist"
+                                 Header="{loc:Translate Artist}"
                                  Style="{StaticResource InfoTabItemStyle}">
                             <Grid Background="Transparent">
                                 <Grid.RowDefinitions>
@@ -408,7 +409,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock VerticalAlignment="Center"
                                                    Foreground="#B8C7C9C9"
-                                                   Text="Credited artist" />
+                                                   Text="{loc:Translate CreditedArtist}" />
                                         <ComboBox x:Name="ArtistSelector"
                                                   Grid.Column="2"
                                                   DisplayMemberPath="Name"
@@ -448,7 +449,7 @@
                                                 <TextBlock x:Name="ArtistStatusText"
                                                            Grid.Column="1"
                                                            Style="{StaticResource InfoStatusTextStyle}"
-                                                           Text="Finding the artist..." />
+                                                           Text="{loc:Translate FindingTheArtist}" />
                                             </Grid>
                                             <TextBlock x:Name="ArtistRetryButton"
                                                        Margin="0,8,0,0"
@@ -457,7 +458,7 @@
                                                        Visibility="Collapsed"
                                                        MouseLeftButtonDown="RetryLinkHost_MouseLeftButtonDown">
                                                 <Hyperlink Style="{StaticResource InfoRetryLinkStyle}"
-                                                           Click="ArtistRetryButton_Click">Try again</Hyperlink>
+                                                           Click="ArtistRetryButton_Click"><Run Text="{loc:Translate TryAgain}" /></Hyperlink>
                                             </TextBlock>
                                         </StackPanel>
                                     </Border>
@@ -466,7 +467,7 @@
                         </TabItem>
 
                         <TabItem x:Name="AlbumTab"
-                                  Header="Album"
+                                  Header="{loc:Translate Album}"
                                   Tag="LastInfoTab"
                                   Style="{StaticResource InfoTabItemStyle}">
                             <Grid Background="Transparent">
@@ -502,7 +503,7 @@
                                             <TextBlock x:Name="AlbumStatusText"
                                                        Grid.Column="1"
                                                        Style="{StaticResource InfoStatusTextStyle}"
-                                                       Text="Finding the album..." />
+                                                       Text="{loc:Translate FindingTheAlbum}" />
                                         </Grid>
                                         <TextBlock x:Name="AlbumRetryButton"
                                                    Margin="0,8,0,0"
@@ -511,7 +512,7 @@
                                                    Visibility="Collapsed"
                                                    MouseLeftButtonDown="RetryLinkHost_MouseLeftButtonDown">
                                             <Hyperlink Style="{StaticResource InfoRetryLinkStyle}"
-                                                       Click="AlbumRetryButton_Click">Try again</Hyperlink>
+                                                       Click="AlbumRetryButton_Click"><Run Text="{loc:Translate TryAgain}" /></Hyperlink>
                                         </TextBlock>
                                     </StackPanel>
                                 </Border>

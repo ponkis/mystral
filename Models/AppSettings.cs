@@ -5,6 +5,7 @@ namespace Mystral.Models;
 
 public sealed record class AppSettings
 {
+    public string Language { get; set; } = "en";
     public LastFmCredentials LastFm { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();

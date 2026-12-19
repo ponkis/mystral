@@ -158,6 +158,8 @@ For packaged development builds:
 ## Settings
 
 - Open settings from the app and tray menu.
+- With fresh settings, check that **Behavior → Language** defaults to English. Choose Spanish, French, Brazilian Portuguese and Simplified Chinese in turn. Save, exit from the tray and relaunch. Check that the choice persists and that the tray, playback tooltips, Music Information, burn editor and dialogs show the chosen language without clipping. Confirm that song titles and lyrics stay unchanged.
+- Use **Open translations folder** to create a temporary `test.json` with `{"Name":"Test","Strings":{"Save":"Test save"}}`. Restart, select Test, save and restart again. Verify the new Save caption and English fallback elsewhere. Switch back to English and remove the temporary file.
 - Toggle behavior settings, save, restart, and confirm persistence.
 - Under Behavior, enable `Start Mystral with Windows` and confirm `Start in tray` is checked by default; save and confirm `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\Mystral` includes `--start-in-tray` (or omits it when `Start in tray` is unchecked). Launch Mystral with `--start-in-tray` and confirm it starts silently in the system tray without flashing the window, media tracking/scrobbling/Discord Rich Presence work immediately in the background, clicking the tray icon or launching Mystral again opens the window cleanly, and exiting directly from the tray menu shuts down cleanly without corrupting saved window placement.
 - Export playback history and confirm the successful `Export complete` dialog uses the CSV icon.

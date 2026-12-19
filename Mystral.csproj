@@ -33,6 +33,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Languages\en.json" LogicalName="Mystral.English.json" />
+    <None Update="Languages\*.json" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Resource Include="Resources\Images\Playback\*.png" />
     <Resource Include="Resources\Shaders\PlaybackAccent.ps" />
     <Content Include="Resources\*.ico">

@@ -34,9 +34,9 @@ public partial class MusicInfoPanel
     private readonly Queue<string> _globeMusicCacheOrder = new();
     private readonly Dictionary<string, BitmapSource> _globeFanAvatarCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _globeFanAvatarCacheOrder = new();
-    private readonly GlobePageState _globeTrackPage = new(GlobeMusicEntityType.Track, "track");
-    private readonly GlobePageState _globeArtistPage = new(GlobeMusicEntityType.Artist, "artist");
-    private readonly GlobePageState _globeAlbumPage = new(GlobeMusicEntityType.Album, "album");
+    private readonly GlobePageState _globeTrackPage = new(GlobeMusicEntityType.Track, Loc.Get("RatingTrack"));
+    private readonly GlobePageState _globeArtistPage = new(GlobeMusicEntityType.Artist, Loc.Get("RatingArtist"));
+    private readonly GlobePageState _globeAlbumPage = new(GlobeMusicEntityType.Album, Loc.Get("RatingAlbum"));
     private GlobeConnectionService? _globeConnectionService;
     private bool _showingGlobeFallbackTrackPage;
     private bool _showingGlobeFallbackArtistPage;
@@ -175,7 +175,7 @@ public partial class MusicInfoPanel
                 }
                 else
                 {
-                    SetTrackStatus("No music information was found for this track.", isLoading: false, canRetry: true);
+                    SetTrackStatus(Loc.Get("NoMusicInformationWasFoundForThis"), isLoading: false, canRetry: true);
                 }
             }
             else
@@ -189,7 +189,7 @@ public partial class MusicInfoPanel
                 ArtistDetailsPanel.Children.Clear();
                 _globeArtistPage.Slot = null;
                 _globeArtistPage.RatingCard = null;
-                SetArtistStatus("No artist information is available for this track.", isLoading: false, canRetry: false);
+                SetArtistStatus(Loc.Get("NoArtistInformationIsAvailableForThis"), isLoading: false, canRetry: false);
             }
             else
             {
@@ -202,7 +202,7 @@ public partial class MusicInfoPanel
                 AlbumDetailsPanel.Children.Clear();
                 _globeAlbumPage.Slot = null;
                 _globeAlbumPage.RatingCard = null;
-                SetAlbumStatus("No album information is available for this track.", isLoading: false, canRetry: false);
+                SetAlbumStatus(Loc.Get("NoAlbumInformationIsAvailableForThis"), isLoading: false, canRetry: false);
             }
             else
             {
@@ -355,11 +355,11 @@ public partial class MusicInfoPanel
         TrackDetailsPanel.Children.Clear();
         _globeTrackPage.RatingCard = null;
 
-        AddSection(TrackDetailsPanel, "Track");
-        AddDetail(TrackDetailsPanel, "Title", snapshot.Title, prominent: true);
-        AddDetail(TrackDetailsPanel, "Artist", snapshot.Artist, prominent: true);
-        AddDetail(TrackDetailsPanel, "Album", snapshot.Album, prominent: true);
-        AddDetail(TrackDetailsPanel, "Length", FormatDuration(snapshot.Duration));
+        AddSection(TrackDetailsPanel, Loc.Get("Track"));
+        AddDetail(TrackDetailsPanel, Loc.Get("Title"), snapshot.Title, prominent: true);
+        AddDetail(TrackDetailsPanel, Loc.Get("Artist"), snapshot.Artist, prominent: true);
+        AddDetail(TrackDetailsPanel, Loc.Get("Album"), snapshot.Album, prominent: true);
+        AddDetail(TrackDetailsPanel, Loc.Get("Length"), FormatDuration(snapshot.Duration));
 
         _globeTrackPage.Slot = new StackPanel();
         TrackDetailsPanel.Children.Add(_globeTrackPage.Slot);
@@ -374,8 +374,8 @@ public partial class MusicInfoPanel
         ArtistDetailsPanel.Children.Clear();
         _globeArtistPage.RatingCard = null;
 
-        AddSection(ArtistDetailsPanel, "Artist");
-        AddDetail(ArtistDetailsPanel, "Name", snapshot.Artist, prominent: true);
+        AddSection(ArtistDetailsPanel, Loc.Get("Artist"));
+        AddDetail(ArtistDetailsPanel, Loc.Get("Name"), snapshot.Artist, prominent: true);
 
         _globeArtistPage.Slot = new StackPanel();
         ArtistDetailsPanel.Children.Add(_globeArtistPage.Slot);
@@ -398,9 +398,9 @@ public partial class MusicInfoPanel
         AlbumDetailsPanel.Children.Clear();
         _globeAlbumPage.RatingCard = null;
 
-        AddSection(AlbumDetailsPanel, "Album");
-        AddDetail(AlbumDetailsPanel, "Title", snapshot.Album, prominent: true);
-        AddDetail(AlbumDetailsPanel, "Artist", snapshot.Artist, prominent: true);
+        AddSection(AlbumDetailsPanel, Loc.Get("Album"));
+        AddDetail(AlbumDetailsPanel, Loc.Get("Title"), snapshot.Album, prominent: true);
+        AddDetail(AlbumDetailsPanel, Loc.Get("Artist"), snapshot.Artist, prominent: true);
 
         _globeAlbumPage.Slot = new StackPanel();
         AlbumDetailsPanel.Children.Add(_globeAlbumPage.Slot);
@@ -567,7 +567,7 @@ public partial class MusicInfoPanel
             }
 
             page.IsLoading = false;
-            page.LoadError = "globe couldn't load ratings right now.";
+            page.LoadError = Loc.Get("GlobeCouldntLoadRatingsRightNow");
             page.LoadErrorIcon = LoadingFailureClassifier.ClassifyException(ex);
             RefreshGlobeSlot(page);
         }
@@ -685,7 +685,7 @@ public partial class MusicInfoPanel
 
             page.IsSubmitting = false;
             page.IsOffline = true;
-            page.RatingError = "globe is offline right now. Try again when connected.";
+            page.RatingError = Loc.Get("GlobeIsOfflineRightNowTryAgain");
             page.RatingErrorIcon = LoadingStatusIcon.Warning;
             if (!UpdateGlobeRatingCardInPlace(page, animateBars: false))
             {
@@ -730,7 +730,7 @@ public partial class MusicInfoPanel
             }
 
             page.IsSubmitting = false;
-            page.RatingError = "Couldn't save your rating right now.";
+            page.RatingError = Loc.Get("CouldntSaveYourRatingRightNow");
             page.RatingErrorIcon = LoadingFailureClassifier.ClassifyException(ex);
             if (!UpdateGlobeRatingCardInPlace(page, animateBars: false))
             {
@@ -762,7 +762,7 @@ public partial class MusicInfoPanel
             return;
         }
 
-        AddGlobeSectionHeader(page.Slot, "Rated on globe");
+        AddGlobeSectionHeader(page.Slot, Loc.Get("RatedOnGlobe"));
 
         if (page.Info is { } info)
         {
@@ -789,7 +789,7 @@ public partial class MusicInfoPanel
 
         if (page.IsLoading)
         {
-            page.Slot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading globe ratings..."));
+            page.Slot.Children.Add(BusyWheelImage.CreateLoadingCard(Loc.Get("LoadingGlobeRatings")));
             return;
         }
 
@@ -798,7 +798,7 @@ public partial class MusicInfoPanel
             AddGlobeStatusCard(
                 page,
                 page.Slot,
-                "globe is offline. Ratings and stats will load when connected.",
+                Loc.Get("GlobeIsOfflineRatingsAndStatsWill"),
                 LoadingStatusIcon.Warning,
                 showRetry: true);
             return;
@@ -839,7 +839,7 @@ public partial class MusicInfoPanel
     {
         if (page.IsOffline || _globeConnectionService?.State.CanShare != true)
         {
-            return "globe is offline right now.";
+            return Loc.Get("GlobeIsOfflineRightNow");
         }
 
         if (!info.CanRate)
@@ -899,7 +899,7 @@ public partial class MusicInfoPanel
                 VerticalAlignment = VerticalAlignment.Center,
                 FontSize = 12
             };
-            var retryLink = new Hyperlink(new Run("Try again"))
+            var retryLink = new Hyperlink(new Run(Loc.Get("TryAgain")))
             {
                 Foreground = LinkBrush,
                 TextDecorations = null,
@@ -962,7 +962,7 @@ public partial class MusicInfoPanel
                 Foreground = LabelTextBrush,
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Text = "Top listeners on globe"
+                Text = Loc.Get("TopListenersOnGlobe")
             });
 
             var fansGrid = new UniformGrid
@@ -993,7 +993,7 @@ public partial class MusicInfoPanel
                 Foreground = LabelTextBrush,
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
-                Text = "Mentioned on globe"
+                Text = Loc.Get("MentionedOnGlobe")
             });
 
             var block = new TextBlock
@@ -1020,7 +1020,7 @@ public partial class MusicInfoPanel
                 block.Inlines.Add(CreateGlobeInlineLink(
                     $"@{post.UsernameWithoutAt}",
                     postUri,
-                    $"Open @{post.UsernameWithoutAt}'s post on globe"));
+                    Loc.Get("OpenGlobePost", post.UsernameWithoutAt)));
                 added++;
             }
 
@@ -1036,17 +1036,17 @@ public partial class MusicInfoPanel
         var items = new List<(string Label, string Value)>();
         if (stats.Plays > 0)
         {
-            items.Add(("Plays on globe", FormatCompactNumber(stats.Plays)));
+            items.Add((Loc.Get("PlaysOnGlobe"), FormatCompactNumber(stats.Plays)));
         }
 
         if (stats.Listeners > 0)
         {
-            items.Add(("Listeners on globe", FormatCompactNumber(stats.Listeners)));
+            items.Add((Loc.Get("ListenersOnGlobe"), FormatCompactNumber(stats.Listeners)));
         }
 
         if (stats.UserPlays > 0)
         {
-            items.Add(("Your plays", stats.UserPlays.ToString("N0", CultureInfo.CurrentCulture)));
+            items.Add((Loc.Get("YourPlays"), stats.UserPlays.ToString("N0", CultureInfo.CurrentCulture)));
         }
 
         if (items.Count == 0)
@@ -1100,8 +1100,8 @@ public partial class MusicInfoPanel
         List<(string Url, Image TargetImage, ImageLoadingVeil Veil)> pendingAvatars)
     {
         var playLabel = fan.Plays == 1
-            ? "1 play"
-            : $"{FormatCompactNumber(fan.Plays)} plays";
+            ? Loc.Get("Count1Play")
+            : Loc.Get("Plays", FormatCompactNumber(fan.Plays));
 
         // Matches SocialProfileFrame.xaml geometry: 139x139 XL frame with the
         // 96x96 avatar window placed at (24, 19), scaled cleanly inside a Viewbox.
@@ -1258,7 +1258,7 @@ public partial class MusicInfoPanel
         if (TryBuildGlobeProfileUri(fan.UsernameWithoutAt, out var profileUri))
         {
             tile.Cursor = Cursors.Hand;
-            tile.ToolTip = $"@{fan.UsernameWithoutAt} · {presenceLabel} · {playLabel}\nOpen on globe";
+            tile.ToolTip = Loc.Get("OpenOnGlobe", fan.UsernameWithoutAt, presenceLabel, playLabel);
             tile.MouseEnter += (_, _) =>
             {
                 tile.Background = GlobeFanTileHoverBrush;
@@ -1482,14 +1482,14 @@ public partial class MusicInfoPanel
     {
         if (!fan.IsOnline)
         {
-            return "Offline";
+            return Loc.Get("Offline");
         }
 
         return (fan.Status ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "dnd" => "Do not disturb",
-            "idle" => "Idle",
-            _ => "Online"
+            "dnd" => Loc.Get("DoNotDisturb"),
+            "idle" => Loc.Get("Idle"),
+            _ => Loc.Get("Online")
         };
     }
 

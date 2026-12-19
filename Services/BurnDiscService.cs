@@ -8,7 +8,7 @@ namespace Mystral.Services;
 internal static class BurnDiscService
 {
     public const string Patterns = "*.mp3;*.mp2;*.mp1;*.flac;*.m4a;*.m4b;*.aac;*.ogg;*.oga;*.opus;*.wav;*.aif;*.aiff;*.wma;*.asf;*.ape;*.wv;*.mpc;*.mpp;*.webm;*.dsf;*.aa;*.aax";
-    public const string Filter = "Audio files|" + Patterns + "|All files|*.*";
+    public static string Filter => Loc.Get("AudioFiles") + "|" + Patterns + "|" + Loc.Get("AllFiles") + "|*.*";
     private const string Manifest = "Mystral.cd.json";
 
     public static string[] FindTracks(string folder)
@@ -85,7 +85,7 @@ internal static class BurnDiscService
             try { AudioTagService.ValidateDraft(track); }
             catch (InvalidDataException ex)
             {
-                throw new InvalidDataException($"Track {track.TrackNumber} ({Path.GetFileName(track.SourcePath)}): {ex.Message}", ex);
+                throw new InvalidDataException(Loc.Get("TrackError", track.TrackNumber, Path.GetFileName(track.SourcePath), ex.Message), ex);
             }
         }
     }
@@ -119,7 +119,7 @@ internal static class BurnDiscService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    throw new IOException($"Could not burn {file}: {ex.Message}", ex);
+                    throw new IOException(Loc.Get("CouldNotBurn", file, ex.Message), ex);
                 }
                 files.Add(file);
                 tracks.Add(new { File = file, t.TrackNumber, t.Title, t.Artist, t.Album, t.Genre, t.Year, t.Duration,

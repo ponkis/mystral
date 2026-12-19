@@ -227,17 +227,17 @@ public partial class MusicInfoPanel
         {
             if (isLoading)
             {
-                AddSection(_artistTopSongsSlot, "Top songs");
-                _artistTopSongsSlot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading popular songs..."));
+                AddSection(_artistTopSongsSlot, Loc.Get("TopSongs"));
+                _artistTopSongsSlot.Children.Add(BusyWheelImage.CreateLoadingCard(Loc.Get("LoadingPopularSongs")));
             }
             else if (failureIcon != LoadingStatusIcon.None)
             {
-                AddSection(_artistTopSongsSlot, "Top songs");
+                AddSection(_artistTopSongsSlot, Loc.Get("TopSongs"));
                 AddArtistCatalogStatusCard(
                     _artistTopSongsSlot,
                     failureIcon == LoadingStatusIcon.Warning
-                        ? "Popular songs aren't available right now."
-                        : "Couldn't load popular songs right now.",
+                        ? Loc.Get("PopularSongsArentAvailableRightNow")
+                        : Loc.Get("CouldntLoadPopularSongsRightNow"),
                     failureIcon,
                     cacheKey,
                     artistInfo);
@@ -246,7 +246,7 @@ public partial class MusicInfoPanel
             return;
         }
 
-        AddSection(_artistTopSongsSlot, "Top songs");
+        AddSection(_artistTopSongsSlot, Loc.Get("TopSongs"));
         for (var i = 0; i < Math.Min(songs.Count, ArtistGalleryMaxItems); i++)
         {
             AddArtistTopSongRow(_artistTopSongsSlot, i + 1, songs[i]);
@@ -365,17 +365,17 @@ public partial class MusicInfoPanel
         {
             if (isLoading)
             {
-                AddSection(_artistAlbumsSlot, "Albums");
-                _artistAlbumsSlot.Children.Add(BusyWheelImage.CreateLoadingCard("Loading albums..."));
+                AddSection(_artistAlbumsSlot, Loc.Get("Albums"));
+                _artistAlbumsSlot.Children.Add(BusyWheelImage.CreateLoadingCard(Loc.Get("LoadingAlbums")));
             }
             else if (failureIcon != LoadingStatusIcon.None)
             {
-                AddSection(_artistAlbumsSlot, "Albums");
+                AddSection(_artistAlbumsSlot, Loc.Get("Albums"));
                 AddArtistCatalogStatusCard(
                     _artistAlbumsSlot,
                     failureIcon == LoadingStatusIcon.Warning
-                        ? "Albums aren't available right now."
-                        : "Couldn't load albums right now.",
+                        ? Loc.Get("AlbumsArentAvailableRightNow")
+                        : Loc.Get("CouldntLoadAlbumsRightNow"),
                     failureIcon,
                     cacheKey,
                     artistInfo);
@@ -455,7 +455,7 @@ public partial class MusicInfoPanel
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 12
         };
-        var retryLink = new Hyperlink(new Run("Try again"))
+        var retryLink = new Hyperlink(new Run(Loc.Get("TryAgain")))
         {
             Foreground = LinkBrush,
             TextDecorations = null,
@@ -519,7 +519,7 @@ public partial class MusicInfoPanel
             Foreground = Brushes.White,
             Effect = SectionHeaderShadow,
             VerticalAlignment = VerticalAlignment.Center,
-            Text = "Albums"
+            Text = Loc.Get("Albums")
         });
 
         var switcher = new StackPanel
@@ -527,9 +527,9 @@ public partial class MusicInfoPanel
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center
         };
-        switcher.Children.Add(CreateAlbumSortLink("Most popular", ArtistAlbumSortOrder.Popular, cacheKey, artistInfo, isFirst: true));
-        switcher.Children.Add(CreateAlbumSortLink("Most recent", ArtistAlbumSortOrder.Recent, cacheKey, artistInfo, isFirst: false));
-        switcher.Children.Add(CreateAlbumSortLink("Oldest", ArtistAlbumSortOrder.Oldest, cacheKey, artistInfo, isFirst: false));
+        switcher.Children.Add(CreateAlbumSortLink(Loc.Get("MostPopular"), ArtistAlbumSortOrder.Popular, cacheKey, artistInfo, isFirst: true));
+        switcher.Children.Add(CreateAlbumSortLink(Loc.Get("MostRecent"), ArtistAlbumSortOrder.Recent, cacheKey, artistInfo, isFirst: false));
+        switcher.Children.Add(CreateAlbumSortLink(Loc.Get("Oldest"), ArtistAlbumSortOrder.Oldest, cacheKey, artistInfo, isFirst: false));
 
         Grid.SetColumn(switcher, 1);
         headerRow.Children.Add(switcher);

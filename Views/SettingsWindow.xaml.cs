@@ -195,6 +195,8 @@ public partial class SettingsWindow : Window
         UsernameBox.Text = settings.LastFm.Username;
         PasswordBox.Password = settings.LastFm.Password;
         ScrobbleCheckBox.IsChecked = settings.LastFm.ScrobblingEnabled;
+        LanguageComboBox.ItemsSource = Loc.Languages;
+        LanguageComboBox.SelectedValue = Loc.Resolve(settings.Language);
         CloseToTrayCheckBox.IsChecked = settings.Behavior.CloseToTray;
         EnableNotificationsCheckBox.IsChecked = settings.Behavior.EnableNotifications;
         StartWithWindowsCheckBox.IsChecked = settings.Behavior.StartWithWindows;
@@ -319,7 +321,7 @@ public partial class SettingsWindow : Window
         }
         else if (selectedItem == ScrobblingCategoryItem)
         {
-            SettingsTitleText.Text = "Scrobbling";
+            SettingsTitleText.Text = Loc.Get("Scrobbling");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/instrumental.ico", 16);
             if (IsLoaded)
             {
@@ -338,23 +340,23 @@ public partial class SettingsWindow : Window
         }
         else if (selectedItem == SourcesCategoryItem)
         {
-            SettingsTitleText.Text = "Sources";
+            SettingsTitleText.Text = Loc.Get("Sources");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/ico.ico", 16);
             _ = RefreshMediaSourcesListAsync();
         }
         else if (selectedItem == BehaviorCategoryItem)
         {
-            SettingsTitleText.Text = "Behavior";
+            SettingsTitleText.Text = Loc.Get("Behavior");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
         }
         else if (selectedItem == AppearanceCategoryItem)
         {
-            SettingsTitleText.Text = "Appearance";
+            SettingsTitleText.Text = Loc.Get("Appearance");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/appearance.ico", 16);
         }
         else if (selectedItem == SocialCategoryItem)
         {
-            SettingsTitleText.Text = "Social";
+            SettingsTitleText.Text = Loc.Get("Social");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/globe.ico", 16);
             if (IsLoaded)
             {
@@ -363,13 +365,13 @@ public partial class SettingsWindow : Window
         }
         else if (selectedItem == CacheCategoryItem)
         {
-            SettingsTitleText.Text = "Cache";
+            SettingsTitleText.Text = Loc.Get("Cache");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/save.ico", 16);
             _ = RefreshCacheStatsAsync();
         }
         else if (selectedItem == HistoryCategoryItem)
         {
-            SettingsTitleText.Text = "Playback History";
+            SettingsTitleText.Text = Loc.Get("PlaybackHistory");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
             LoadHistory();
         }
@@ -653,8 +655,8 @@ public partial class SettingsWindow : Window
             {
                 SetLastFmStatus(
                     settings.LastFm.ScrobblingEnabled
-                        ? "Checking Last.fm account and scrobbling access..."
-                        : "Checking Last.fm API key and username...",
+                        ? Loc.Get("CheckingLastFmAccountAndScrobblingAccess")
+                        : Loc.Get("CheckingLastFmAPIKeyAndUsername"),
                     isWarning: false);
                 var validation = await _lastFmService.ValidateCredentialsAsync(settings.LastFm);
                 if (!validation.IsSuccess)
@@ -662,7 +664,7 @@ public partial class SettingsWindow : Window
                     SetLastFmStatus(validation.Message, isWarning: true);
                     AppDialogWindow.ShowWarning(
                         this,
-                        "Last.fm check failed",
+                        Loc.Get("LastFmCheckFailed"),
                         validation.Message);
                     return false;
                 }
@@ -696,8 +698,8 @@ public partial class SettingsWindow : Window
             {
                 AppDialogWindow.ShowConfirmation(
                     this,
-                    "Settings saved",
-                    "Your settings were saved successfully.");
+                    Loc.Get("SettingsSaved"),
+                    Loc.Get("YourSettingsWereSavedSuccessfully"));
             }
             return true;
         }
@@ -705,7 +707,7 @@ public partial class SettingsWindow : Window
         {
             AppDialogWindow.ShowError(
                 this,
-                "Could not save settings",
+                Loc.Get("CouldNotSaveSettings"),
                 ex.Message);
             return false;
         }
@@ -720,6 +722,7 @@ public partial class SettingsWindow : Window
     {
         return new AppSettings
         {
+            Language = LanguageComboBox.SelectedValue as string ?? "en",
             LastFm = new LastFmCredentials
             {
                 Enabled = EnableLastFmCheckBox.IsChecked == true,
@@ -834,8 +837,8 @@ public partial class SettingsWindow : Window
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Add app",
-            Filter = "Applications (*.exe)|*.exe",
+            Title = Loc.Get("AddAppTitle"),
+            Filter = Loc.Get("Applications") + " (*.exe)|*.exe",
             CheckFileExists = true,
             Multiselect = true
         };
@@ -872,8 +875,8 @@ public partial class SettingsWindow : Window
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Choose a media app",
-                "Mystral does not play media itself. Choose a media player or browser instead.");
+                Loc.Get("ChooseAMediaApp"),
+                Loc.Get("MystralDoesNotPlayMediaItselfChoose"));
             return;
         }
 
@@ -995,8 +998,8 @@ public partial class SettingsWindow : Window
         SelectedSourcesCountText.Text = count switch
         {
             0 => string.Empty,
-            1 => "1 selected",
-            _ => $"{count} selected"
+            1 => Loc.Get("Count1Selected"),
+            _ => Loc.Get("Selected", count)
         };
     }
 
@@ -1004,25 +1007,25 @@ public partial class SettingsWindow : Window
     {
         if (LockToSelectedAppsRadio.IsChecked != true)
         {
-            SetMediaSourcesStatus("Mystral listens to any active media app.", isWarning: false);
+            SetMediaSourcesStatus(Loc.Get("MystralListensToAnyActiveMediaApp"), isWarning: false);
             return;
         }
 
         var count = _selectedSourceRules.Count;
         if (count == 0)
         {
-            SetMediaSourcesStatus("Select at least one app before saving.", isWarning: true);
+            SetMediaSourcesStatus(Loc.Get("SelectAtLeastOneAppBeforeSaving"), isWarning: true);
             return;
         }
 
         if (count == 1)
         {
             var only = _selectedSourceRules.Values.First();
-            SetMediaSourcesStatus($"Mystral will only listen to {only.DisplayName}.", isWarning: false);
+            SetMediaSourcesStatus(Loc.Get("MystralWillOnlyListenTo", only.DisplayName), isWarning: false);
             return;
         }
 
-        SetMediaSourcesStatus($"Mystral will only listen to {count} selected apps.", isWarning: false);
+        SetMediaSourcesStatus(Loc.Get("MystralWillOnlyListenToSelectedApps", count), isWarning: false);
     }
 
     private void SetMediaSourcesStatus(string message, bool isWarning)
@@ -1178,7 +1181,7 @@ public partial class SettingsWindow : Window
             ScrobblingEmptyProfileFrame.SetProfile(SocialProfilePresence.Offline, placeholder, animate: false);
             var stateMessage = _listenBrainzService.State.Message;
             ScrobblingMessageText.Text = string.IsNullOrWhiteSpace(stateMessage)
-                ? "No server connected"
+                ? Loc.Get("NoServerConnected")
                 : stateMessage;
             return;
         }
@@ -1215,14 +1218,14 @@ public partial class SettingsWindow : Window
             if (connection.IsOffline)
             {
                 row.CountText.Text = connection.WaitingCount > 0
-                    ? $"Offline \u2022 {connection.WaitingCount:N0} play{(connection.WaitingCount == 1 ? "" : "s")} waiting"
-                    : "Offline \u2022 checking automatically";
+                    ? Loc.Get("OfflinePending", connection.WaitingCount)
+                    : Loc.Get("OfflineCheckingAutomatically");
                 row.CountText.ToolTip = string.IsNullOrWhiteSpace(connection.Message) ? null : connection.Message;
             }
             else
             {
-                row.CountText.Text = $"{connection.PlaysSent:N0} play{(connection.PlaysSent == 1 ? "" : "s")} sent"
-                    + (connection.WaitingCount > 0 ? $", {connection.WaitingCount:N0} waiting" : string.Empty);
+                row.CountText.Text = Loc.Get("PlaysSent", connection.PlaysSent)
+                    + (connection.WaitingCount > 0 ? Loc.Get("Waiting", connection.WaitingCount) : string.Empty);
                 row.CountText.ToolTip = null;
             }
 
@@ -1284,11 +1287,11 @@ public partial class SettingsWindow : Window
 
         var sendPlaysCheckBox = new CheckBox
         {
-            Content = "Send what I play",
+            Content = Loc.Get("SendWhatIPlay"),
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        var disconnectLink = new Hyperlink(new Run("disconnect"));
+        var disconnectLink = new Hyperlink(new Run(Loc.Get("Disconnect")));
         disconnectLink.Click += (_, _) => DisconnectScrobblingServer(connectionId);
         var disconnectBlock = new TextBlock(disconnectLink)
         {
@@ -1410,13 +1413,13 @@ public partial class SettingsWindow : Window
 
         if (!ListenBrainzClient.TryNormalizeServer(ScrobblingServerBox.Text, out _, out var serverError))
         {
-            AppDialogWindow.ShowWarning(this, "Couldn't connect", serverError);
+            AppDialogWindow.ShowWarning(this, Loc.Get("ConnectionFailed"), serverError);
             return;
         }
 
         if (string.IsNullOrWhiteSpace(ScrobblingTokenBox.Password))
         {
-            AppDialogWindow.ShowWarning(this, "Couldn't connect", "Paste the token the server gave you.");
+            AppDialogWindow.ShowWarning(this, Loc.Get("ConnectionFailed"), Loc.Get("PasteTheTokenTheServerGaveYou"));
             return;
         }
 
@@ -1431,11 +1434,11 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex) when (ex is ListenBrainzUnavailableException or ListenBrainzUnauthorizedException or ListenBrainzRefusedException)
         {
-            AppDialogWindow.ShowWarning(this, "Couldn't connect", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("ConnectionFailed"), ex.Message);
         }
         catch (Exception ex)
         {
-            AppDialogWindow.ShowWarning(this, "Couldn't connect", "Mystral couldn't keep the token: " + ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("ConnectionFailed"), Loc.Get("TokenStorageFailure") + ex.Message);
         }
         finally
         {
@@ -1453,9 +1456,9 @@ public partial class SettingsWindow : Window
         }
 
         var waiting = state.WaitingCount;
-        var question = $"Stop sending your plays to {state.Host} ({state.UserName})?"
-            + (waiting > 0 ? $" The {waiting:N0} play{(waiting == 1 ? "" : "s")} still waiting to be sent will be dropped." : string.Empty);
-        if (AppDialogWindow.ShowQuestion(this, "Disconnect", question) != MessageBoxResult.Yes)
+        var question = Loc.Get("StopSendingYourPlaysTo", state.Host, state.UserName)
+            + (waiting > 0 ? " " + Loc.Get("DropPlays", waiting) : string.Empty);
+        if (AppDialogWindow.ShowQuestion(this, Loc.Get("DisconnectTitle"), question) != MessageBoxResult.Yes)
         {
             return;
         }
@@ -1588,7 +1591,7 @@ public partial class SettingsWindow : Window
             System.Windows.Media.Imaging.BitmapCacheOption.None);
         if (decoder.Frames.Count == 0)
         {
-            throw new InvalidDataException("The picture is empty.");
+            throw new InvalidDataException(Loc.Get("ThePictureIsEmpty"));
         }
 
         var width = decoder.Frames[0].PixelWidth;
@@ -1597,7 +1600,7 @@ public partial class SettingsWindow : Window
             || Math.Max(width, height) > ScrobblingPictureSourceLimit
             || (long)width * height > ScrobblingPicturePixelLimit)
         {
-            throw new InvalidDataException("The picture is too large.");
+            throw new InvalidDataException(Loc.Get("ThePictureIsTooLarge"));
         }
 
         using var stream = new MemoryStream(bytes, writable: false);
@@ -1664,7 +1667,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            AppDialogWindow.ShowWarning(this, "Could not open globe", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotOpenGlobe"), ex.Message);
         }
     }
 
@@ -1685,8 +1688,8 @@ public partial class SettingsWindow : Window
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Checking globe link",
-                "Mystral is still checking the saved globe link. Wait a moment and try again.");
+                Loc.Get("CheckingGlobeLink"),
+                Loc.Get("MystralIsStillCheckingTheSavedGlobe"));
             return;
         }
 
@@ -1694,7 +1697,7 @@ public partial class SettingsWindow : Window
         var transitionId = ++_socialSignInTransitionId;
         using var cancellation = new CancellationTokenSource();
         _socialSignInCancellation = cancellation;
-        SocialSigningInText.Text = "Waiting for globe approval...";
+        SocialSigningInText.Text = Loc.Get("WaitingForGlobeApproval");
         SetSocialSigningInState(true);
         SetGlobeApprovalPending(true);
 
@@ -1725,8 +1728,8 @@ public partial class SettingsWindow : Window
             SetSocialSigningInState(false);
             AppDialogWindow.ShowConfirmationWithBadge(
                 this,
-                "globe account linked",
-                "Your globe account is now linked to Mystral.",
+                Loc.Get("GlobeAccountLinked"),
+                Loc.Get("YourGlobeAccountIsNowLinkedTo"),
                 "Resources/user.ico",
                 "Resources/checkmark.ico");
         }
@@ -1742,8 +1745,8 @@ public partial class SettingsWindow : Window
                 SetSocialSigningInState(false);
                 AppDialogWindow.ShowError(
                     this,
-                    "Link canceled",
-                    "The globe account link was canceled.");
+                    Loc.Get("LinkCanceled"),
+                    Loc.Get("TheGlobeAccountLinkWasCanceled"));
             }
         }
         catch (Exception ex)
@@ -1752,7 +1755,7 @@ public partial class SettingsWindow : Window
             if (IsLoaded)
             {
                 SetSocialSigningInState(false);
-                AppDialogWindow.ShowError(this, "Could not link globe", ex.Message);
+                AppDialogWindow.ShowError(this, Loc.Get("CouldNotLinkGlobe"), ex.Message);
             }
         }
         finally
@@ -1817,13 +1820,13 @@ public partial class SettingsWindow : Window
 
         if (AppDialogWindow.ShowQuestion(
                 this,
-                "Unlink globe account",
-                "Are you sure you want to unlink your account?") != MessageBoxResult.Yes)
+                Loc.Get("UnlinkGlobeAccount"),
+                Loc.Get("AreYouSureYouWantToUnlink")) != MessageBoxResult.Yes)
         {
             return;
         }
 
-        SocialSigningInText.Text = "Unlinking from globe...";
+        SocialSigningInText.Text = Loc.Get("UnlinkingFromGlobe");
         SetSocialSigningInState(true);
         try
         {
@@ -1838,15 +1841,15 @@ public partial class SettingsWindow : Window
             SetSocialSigningInState(false);
             AppDialogWindow.ShowConfirmationWithBadge(
                 this,
-                "Account unlinked",
-                "Your account was unlinked successfully.",
+                Loc.Get("AccountUnlinked"),
+                Loc.Get("YourAccountWasUnlinkedSuccessfully"),
                 "Resources/user.ico",
                 "Resources/cross.ico");
         }
         catch (Exception ex)
         {
             SetSocialSigningInState(false);
-            AppDialogWindow.ShowError(this, "Could not unlink globe", ex.Message);
+            AppDialogWindow.ShowError(this, Loc.Get("CouldNotUnlinkGlobe"), ex.Message);
         }
         finally
         {
@@ -1891,8 +1894,8 @@ public partial class SettingsWindow : Window
     {
         AppDialogWindow.ShowWarning(
             this,
-            "globe account already linked",
-            "Unlink your current globe account before linking another one.");
+            Loc.Get("GlobeAlreadyLinked"),
+            Loc.Get("UnlinkYourCurrentGlobeAccountBeforeLinking"));
     }
 
     private void StartSocialSignInAnimation()
@@ -2048,7 +2051,7 @@ public partial class SettingsWindow : Window
             response.EnsureSuccessStatusCode();
             if (response.Content.Headers.ContentLength is > MaximumSocialAvatarDownloadBytes)
             {
-                throw new InvalidDataException("The globe profile image is too large.");
+                throw new InvalidDataException(Loc.Get("TheGlobeProfileImageIsTooLarge"));
             }
 
             var bytes = await ReadSocialAvatarBytesAsync(response.Content, timeout.Token);
@@ -2130,14 +2133,14 @@ public partial class SettingsWindow : Window
             System.Windows.Media.Imaging.BitmapCacheOption.None);
         if (decoder.Frames.Count == 0)
         {
-            throw new InvalidDataException("The globe profile image is invalid.");
+            throw new InvalidDataException(Loc.Get("TheGlobeProfileImageIsInvalid"));
         }
 
         var sourceWidth = decoder.Frames[0].PixelWidth;
         var sourceHeight = decoder.Frames[0].PixelHeight;
         if (!AreSocialAvatarDimensionsSafe(sourceWidth, sourceHeight))
         {
-            throw new InvalidDataException("The globe profile image dimensions are not supported.");
+            throw new InvalidDataException(Loc.Get("TheGlobeProfileImageDimensionsAreNot"));
         }
 
         using var stream = new MemoryStream(bytes, writable: false);
@@ -2159,7 +2162,7 @@ public partial class SettingsWindow : Window
             || image.PixelWidth > SocialAvatarDecodeDimension
             || image.PixelHeight > SocialAvatarDecodeDimension)
         {
-            throw new InvalidDataException("The globe profile image is invalid.");
+            throw new InvalidDataException(Loc.Get("TheGlobeProfileImageIsInvalid"));
         }
 
         image.Freeze();
@@ -2197,7 +2200,7 @@ public partial class SettingsWindow : Window
 
             if (output.Length + read > MaximumSocialAvatarDownloadBytes)
             {
-                throw new InvalidDataException("The globe profile image is too large.");
+                throw new InvalidDataException(Loc.Get("TheGlobeProfileImageIsTooLarge"));
             }
 
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
@@ -2220,22 +2223,22 @@ public partial class SettingsWindow : Window
             && !_isSocialSigningIn;
         SendPlaysToGlobeCheckBox.IsEnabled = _isSocialAccountLinked && !_isSocialSigningIn;
         AutomaticallyShareBurnsCheckBox.ToolTip = _isSocialAccountLinked && !_isSocialSharingAvailable
-            ? "Sharing will be available when globe reconnects."
+            ? Loc.Get("SharingWillBeAvailableWhenGlobeReconnects")
             : null;
         var isGlobeOffline = _globeConnectionService.State.IsOffline;
         UnlinkSocialAccountLink.IsEnabled = _isSocialAccountLinked && !isGlobeOffline;
         UnlinkSocialAccountLink.ToolTip = isGlobeOffline
-            ? "Unlinking will be available when globe reconnects."
+            ? Loc.Get("UnlinkingWillBeAvailableWhenGlobeReconnects")
             : null;
         var profile = _socialProfile;
         SocialUsernameText.Text = profile?.DisplayUsername
-            ?? (_isSocialAccountLinked ? "globe unavailable" : string.Empty);
+            ?? (_isSocialAccountLinked ? Loc.Get("GlobeUnavailable") : string.Empty);
         SocialDisplayNameText.Text = profile?.DisplayName
-            ?? (_isSocialAccountLinked ? "Account linked" : string.Empty);
+            ?? (_isSocialAccountLinked ? Loc.Get("AccountLinked") : string.Empty);
         var cdCount = profile?.CdCount ?? 0;
         SocialCdCountText.Text = profile is null && _isSocialAccountLinked
-            ? "Account details will refresh when globe reconnects."
-            : $"{cdCount} {(cdCount == 1 ? "CD" : "CDs")} burned total";
+            ? Loc.Get("AccountDetailsWillRefreshWhenGlobeReconnects")
+            : Loc.Get("BurnedTotal", cdCount);
         // The frame reflects reachability and scrobbling state: an unreachable
         // globe settles into offline, while linked + paused scrobbling shows DND.
         UpdateSocialProfileFrame(animate);
@@ -2340,8 +2343,8 @@ public partial class SettingsWindow : Window
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "globe approval pending",
-                "Finish or cancel the globe approval before closing Mystral.");
+                Loc.Get("GlobeApprovalPending"),
+                Loc.Get("FinishOrCancelTheGlobeApprovalBefore"));
         }
         finally
         {
@@ -2383,8 +2386,8 @@ public partial class SettingsWindow : Window
         {
             var result = AppDialogWindow.ShowQuestion(
                 this,
-                "Unsaved changes",
-                "Save your settings before closing?");
+                Loc.Get("UnsavedChanges"),
+                Loc.Get("SaveYourSettingsBeforeClosing"));
 
             if (result == MessageBoxResult.Cancel)
             {
@@ -2421,14 +2424,14 @@ public partial class SettingsWindow : Window
         var credentials = CreateSettingsFromFields().LastFm;
         if (!credentials.Enabled)
         {
-            SetLastFmStatus("Last.fm disabled.", isWarning: false);
+            SetLastFmStatus(Loc.Get("LastFmDisabled"), isWarning: false);
             return;
         }
 
         if (credentials.IsConfigured && _lastFmService.IsKeyRefusedFor(credentials.ApiKey))
         {
             SetLastFmStatus(
-                $"{LastFmService.KeyRefusedMessage} Check it, or turn Last.fm off.",
+                Loc.Get("CheckItOrTurnLastFmOff", LastFmService.KeyRefusedMessage),
                 isWarning: true);
             return;
         }
@@ -2437,16 +2440,16 @@ public partial class SettingsWindow : Window
         {
             SetLastFmStatus(
                 credentials.ScrobblingEnabled
-                    ? "Last.fm account and scrobbling access will be checked when saved."
-                    : "Last.fm API key and username will be checked when saved.",
+                    ? Loc.Get("LastFmAccountAndScrobblingAccessWill")
+                    : Loc.Get("LastFmAPIKeyAndUsernameWill"),
                 isWarning: false);
             return;
         }
 
         SetLastFmStatus(
             credentials.ScrobblingEnabled && credentials.HasViewerCredentials
-                ? "Scrobbling also needs the API secret and password."
-                : "Last.fm needs an API key and username before it can be enabled.",
+                ? Loc.Get("ScrobblingAlsoNeedsTheAPISecretAnd")
+                : Loc.Get("LastFmNeedsAnAPIKeyAnd"),
             isWarning: true);
     }
 
@@ -2489,7 +2492,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            AppDialogWindow.ShowWarning(this, "Could not open browser", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotOpenBrowser"), ex.Message);
         }
     }
 
@@ -2500,14 +2503,14 @@ public partial class SettingsWindow : Window
 
         if (!draft.Enabled)
         {
-            SetDiscordStatus("Discord Rich Presence is off.", isWarning: false);
+            SetDiscordStatus(Loc.Get("DiscordRichPresenceIsOff"), isWarning: false);
             return;
         }
 
         if (!draft.HasValidApplicationId)
         {
             SetDiscordStatus(
-                "Enter a valid Discord Application ID (17\u201320 digits) before enabling Rich Presence.",
+                Loc.Get("DiscordIdRequired"),
                 isWarning: true);
             return;
         }
@@ -2515,7 +2518,7 @@ public partial class SettingsWindow : Window
         if (draft != saved)
         {
             SetDiscordStatus(
-                "Save settings to connect to Discord with this Application ID.",
+                Loc.Get("SaveSettingsToConnectToDiscordWith"),
                 isWarning: false);
             return;
         }
@@ -2545,15 +2548,15 @@ public partial class SettingsWindow : Window
         var settings = CreateSettingsFromFields();
         SaveButton.IsEnabled = _hasUnsavedChanges && !_isSaving && CanSave(settings);
         DirtyStatusText.Text = _isSaving
-            ? "Saving..."
+            ? Loc.Get("Saving")
             : _hasUnsavedChanges
                 ? CanSave(settings)
-                    ? "Unsaved changes"
+                    ? Loc.Get("UnsavedChanges")
                     : !settings.DiscordRichPresence.IsValid
-                        ? "Enter a valid Discord App ID"
+                        ? Loc.Get("EnterAValidDiscordAppID")
                         : !settings.MediaSource.IsValid
-                            ? "Select at least one app"
-                            : "Complete required fields"
+                            ? Loc.Get("SelectAtLeastOneApp")
+                            : Loc.Get("CompleteRequiredFields")
                 : string.Empty;
     }
 
@@ -2605,7 +2608,7 @@ public partial class SettingsWindow : Window
         if (sourceButton is not null)
         {
             sourceButton.IsEnabled = false;
-            sourceButton.Content = "Checking...";
+            sourceButton.Content = Loc.Get("Checking");
         }
 
         try
@@ -2623,28 +2626,28 @@ public partial class SettingsWindow : Window
 
             if (string.IsNullOrWhiteSpace(tag))
             {
-                throw new InvalidOperationException("GitHub release did not include a tag name.");
+                throw new InvalidOperationException(Loc.Get("GitHubReleaseDidNotIncludeATag"));
             }
 
             if (!IsNewerRelease(tag, AppMetadata.Version))
             {
                 if (showNoUpdateMessage)
                 {
-                    AppDialogWindow.ShowInformation(owner, "No updates found", $"Mystral {AppMetadata.Version} is up to date.");
+                    AppDialogWindow.ShowInformation(owner, Loc.Get("NoUpdatesFound"), Loc.Get("MystralIsUpToDate", AppMetadata.Version));
                 }
                 return;
             }
 
             var latestVersion = tag.Trim().TrimStart('v', 'V');
             var (installerName, installerUrl) = FindInstallerAsset(root);
-            if (AppDialogWindow.ShowQuestion(owner, "Update available", $"Mystral {latestVersion} is available. Download and run the installer? Mystral will close.") != MessageBoxResult.Yes)
+            if (AppDialogWindow.ShowQuestion(owner, Loc.Get("UpdateAvailable"), Loc.Get("MystralIsAvailableDownloadAndRunThe", latestVersion)) != MessageBoxResult.Yes)
             {
                 return;
             }
 
             if (sourceButton is not null)
             {
-                sourceButton.Content = "Downloading...";
+                sourceButton.Content = Loc.Get("Downloading");
             }
 
             string? installerPath = null;
@@ -2654,8 +2657,8 @@ public partial class SettingsWindow : Window
                 Exception? downloadError = null;
                 var activeProgressWindow = new OperationProgressWindow(
                     owner,
-                    "Downloading update",
-                    "Downloading update",
+                    Loc.Get("DownloadingUpdate"),
+                    Loc.Get("DownloadingUpdate"),
                     $"Mystral {latestVersion}",
                     isIndeterminate: false,
                     downloadCancellation.Cancel,
@@ -2689,8 +2692,8 @@ public partial class SettingsWindow : Window
                     DeleteDownloadedInstaller(installerPath);
                     AppDialogWindow.ShowInformation(
                         owner,
-                        "Update canceled",
-                        "The update download was canceled successfully. The installer was not launched, and Mystral was not changed.");
+                        Loc.Get("UpdateCanceled"),
+                        Loc.Get("UpdateCanceledDetails"));
                     return;
                 }
 
@@ -2700,11 +2703,11 @@ public partial class SettingsWindow : Window
                     break;
                 }
 
-                downloadError ??= new IOException("The update download ended without producing an installer.");
+                downloadError ??= new IOException(Loc.Get("TheUpdateDownloadEndedWithoutProducingAn"));
                 var retry = AppDialogWindow.ShowRetryCancel(
                     owner,
-                    "Update download failed",
-                    $"Mystral couldn't download version {latestVersion}.\n\nCause: {DescribeUpdateDownloadFailure(downloadError)}\n\nCheck your connection, then choose Retry to try again.");
+                    Loc.Get("UpdateDownloadFailed"),
+                    Loc.Get("UpdateDownloadFailure", latestVersion, DescribeUpdateDownloadFailure(downloadError)));
                 if (retry != MessageBoxResult.Yes)
                 {
                     return;
@@ -2713,12 +2716,12 @@ public partial class SettingsWindow : Window
 
             if (sourceButton is not null)
             {
-                sourceButton.Content = "Launching...";
+                sourceButton.Content = Loc.Get("Launching");
             }
 
             if (Process.Start(new ProcessStartInfo { FileName = installerPath, UseShellExecute = true }) is null)
             {
-                throw new InvalidOperationException("Windows did not start the installer.");
+                throw new InvalidOperationException(Loc.Get("WindowsDidNotStartTheInstaller"));
             }
 
             Application.Current.Shutdown();
@@ -2730,7 +2733,7 @@ public partial class SettingsWindow : Window
         {
             if (showErrors)
             {
-                AppDialogWindow.ShowWarning(owner, "Update check failed", $"Could not check GitHub releases: {ex.Message}");
+                AppDialogWindow.ShowWarning(owner, Loc.Get("UpdateCheckFailed"), Loc.Get("CouldNotCheckGitHubReleases", ex.Message));
             }
         }
         finally
@@ -2757,13 +2760,13 @@ public partial class SettingsWindow : Window
             var url = asset.GetProperty("browser_download_url").GetString();
             if (string.IsNullOrWhiteSpace(url))
             {
-                throw new InvalidOperationException("GitHub release installer did not include a download URL.");
+                throw new InvalidOperationException(Loc.Get("GitHubReleaseInstallerDidNotIncludeA"));
             }
 
             return (name, url);
         }
 
-        throw new InvalidOperationException("No win-x64 installer was attached to the latest GitHub release.");
+        throw new InvalidOperationException(Loc.Get("NoWinX64InstallerWasAttachedTo"));
     }
 
     internal static async Task<string> DownloadInstallerAsync(HttpClient client, string url, string assetName, Action<long, long?> progress, CancellationToken cancellationToken)
@@ -2771,12 +2774,12 @@ public partial class SettingsWindow : Window
         var fileName = Path.GetFileName(assetName);
         if (string.IsNullOrWhiteSpace(fileName))
         {
-            throw new InvalidOperationException("GitHub release installer had an invalid file name.");
+            throw new InvalidOperationException(Loc.Get("GitHubReleaseInstallerHadAnInvalidFile"));
         }
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
         {
-            throw new InvalidOperationException("GitHub release installer URL was not HTTPS.");
+            throw new InvalidOperationException(Loc.Get("GitHubReleaseInstallerURLWasNotHTTPS"));
         }
 
         using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -2802,12 +2805,12 @@ public partial class SettingsWindow : Window
 
             if (downloadedBytes == 0)
             {
-                throw new IOException("The update server returned an empty installer.");
+                throw new IOException(Loc.Get("TheUpdateServerReturnedAnEmptyInstaller"));
             }
 
             if (totalBytes is > 0 && downloadedBytes != totalBytes.Value)
             {
-                throw new IOException("The connection closed before the installer finished downloading.");
+                throw new IOException(Loc.Get("TheConnectionClosedBeforeTheInstallerFinished"));
             }
 
             progress(downloadedBytes, totalBytes ?? downloadedBytes);
@@ -2831,7 +2834,7 @@ public partial class SettingsWindow : Window
     {
         if (exception is TaskCanceledException)
         {
-            return "The download timed out.";
+            return Loc.Get("TheDownloadTimedOut");
         }
 
         var cause = exception;
@@ -2842,11 +2845,11 @@ public partial class SettingsWindow : Window
 
         if (cause is TaskCanceledException)
         {
-            return "The download timed out.";
+            return Loc.Get("TheDownloadTimedOut");
         }
 
         return string.IsNullOrWhiteSpace(cause.Message)
-            ? "The connection was interrupted before the download completed."
+            ? Loc.Get("TheConnectionWasInterruptedBeforeTheDownload")
             : cause.Message.Trim();
     }
 
@@ -2870,8 +2873,8 @@ public partial class SettingsWindow : Window
     {
         var result = AppDialogWindow.ShowQuestion(
             this,
-            "Clear history",
-            "Are you sure you want to delete all scrobble history? This action cannot be undone.");
+            Loc.Get("ClearHistoryTitle"),
+            Loc.Get("ClearHistoryPrompt"));
 
         if (result == MessageBoxResult.Yes)
         {
@@ -2880,15 +2883,15 @@ public partial class SettingsWindow : Window
                 LoadHistory();
                 AppDialogWindow.ShowInformation(
                     this,
-                    "History cleared",
-                    "Playback history has been successfully cleared.");
+                    Loc.Get("HistoryCleared"),
+                    Loc.Get("PlaybackHistoryHasBeenSuccessfullyCleared"));
             }
             else
             {
                 AppDialogWindow.ShowError(
                     this,
-                    "Error clearing history",
-                    "Failed to clear playback history.");
+                    Loc.Get("ErrorClearingHistory"),
+                    Loc.Get("FailedToClearPlaybackHistory"));
             }
         }
     }
@@ -2909,8 +2912,8 @@ public partial class SettingsWindow : Window
 
                     var result = AppDialogWindow.ShowQuestion(
                         this,
-                        "Delete items",
-                        $"Are you sure you want to delete the {selectedRecords.Count} selected items?");
+                        Loc.Get("DeleteItems"),
+                        Loc.Get("DeleteItemsPrompt", selectedRecords.Count));
 
                     if (result == MessageBoxResult.Yes)
                     {
@@ -2922,8 +2925,8 @@ public partial class SettingsWindow : Window
                 {
                     var result = AppDialogWindow.ShowQuestion(
                         this,
-                        "Delete item",
-                        $"Are you sure you want to delete this scrobble: \"{record.Title}\"?");
+                        Loc.Get("DeleteItem"),
+                        Loc.Get("DeleteScrobblePrompt", record.Title));
 
                     if (result == MessageBoxResult.Yes)
                     {
@@ -2939,7 +2942,7 @@ public partial class SettingsWindow : Window
     {
         var sfd = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "CSV Files (*.csv)|*.csv",
+            Filter = Loc.Get("CsvFiles") + " (*.csv)|*.csv",
             FileName = "mystral_scrobbles.csv"
         };
 
@@ -2961,13 +2964,13 @@ public partial class SettingsWindow : Window
                 System.IO.File.WriteAllText(sfd.FileName, sb.ToString(), System.Text.Encoding.UTF8);
                 AppDialogWindow.ShowConfirmationWithIcon(
                     this,
-                    "Export complete",
-                    "Playback history exported successfully!",
+                    Loc.Get("ExportComplete"),
+                    Loc.Get("PlaybackHistoryExportedSuccessfully"),
                     "Resources/csv.ico");
             }
             catch (Exception ex)
             {
-                AppDialogWindow.ShowWarning(this, "Export failed", $"Failed to export history: {ex.Message}");
+                AppDialogWindow.ShowWarning(this, Loc.Get("ExportFailed"), Loc.Get("FailedToExportHistory", ex.Message));
             }
         }
     }
@@ -3017,8 +3020,8 @@ public partial class SettingsWindow : Window
         {
             var label = preset switch
             {
-                AssetCacheSettings.UnlimitedMaxSizeMegabytes => "Unlimited",
-                AssetCacheSettings.DefaultMaxSizeMegabytes => "250 MB (default)",
+                AssetCacheSettings.UnlimitedMaxSizeMegabytes => Loc.Get("Unlimited"),
+                AssetCacheSettings.DefaultMaxSizeMegabytes => Loc.Get("DefaultCacheLimit"),
                 1024 => "1 GB",
                 >= 1024 when preset % 1024 == 0 => $"{preset / 1024} GB",
                 _ => $"{preset} MB"
@@ -3074,6 +3077,19 @@ public partial class SettingsWindow : Window
         await RefreshCacheStatsAsync();
     }
 
+    private void OpenTranslations_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Loc.PrepareUserDirectory();
+            Process.Start(new ProcessStartInfo(Loc.UserDirectory) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotOpenFolder"), ex.Message);
+        }
+    }
+
     private void OpenCacheFolderButton_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -3090,8 +3106,8 @@ public partial class SettingsWindow : Window
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Could not open folder",
-                $"Could not open the cache folder: {ex.Message}");
+                Loc.Get("CouldNotOpenFolder"),
+                Loc.Get("CouldNotOpenTheCacheFolder", ex.Message));
         }
     }
 
@@ -3120,14 +3136,14 @@ public partial class SettingsWindow : Window
             .Sum(static item => item.ItemCount);
 
         var prompt = clearingAll
-            ? $"Remove all cached assets ({AssetCacheService.FormatByteSize(selectedBytes)})? Mystral will download them again as needed."
+            ? Loc.Get("RemoveAllCachedAssetsMystralWillDownload", AssetCacheService.FormatByteSize(selectedBytes))
             : selectedItems > 0
-                ? $"Remove {selectedItems} cached {(selectedItems == 1 ? "item" : "items")} ({AssetCacheService.FormatByteSize(selectedBytes)}) from the selected categories? Mystral will download them again as needed."
-                : $"Remove cached data ({AssetCacheService.FormatByteSize(selectedBytes)}) from the selected categories? Mystral will download it again as needed.";
+                ? Loc.Get("RemoveCachedItems", selectedItems, AssetCacheService.FormatByteSize(selectedBytes))
+                : Loc.Get("RemoveCachedDataFromTheSelectedCategories", AssetCacheService.FormatByteSize(selectedBytes));
 
         var confirmation = AppDialogWindow.ShowQuestion(
             this,
-            clearingAll ? "Clear cache" : "Clear selected cache",
+            clearingAll ? Loc.Get("ClearCache") : Loc.Get("ClearSelectedCache"),
             prompt);
         if (confirmation != MessageBoxResult.Yes)
         {
@@ -3137,7 +3153,7 @@ public partial class SettingsWindow : Window
         _isClearingCache = true;
         RefreshCacheButton.IsEnabled = false;
         ClearCacheButton.IsEnabled = false;
-        SetCacheStatus("Clearing cache...", isWarning: false);
+        SetCacheStatus(Loc.Get("ClearingCache"), isWarning: false);
         try
         {
             var result = await _assetCacheService.ClearAsync(selectedCategories);
@@ -3149,23 +3165,23 @@ public partial class SettingsWindow : Window
             if (result.SkippedLockedCount > 0)
             {
                 _cacheActionFeedback = result.FreedBytes > 0
-                    ? $"Freed {AssetCacheService.FormatByteSize(result.FreedBytes)}. {result.SkippedLockedCount} {(result.SkippedLockedCount == 1 ? "file was" : "files were")} in use and skipped."
-                    : $"{result.SkippedLockedCount} {(result.SkippedLockedCount == 1 ? "file was" : "files were")} in use and could not be removed.";
+                    ? Loc.Get("CacheFreedSkipped", AssetCacheService.FormatByteSize(result.FreedBytes), result.SkippedLockedCount)
+                    : Loc.Get("CacheSkipped", result.SkippedLockedCount);
                 _cacheActionFeedbackIsWarning = true;
             }
             else if (result.DeletedItemCount > 0)
             {
-                _cacheActionFeedback = $"Cleared {result.DeletedItemCount} {(result.DeletedItemCount == 1 ? "item" : "items")} ({AssetCacheService.FormatByteSize(result.FreedBytes)} freed).";
+                _cacheActionFeedback = Loc.Get("CacheClearedCount", result.DeletedItemCount, AssetCacheService.FormatByteSize(result.FreedBytes));
                 _cacheActionFeedbackIsWarning = false;
             }
             else if (result.FreedBytes > 0)
             {
-                _cacheActionFeedback = $"Cleared cache ({AssetCacheService.FormatByteSize(result.FreedBytes)} freed).";
+                _cacheActionFeedback = Loc.Get("ClearedCacheFreed", AssetCacheService.FormatByteSize(result.FreedBytes));
                 _cacheActionFeedbackIsWarning = false;
             }
             else
             {
-                _cacheActionFeedback = "Cache is already empty.";
+                _cacheActionFeedback = Loc.Get("CacheIsAlreadyEmpty");
                 _cacheActionFeedbackIsWarning = false;
             }
 
@@ -3175,7 +3191,7 @@ public partial class SettingsWindow : Window
         {
             if (!_isWindowClosed)
             {
-                _cacheActionFeedback = $"Could not clear cache: {ex.Message}";
+                _cacheActionFeedback = Loc.Get("CouldNotClearCache", ex.Message);
                 _cacheActionFeedbackIsWarning = true;
                 UpdateCacheStatusMessage();
             }
@@ -3209,7 +3225,7 @@ public partial class SettingsWindow : Window
         var generation = ++_cacheStatsRefreshGeneration;
         if (_latestCacheStats is null)
         {
-            CacheUsageText.Text = "Checking cache...";
+            CacheUsageText.Text = Loc.Get("CheckingCache");
             CacheTotalCountText.Text = string.Empty;
         }
 
@@ -3246,7 +3262,7 @@ public partial class SettingsWindow : Window
                 return;
             }
 
-            CacheUsageText.Text = "Cache information unavailable";
+            CacheUsageText.Text = Loc.Get("CacheInformationUnavailable");
             CacheTotalCountText.Text = string.Empty;
         }
     }
@@ -3266,38 +3282,38 @@ public partial class SettingsWindow : Window
         if (limitBytes > 0)
         {
             var limitText = AssetCacheService.FormatByteSize(limitBytes);
-            CacheUsageText.Text = $"{usedText} of {limitText} used";
+            CacheUsageText.Text = Loc.Get("CacheUsage", usedText, limitText);
             var percent = Math.Clamp((stats.TotalBytes * 100.0) / limitBytes, 0.0, 100.0);
             CacheUsageProgressBar.Visibility = Visibility.Visible;
             CacheUsageProgressBar.Value = percent;
-            CacheUsageProgressBar.ToolTip = $"{percent:0.#}% of storage limit used";
+            CacheUsageProgressBar.ToolTip = Loc.Get("CachePercent", percent);
         }
         else
         {
-            CacheUsageText.Text = $"{usedText} used";
+            CacheUsageText.Text = Loc.Get("Used", usedText);
             CacheUsageProgressBar.Visibility = Visibility.Collapsed;
             CacheUsageProgressBar.ToolTip = null;
         }
 
         CacheTotalCountText.Text = stats.TotalItemCount == 0
-            ? "Empty"
-            : $"{stats.TotalItemCount} {(stats.TotalItemCount == 1 ? "item" : "items")}";
+            ? Loc.Get("Empty")
+            : stats.TotalItemCount == 1 ? Loc.Get("OneItem") : Loc.Get("ItemsCount", stats.TotalItemCount);
 
         if (stats.SessionHitCount > 0)
         {
-            CacheSessionSummaryText.Text = $"Reused {stats.SessionHitCount} cached {(stats.SessionHitCount == 1 ? "asset" : "assets")} this session.";
+            CacheSessionSummaryText.Text = Loc.Get("ReusedAssets", stats.SessionHitCount);
         }
         else if (stats.TotalItemCount == 0)
         {
-            CacheSessionSummaryText.Text = "No cached assets stored yet.";
+            CacheSessionSummaryText.Text = Loc.Get("NoCachedAssetsStoredYet");
         }
         else if (limitBytes > 0)
         {
-            CacheSessionSummaryText.Text = "Oldest items are removed automatically when full.";
+            CacheSessionSummaryText.Text = Loc.Get("OldestItemsAreRemovedAutomaticallyWhenFull");
         }
         else
         {
-            CacheSessionSummaryText.Text = "Cached items expire automatically over time.";
+            CacheSessionSummaryText.Text = Loc.Get("CachedItemsExpireAutomaticallyOverTime");
         }
     }
 
@@ -3318,8 +3334,8 @@ public partial class SettingsWindow : Window
         var allSelected = _cacheCategoryItems.All(static item => item.IsSelected);
 
         ClearCacheButton.Content = allSelected || selectedNonEmpty.Count == allNonEmpty.Count
-            ? "Clear cache"
-            : "Clear selected";
+            ? Loc.Get("ClearCache")
+            : Loc.Get("ClearSelected");
         ClearCacheButton.IsEnabled = selectedNonEmpty.Count > 0;
     }
 
@@ -3334,13 +3350,13 @@ public partial class SettingsWindow : Window
         if (EnableCacheCheckBox.IsChecked != true)
         {
             SetCacheStatus(
-                "Disk caching is turned off. Existing cached files stay on disk until you clear them.",
+                Loc.Get("DiskCachingIsTurnedOffExistingCached"),
                 isWarning: false);
             return;
         }
 
         SetCacheStatus(
-            "Playback history, accounts, and lyric timing offsets are never removed when clearing the cache.",
+            Loc.Get("PlaybackHistoryAccountsAndLyricTimingOffsets"),
             isWarning: false);
     }
 
@@ -3394,10 +3410,10 @@ public partial class SettingsWindow : Window
 
         public string CountText =>
             _itemCount > 0
-                ? $"{_itemCount} {(_itemCount == 1 ? "item" : "items")}"
+                ? _itemCount == 1 ? Loc.Get("OneItem") : Loc.Get("ItemsCount", _itemCount)
                 : _totalBytes > 0
-                    ? "Cached"
-                    : "Empty";
+                    ? Loc.Get("Cached")
+                    : Loc.Get("Empty");
 
         public string SizeText => AssetCacheService.FormatByteSize(_totalBytes);
 

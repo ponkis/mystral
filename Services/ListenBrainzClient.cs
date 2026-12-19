@@ -68,7 +68,7 @@ public sealed class ListenBrainzClient : IDisposable
         var value = (text ?? string.Empty).Trim();
         if (value.Length == 0)
         {
-            error = "Type the server's address.";
+            error = Loc.Get("TypeTheServerSAddress");
             return false;
         }
 
@@ -81,19 +81,19 @@ public sealed class ListenBrainzClient : IDisposable
             || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
             || string.IsNullOrEmpty(uri.Host))
         {
-            error = "That isn't a web address.";
+            error = Loc.Get("ThatIsntAWebAddress");
             return false;
         }
 
         if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
         {
-            error = "Use just the server's address, without a name, password, ? or #.";
+            error = Loc.Get("UseJustTheServerSAddressWithout");
             return false;
         }
 
         if (uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
         {
-            error = "The address has to start with https:// (plain http only works for this computer).";
+            error = Loc.Get("TheAddressHasToStartWithHttps");
             return false;
         }
 
@@ -137,13 +137,13 @@ public sealed class ListenBrainzClient : IDisposable
         var body = await ReadJsonAsync(response, cancellationToken);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            throw new ListenBrainzUnauthorizedException("The server refused the token.");
+            throw new ListenBrainzUnauthorizedException(Loc.Get("TheServerRefusedTheToken"));
         }
 
         ThrowForStatus(response, body);
         if (body?["valid"]?.GetValueKind() != JsonValueKind.True)
         {
-            throw new ListenBrainzUnauthorizedException("The server says that token isn't valid. Check you copied all of it.");
+            throw new ListenBrainzUnauthorizedException(Loc.Get("TheServerSaysThatTokenIsnt"));
         }
 
         var userName = Clean(body["user_name"]);
@@ -297,7 +297,7 @@ public sealed class ListenBrainzClient : IDisposable
         var answer = await ReadJsonAsync(response, cancellationToken);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
-            throw new ListenBrainzUnauthorizedException("The server refused the token.");
+            throw new ListenBrainzUnauthorizedException(Loc.Get("TheServerRefusedTheToken"));
         }
 
         ThrowForStatus(response, answer);
@@ -315,7 +315,7 @@ public sealed class ListenBrainzClient : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
         {
-            throw new ListenBrainzUnavailableException("The server couldn't be reached.", ex);
+            throw new ListenBrainzUnavailableException(Loc.Get("TheServerCouldntBeReached"), ex);
         }
     }
 
@@ -343,16 +343,16 @@ public sealed class ListenBrainzClient : IDisposable
         var status = (int)response.StatusCode;
         if (status == 429 || status >= 500)
         {
-            throw new ListenBrainzUnavailableException(message.Length > 0 ? message : $"The server answered {status}.");
+            throw new ListenBrainzUnavailableException(message.Length > 0 ? message : Loc.Get("TheServerAnswered", status));
         }
 
         // Redirects aren't followed, so the token never goes anywhere else.
         if (status is >= 300 and < 400)
         {
-            throw new ListenBrainzRefusedException("The server sent Mystral to another address. Check the server address (it should be the one the server's settings show).");
+            throw new ListenBrainzRefusedException(Loc.Get("TheServerSentMystralToAnotherAddress"));
         }
 
-        throw new ListenBrainzRefusedException(message.Length > 0 ? message : $"The server answered {status}.");
+        throw new ListenBrainzRefusedException(message.Length > 0 ? message : Loc.Get("TheServerAnswered", status));
     }
 
     private static string Clean(JsonNode? node)
