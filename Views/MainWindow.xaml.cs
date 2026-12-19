@@ -5341,8 +5341,10 @@ public partial class MainWindow : Window
         FullscreenButton.Margin = defaultMargin;
     }
 
-    private void ApplyCompactChromeLayout(bool isCompact)
+    private void ApplyCompactChromeLayout(bool isCompact, bool deferHover = false)
     {
+        GlassSurface.ClearValue(HeightProperty);
+        GlassSurface.ClearValue(VerticalAlignmentProperty);
         if (isCompact)
         {
             var useSideRails = UseCompactSideActionButtons;
@@ -5374,7 +5376,7 @@ public partial class MainWindow : Window
             ActionBar.ClipToBounds = true;
             UpdateCompactBurnSlotPlacement();
             SetTopmostUi();
-            var keepOpen = ShouldKeepCompactHoverControlsOpen();
+            var keepOpen = !deferHover && ShouldKeepCompactHoverControlsOpen();
             SetCompactChromeButtonsVisible(keepOpen, animate: false);
             SetCompactPillVisible(keepOpen, animate: false);
             return;
@@ -5382,8 +5384,11 @@ public partial class MainWindow : Window
 
         _compactChromeFadeGeneration++;
         _isSideRailActive = false;
-        CompactLeftRailColumn.Width = new GridLength(0);
-        CompactRightRailColumn.Width = new GridLength(0);
+        // Reserve the compact rails outside the expanded square. Neither the
+        // HWND nor the center column has to move when the controls return.
+        var inset = _isExpanded && !_isFullscreen && ActualWidth > CompactWidth + 1
+            ? CompactSideRailWidth : 0;
+        CompactLeftRailColumn.Width = CompactRightRailColumn.Width = new GridLength(inset);
         CompactTitleRow.Height = new GridLength(CompactTitleRowHeight);
         CompactMediaRow.Height = new GridLength(CompactMediaRowHeight);
         Grid.SetRow(PlayerCardBorder, 0);
@@ -5468,6 +5473,7 @@ public partial class MainWindow : Window
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
     {
+        if (_isCollapsingExpanded) return;
         CancelCompactHoverLeaveTimer();
         if (_isMusicInfoMode)
         {
@@ -5490,6 +5496,7 @@ public partial class MainWindow : Window
 
     private void Window_MouseLeave(object sender, MouseEventArgs e)
     {
+        if (_isCollapsingExpanded) return;
         if (_isMusicInfoMode)
         {
             CancelCompactHoverLeaveTimer();
@@ -5551,14 +5558,23 @@ public partial class MainWindow : Window
             CollapseExpandedButton.IsHitTestVisible = false;
             PlayerMotion.Fade(ExpandedInfoLayer, 0, 125);
             PlayerMotion.Fade(ExpandedScrim, 0, 185);
-            var target = new Rect(0, UseCompactSideActionButtons ? 0 : CompactTitleRowHeight,
-                CompactWidth, CompactMediaRowHeight);
+            PlayerMotion.Fade(ChromeButtons, 0, 110);
+
+            // Arrange the real compact material under the still-opaque cover
+            // before moving it. Scaling a square backdrop down to 90 DIPs
+            // would change the blur crop, gloss and strokes on the last frame.
+            var start = PlayerMotion.Bounds(PlayerCardBorder, GlassSurface);
+            ArrangeCompactGlassForMotion();
+            var target = new Rect((Point)VisualTreeHelper.GetOffset(PlayerCardBorder), PlayerCardBorder.RenderSize);
+            if (UseCompactSideActionButtons) target.Y = 0;
             var art = _expandedReturnArt;
             art.Offset(target.X, target.Y);
             MediaPanel.RenderTransform = new TranslateTransform(0, target.Y - CompactTitleRowHeight);
-            PlayerMotion.Fade(MediaPanel, 1, 135, delay: 125);
-            PlayerMotion.Move(PlayerCardBorder, GlassSurface, 280, to: target);
-            PlayerMotion.Move(ExpandedPanel, GlassSurface, 280, to: art, completed: FinishExpandedCollapse);
+            PlayerMotion.Fade(MediaPanel, 1, 135, delay: 115);
+            PlayerMotion.Move(PlayerCardBorder, GlassSurface, 260, from: start, to: target,
+                completed: () => PlayerCardBorder.RenderTransform = MediaPanel.RenderTransform);
+            PlayerMotion.Move(ExpandedPanel, GlassSurface, 260, to: art);
+            PlayerMotion.Fade(ExpandedPanel, 0, 55, delay: 245, completed: FinishExpandedCollapse);
             return;
         }
 
@@ -5567,13 +5583,11 @@ public partial class MainWindow : Window
         {
             _expandedReturnArt = PlayerMotion.Bounds(AlbumArtSurface, GlassSurface);
             _expandedReturnArt.Offset(-card.X, -card.Y);
-            var position = _isSideRailActive
-                ? ConstrainToVirtualScreen(Left + CompactSideRailWidth, Top, ExpandedSize, ExpandedSize)
-                : new Point(Left, Top);
-            var oldOrigin = PointToScreen(new Point());
-            ResizeAroundPlayer(() => SetPlayerBounds(new Rect(position, new Size(ExpandedSize, ExpandedSize))));
-            var delta = PointFromScreen(oldOrigin);
-            card.Offset(delta.X, delta.Y);
+            if (Math.Abs(ActualHeight - ExpandedSize) > 0.5 || Math.Abs(ActualWidth - CurrentCompactWidth) > 0.5)
+            {
+                var bounds = new Rect(Left, Top, CurrentCompactWidth, ExpandedSize);
+                ResizeAroundPlayer(() => SetPlayerBounds(bounds));
+            }
         }
         _isExpanded = true;
         if (LyricsPanel.Visibility == Visibility.Visible) HideLyricsDrawer();
@@ -5604,26 +5618,62 @@ public partial class MainWindow : Window
         }
 
         ExpandedInfoLayer.IsHitTestVisible = true;
-        UpdateLayout();
+        ArrangeCompactGlassForMotion();
         var origin = _expandedReturnArt;
         origin.Offset(card.X, card.Y);
         MediaPanel.RenderTransform = new TranslateTransform(0, card.Y - CompactTitleRowHeight);
         PlayerMotion.Fade(MediaPanel, 0, 140, from: 1);
-        PlayerMotion.Move(PlayerCardBorder, GlassSurface, 320, from: card);
+        var square = new Rect(card.X, 0, card.Width, GlassSurface.ActualHeight);
+        PlayerMotion.Move(PlayerCardBorder, GlassSurface, 320, from: card, to: square, completed: () =>
+        {
+            Grid.SetRow(PlayerCardBorder, 0);
+            Grid.SetRowSpan(PlayerCardBorder, 4);
+            PlayerCardBorder.RenderTransform = Transform.Identity;
+        });
         PlayerMotion.Move(ExpandedPanel, GlassSurface, 320, from: origin);
         PlayerMotion.Fade(ExpandedScrim, 0.92, 210, delay: 85, from: 0);
         PlayerMotion.Fade(ExpandedInfoLayer, 1, 165, delay: 155, from: 0);
     }
 
+    private void ArrangeCompactGlassForMotion()
+    {
+        Grid.SetRow(PlayerCardBorder, 1);
+        Grid.SetRowSpan(PlayerCardBorder, 1);
+        UpdateLayout();
+    }
+
     private void FinishExpandedCollapse()
     {
-        var position = UseCompactSideActionButtons
-            ? ConstrainToVirtualScreen(Left - CompactSideRailWidth, Top, CurrentCompactWidth, CurrentCompactHeight)
-            : new Point(Left, Top);
-        ResizeAroundPlayer(() => SetPlayerBounds(new Rect(position, new Size(CurrentCompactWidth, CurrentCompactHeight))));
+        if (!_isCollapsingExpanded) return;
+
+        // Only a change to the side control setting while expanded needs
+        // different horizontal bounds. Leave the transparent area below the
+        // compact UI empty and click-through, like the information drawer.
+        if (Math.Abs(ActualWidth - CurrentCompactWidth) > 0.5)
+        {
+            var left = Left + CompactLeftRailColumn.Width.Value - (UseCompactSideActionButtons ? CompactSideRailWidth : 0);
+            var position = ConstrainToVirtualScreen(left, Top, CurrentCompactWidth, CurrentCompactHeight);
+            ResizeAroundPlayer(() => SetPlayerBounds(new Rect(position, new Size(CurrentCompactWidth, ExpandedSize))));
+        }
         CollapseExpandedImmediatelyForLyrics();
-        ApplyCompactChromeLayout(isCompact: true);
-        SetCompactChromeVisible(true);
+        ApplyCompactChromeLayout(isCompact: true, deferHover: true);
+        SizeCompactSurface();
+        MediaPanel.BeginAnimation(OpacityProperty, null);
+        MediaPanel.Opacity = 1;
+        MediaPanel.IsHitTestVisible = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (UsesFloatingControls && !_isLyricsMode && ShouldKeepCompactHoverControlsOpen())
+            {
+                SetCompactHoverControlsVisible(true, animate: true);
+            }
+        }, DispatcherPriority.Background);
+    }
+
+    private void SizeCompactSurface()
+    {
+        GlassSurface.Height = CurrentCompactHeight;
+        GlassSurface.VerticalAlignment = VerticalAlignment.Top;
     }
 
     private void ResetExpandedMotion()
@@ -5705,8 +5755,8 @@ public partial class MainWindow : Window
                 CollapseExpandedImmediatelyForLyrics();
             }
 
-            var cardOrigin = _restoreExpandedAfterLyrics && UseCompactSideActionButtons
-                ? new Point(Left, Top)
+            var cardOrigin = _restoreExpandedAfterLyrics
+                ? new Point(Left + CompactLeftRailColumn.Width.Value, Top + (UseCompactSideActionButtons ? 0 : CompactTitleRowHeight))
                 : FloatingCardOrigin;
             // A temporary move to fit the lyrics sheet should not move the mini player.
             if (!resuming) _lyricsReturnCardOrigin = cardOrigin;
@@ -8330,7 +8380,7 @@ public partial class MainWindow : Window
         _restoreExpandedBehindLyricsAfterMusicInfo = _restoreExpandedAfterLyrics;
 
         var wasInCompactSideMode = _isSideRailActive;
-        var compactLeft = wasInCompactSideMode ? Left + CompactSideRailWidth : Left;
+        var compactLeft = Left + CompactLeftRailColumn.Width.Value;
         var compactTop = wasInCompactSideMode ? Top - CompactTitleRowHeight : Top;
         _musicInfoCompactBounds = new Rect(compactLeft, compactTop, CompactWidth, CompactHeight);
         var workArea = GetCurrentMonitorWorkArea();
@@ -8372,6 +8422,8 @@ public partial class MainWindow : Window
             UpdateCompactBurnSlotPlacement();
         }
         _isMusicInfoMode = true;
+        GlassSurface.ClearValue(HeightProperty);
+        GlassSurface.ClearValue(VerticalAlignmentProperty);
         RootCard.BeginAnimation(OpacityProperty, null);
         RootCard.Opacity = 1;
         MusicInfoSurfaceScale.ScaleX = _musicInfoScale;
@@ -8533,7 +8585,8 @@ public partial class MainWindow : Window
         if (restoreExpanded)
         {
             var position = ConstrainToVirtualScreen(compactLeft, compactTop, ExpandedSize, ExpandedSize);
-            ResizeAroundPlayer(() => SetPlayerBounds(new Rect(position, new Size(ExpandedSize, ExpandedSize))));
+            if (UseCompactSideActionButtons) position.X -= CompactSideRailWidth;
+            ResizeAroundPlayer(() => SetPlayerBounds(new Rect(position, new Size(CurrentCompactWidth, ExpandedSize))));
         }
 
         ResetMusicInfoLyricsSidecar();
@@ -10283,6 +10336,8 @@ public partial class MainWindow : Window
 
         if (returningToCompact)
         {
+            var retainedSquare = !_preFullscreenLyrics && Math.Abs(_preFullscreenHeight - ExpandedSize) <= 0.5;
+            if (retainedSquare) SizeCompactSurface();
             WindowState = _preFullscreenState;
             var targetLeft = _preFullscreenLeft;
             var targetTop = _preFullscreenTop;
@@ -10299,7 +10354,7 @@ public partial class MainWindow : Window
             Left = constrained.X;
             Top = constrained.Y;
             Width = targetWidth;
-            Height = targetHeight;
+            Height = retainedSquare ? ExpandedSize : targetHeight;
         }
         else
         {

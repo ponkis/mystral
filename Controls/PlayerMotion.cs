@@ -47,15 +47,24 @@ internal static class PlayerMotion
             DecelerationRatio = 0.68
         };
 
+    private static readonly DependencyProperty FadeTokenProperty =
+        DependencyProperty.RegisterAttached("FadeToken", typeof(object), typeof(PlayerMotion));
+
     internal static void Fade(UIElement element, double opacity, int milliseconds,
         int delay = 0, double? from = null, Action? completed = null)
     {
+        // Removing a WPF clock does not retract a queued Completed event.
+        // A late fade-out must never clear the replacement fade-in.
+        var token = new object();
+        element.SetValue(FadeTokenProperty, token);
         var start = from ?? element.Opacity;
         element.BeginAnimation(UIElement.OpacityProperty, null);
         element.Opacity = start;
         var fade = Tween(start, opacity, milliseconds, delay);
         fade.Completed += (_, _) =>
         {
+            if (!ReferenceEquals(element.GetValue(FadeTokenProperty), token)) return;
+            element.ClearValue(FadeTokenProperty);
             element.Opacity = opacity;
             element.BeginAnimation(UIElement.OpacityProperty, null);
             completed?.Invoke();
