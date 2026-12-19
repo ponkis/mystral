@@ -140,8 +140,9 @@ the right, and center the app icon and name where that identity is shown. In
 fullscreen, Close is hidden and the Fullscreen action becomes the exit control.
 
 Click the compact cover to expand it. The artwork grows from its thumbnail
-and returns there when you collapse the player. The cover stays in place
-while the window resizes for Expanded, Fullscreen, or Music Information.
+and returns there when you collapse the player. The compact glass settles
+around the thumbnail before the hover controls return. The area below the
+compact player stays transparent and lets clicks through to other apps.
 Fullscreen carries the cover into the center of the screen. Toggle Lyrics
 there to move the cover and playback controls to the left and bring the
 lyrics in beside them.
@@ -449,7 +450,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.0.6</VersionPrefix>
+<VersionPrefix>3.0.7</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
