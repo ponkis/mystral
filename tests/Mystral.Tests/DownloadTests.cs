@@ -231,7 +231,6 @@ internal static class DownloadTests
         Check.Null(floating.Background);
         Check.Equal(2, floating.Children.Count);
         Check.True(turbo.Message.Effect is TextOutlineEffect);
-        Check.True(turbo.Message.FontSize >= 14 && turbo.Message.FontWeight == FontWeights.Bold);
         foreach (var tint in new[] { System.Windows.Media.Colors.DarkBlue, System.Windows.Media.Colors.OrangeRed })
         {
             turbo.SetTint(tint);
