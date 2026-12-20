@@ -147,12 +147,14 @@ public sealed partial class ItunesCoverArtService : IDisposable
         string? resolvedUrl = null;
         try
         {
-            resolvedUrl = await SearchArtworkUrlAsync(
+            var match = await SearchTrackAsync(
                 cleanTitle,
                 cleanArtist,
                 cleanAlbum,
                 duration,
+                forDuration: false,
                 cancellationToken);
+            resolvedUrl = match?.ArtworkUrl;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -694,11 +696,32 @@ public sealed partial class ItunesCoverArtService : IDisposable
         return ordered.Take(Math.Max(1, maxCount)).ToArray();
     }
 
-    private async Task<string?> SearchArtworkUrlAsync(
+    internal async Task<TimeSpan?> FetchTrackDurationAsync(
+        LastFmTrackQuery query, TimeSpan playerDuration, CancellationToken cancellationToken)
+    {
+        // Keep now-playing responsive even when the catalog is unavailable.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var match = await SearchTrackAsync(query.TrackName, query.ArtistName, query.AlbumName,
+                playerDuration, forDuration: true, timeout.Token);
+            return match?.Duration;
+        }
+        catch (Exception ex) when (IsOptionalFailure(ex) || ex is UriFormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record TrackMatch(string? ArtworkUrl, TimeSpan? Duration);
+
+    private async Task<TrackMatch?> SearchTrackAsync(
         string title,
         string artist,
         string album,
         TimeSpan duration,
+        bool forDuration,
         CancellationToken cancellationToken)
     {
         var primaryArtist = MusicBrainzService.StripFeaturingQualifier(artist);
@@ -740,7 +763,7 @@ public sealed partial class ItunesCoverArtService : IDisposable
                 continue;
             }
 
-            var match = SelectBestMatch(payload.Results, title, artist, album, duration, _enforceTrustedHosts);
+            var match = SelectBestMatch(payload.Results, title, artist, album, duration, forDuration);
             if (match is not null)
             {
                 return match;
@@ -750,21 +773,21 @@ public sealed partial class ItunesCoverArtService : IDisposable
         return null;
     }
 
-    internal static string? SelectBestMatch(
+    private TrackMatch? SelectBestMatch(
         IReadOnlyList<ItunesTrackItem> candidates,
         string requestedTitle,
         string requestedArtist,
         string requestedAlbum,
         TimeSpan requestedDuration,
-        bool enforceTrustedHosts = true)
+        bool forDuration)
     {
         var albumProvided = !string.IsNullOrWhiteSpace(requestedAlbum);
-        string? bestUrl = null;
+        TrackMatch? bestMatch = null;
         var bestScore = double.NegativeInfinity;
 
         foreach (var item in candidates)
         {
-            if (!string.Equals(item.WrapperType, "track", StringComparison.OrdinalIgnoreCase)
+            if (item is null || !string.Equals(item.WrapperType, "track", StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(item.Kind, "song", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -797,7 +820,17 @@ public sealed partial class ItunesCoverArtService : IDisposable
                 continue;
             }
 
-            if (!TryBuildHighResArtworkUrl(item.ArtworkUrl100, enforceTrustedHosts, out var highResUrl))
+            string? highResUrl = null;
+            TimeSpan? songDuration = null;
+            if (forDuration)
+            {
+                if (item.TrackTimeMillis is not (> 0 and <= int.MaxValue))
+                {
+                    continue;
+                }
+                songDuration = TimeSpan.FromMilliseconds(item.TrackTimeMillis.Value);
+            }
+            else if (!TryBuildHighResArtworkUrl(item.ArtworkUrl100, _enforceTrustedHosts, out highResUrl))
             {
                 continue;
             }
@@ -838,11 +871,11 @@ public sealed partial class ItunesCoverArtService : IDisposable
             if (score > bestScore)
             {
                 bestScore = score;
-                bestUrl = highResUrl;
+                bestMatch = new TrackMatch(highResUrl, songDuration);
             }
         }
 
-        return bestUrl;
+        return bestMatch;
     }
 
     internal static bool TryBuildHighResArtworkUrl(

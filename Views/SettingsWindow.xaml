@@ -395,6 +395,12 @@
                               Margin="0,8,0,0"
                               Content="{loc:Translate EnableNotifications}"
                               Click="SettingsControl_Changed" />
+                    <CheckBox x:Name="NotifyServiceRecoveryCheckBox"
+                              Margin="18,6,0,0"
+                              IsEnabled="{Binding IsChecked, ElementName=EnableNotificationsCheckBox}"
+                              Click="SettingsControl_Changed">
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate NotifyServiceRecovery}" />
+                    </CheckBox>
                     <CheckBox x:Name="StartWithWindowsCheckBox"
                               Margin="0,8,0,0"
                               Content="{loc:Translate StartMystralWithWindows}"
@@ -407,8 +413,20 @@
                               Click="SettingsControl_Changed" />
                     <CheckBox x:Name="CheckForUpdatesOnStartupCheckBox"
                               Margin="0,8,0,0"
-                              Content="{loc:Translate CheckForUpdatesOnStartup}"
-                              Click="SettingsControl_Changed" />
+                              Click="SettingsControl_Changed">
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate CheckForUpdatesOnStartup}" />
+                    </CheckBox>
+                    <StackPanel Margin="18,0,0,0" IsEnabled="{Binding IsChecked, ElementName=CheckForUpdatesOnStartupCheckBox}">
+                        <CheckBox x:Name="AutoDownloadUpdatesCheckBox" Margin="0,6,0,0"
+                                  Click="SettingsControl_Changed">
+                            <TextBlock TextWrapping="Wrap" Text="{loc:Translate AutoDownloadUpdates}" />
+                        </CheckBox>
+                        <CheckBox x:Name="InstallUpdatesOnLaunchCheckBox" Margin="18,6,0,0"
+                                  IsEnabled="{Binding IsChecked, ElementName=AutoDownloadUpdatesCheckBox}"
+                                  Click="SettingsControl_Changed">
+                            <TextBlock TextWrapping="Wrap" Text="{loc:Translate InstallUpdatesOnLaunch}" />
+                        </CheckBox>
+                    </StackPanel>
                     <CheckBox x:Name="PreferOnlineCoverArtCheckBox"
                               Margin="0,8,0,0"
                               Content="{loc:Translate PreferOnlineCoverArt}"
@@ -960,6 +978,33 @@
 
                 <StackPanel x:Name="ScrobblingPanel"
                             Visibility="Collapsed">
+                    <CheckBox x:Name="CleanAlbumNameCheckBox"
+                              Content="{loc:Translate CleanAlbumName}"
+                              Click="SettingsControl_Changed" />
+                    <TextBlock Margin="19,3,0,10" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate CleanAlbumNameHint}" />
+                    <CheckBox x:Name="FirstArtistOnlyCheckBox"
+                              Margin="0,0,0,10"
+                              Content="{loc:Translate FirstArtistOnly}"
+                              Click="SettingsControl_Changed" />
+                    <CheckBox x:Name="UseAppleMusicDurationCheckBox" Click="SettingsControl_Changed">
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate UseAppleMusicDuration}" />
+                    </CheckBox>
+                    <TextBlock Margin="19,3,0,10" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate AppleMusicDurationHint}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="MaximumScrobbleWaitLabel" VerticalAlignment="Center"
+                                   Text="{loc:Translate MaximumScrobbleWait}" />
+                        <TextBox x:Name="MaximumScrobbleWaitBox"
+                                 Style="{StaticResource SettingTextBoxStyle}"
+                                 AutomationProperties.LabeledBy="{Binding ElementName=MaximumScrobbleWaitLabel}"
+                                 Margin="8,0,6,0" Width="84" TextAlignment="Right"
+                                 TextChanged="SettingsControl_Changed" />
+                        <TextBlock VerticalAlignment="Center" Text="{loc:Translate SecondsAbbreviation}" />
+                    </StackPanel>
+                    <TextBlock Margin="0,3,0,16" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate MaximumScrobbleWaitHint}" />
+
                     <TextBlock FontWeight="Bold"
                                Text="{loc:Translate ScrobbleToServers}" />
                     <TextBlock Margin="0,5,0,10"

@@ -50,3 +50,16 @@ Root: HKCR; Subkey: "mystral\shell\open\command"; ValueType: string; ValueName: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait runasoriginaluser; Check: RestartPlayer
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--start-in-tray"; Flags: nowait runasoriginaluser; Check: RestartInTray
+
+[Code]
+function RestartPlayer: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:MYSTRALRESTART|}') = 'player');
+end;
+
+function RestartInTray: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:MYSTRALRESTART|}') = 'tray');
+end;

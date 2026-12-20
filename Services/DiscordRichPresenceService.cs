@@ -165,6 +165,7 @@ public sealed class DiscordRichPresenceService : IDisposable
     }
 
     public event EventHandler? StateChanged;
+    internal event EventHandler? BackOnline;
 
     /// <summary>
     /// Raised once when the configured Discord Application ID is rejected or
@@ -860,6 +861,7 @@ public sealed class DiscordRichPresenceService : IDisposable
 
         DiscordPresenceUnavailableEventArgs? warningToRaise = null;
         var shouldContinue = false;
+        bool recovered;
         lock (_stateLock)
         {
             // Settings may have changed while the validation request was in flight.
@@ -871,6 +873,8 @@ public sealed class DiscordRichPresenceService : IDisposable
             }
 
             _validatedApplicationId = applicationId;
+            recovered = _lastValidationStatus == DiscordApplicationValidationStatus.Unavailable
+                && validation.Status == DiscordApplicationValidationStatus.Valid;
             _lastValidationStatus = validation.Status;
             _nextHealthCheckAt = _clock() + _healthCheckInterval;
 
@@ -920,6 +924,7 @@ public sealed class DiscordRichPresenceService : IDisposable
 
         if (shouldContinue)
         {
+            if (recovered) BackOnline?.Invoke(this, EventArgs.Empty);
             return true;
         }
 

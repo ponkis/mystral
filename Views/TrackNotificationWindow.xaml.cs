@@ -21,9 +21,10 @@ namespace Mystral.Views
         public int ScreenWidth => (int)SystemParameters.WorkArea.Width;
         public int ScreenHeight => (int)SystemParameters.WorkArea.Height;
 
-        public TrackNotificationWindow(string title, string artist, ImageSource? coverArt)
+        public TrackNotificationWindow(string title, string artist, ImageSource? coverArt, bool wide = false)
         {
             InitializeComponent();
+            if (wide) Width = 355;
 
             TrackTitleText.Text = title;
             TrackArtistText.Text = artist;

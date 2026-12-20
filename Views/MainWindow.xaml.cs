@@ -380,6 +380,10 @@ public partial class MainWindow : Window
         _volumeService.Changed += VolumeService_Changed;
         _settingsService.SettingsChanged += OnSettingsChanged;
         _globeConnectionService.LinkRevoked += GlobeConnectionService_LinkRevoked;
+        _globeConnectionService.BackOnline += ServiceBackOnline;
+        _listenBrainzService.BackOnline += NotifyBackOnline;
+        _discordRichPresenceService.BackOnline += ServiceBackOnline;
+        _lastFmService.BackOnline += ServiceBackOnline;
         _globeConnectionService.ServerUnavailable += GlobeConnectionService_ServerUnavailable;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
         _listenBrainzService.TokenRevoked += ListenBrainzService_TokenRevoked;
@@ -500,10 +504,6 @@ public partial class MainWindow : Window
         PlayOpenAnimation();
         CompositionTarget.Rendering += TimelineCompositionTarget_Rendering;
         ShowUpdatedSuccessfullyIfNeeded();
-        if (_settingsService.Settings.Behavior.CheckForUpdatesOnStartup)
-        {
-            _ = SettingsWindow.CheckForUpdatesAsync(this, showNoUpdateMessage: false, showErrors: false);
-        }
 
         EnsureBackgroundServicesStarted();
     }
@@ -516,6 +516,7 @@ public partial class MainWindow : Window
         }
 
         _hasStartedBackgroundServices = true;
+        ConfigureUpdates();
         SetStartup(
             _settingsService.Settings.Behavior.StartWithWindows,
             _settingsService.Settings.Behavior.StartWithWindowsInTray);
@@ -588,7 +589,7 @@ public partial class MainWindow : Window
                 : string.Empty;
 
             if (!string.IsNullOrWhiteSpace(previousVersion)
-                && SettingsWindow.IsNewerRelease(AppMetadata.Version, previousVersion))
+                && AppUpdateService.IsNewerRelease(AppMetadata.Version, previousVersion))
             {
                 var message = Loc.Get("MystralWasUpdatedToVersion", AppMetadata.Version);
                 var compareUri = GitHubReleaseLinks.CreateCompareUri(
@@ -596,7 +597,7 @@ public partial class MainWindow : Window
                     AppMetadata.Version);
                 if (compareUri is null)
                 {
-                    AppDialogWindow.ShowConfirmation(this, Loc.Get("UpdateInstalled"), message);
+                    AppDialogWindow.ShowConfirmationWithIcon(this, Loc.Get("UpdateInstalled"), message, UpdateIcon);
                 }
                 else
                 {
@@ -605,7 +606,7 @@ public partial class MainWindow : Window
                         Loc.Get("UpdateInstalled"),
                         message,
                         Loc.Get("WhatsNew"),
-                        compareUri);
+                        compareUri, UpdateIcon);
                 }
             }
 
@@ -2214,14 +2215,14 @@ public partial class MainWindow : Window
         });
     }
 
-    private void ShowNotification(string title, string artist, ImageSource? coverArt)
+    private void ShowNotification(string title, string artist, ImageSource? coverArt, bool wide = false)
     {
         if (!_settingsService.Settings.Behavior.EnableNotifications)
         {
             return;
         }
 
-        var popup = new TrackNotificationWindow(title, artist, coverArt);
+        var popup = new TrackNotificationWindow(title, artist, coverArt, wide);
         popup.Show();
     }
 
@@ -6633,7 +6634,7 @@ public partial class MainWindow : Window
         var tintControls = _previewPlaybackTint ?? _settingsService.Settings.Appearance.TintPlaybackControls;
         _downloadTint = tintControls && !useOriginal ? tint : null;
         _playbackAccent.SetTint(_downloadTint, immediate || !IsLoaded);
-        _turbo?.SetTint(_downloadTint);
+        foreach (var popup in _transferPopups) popup.SetTint(_downloadTint);
         var transparency = GetEffectiveGlassTransparency();
         foreach (var pill in PlaybackPills)
         {
@@ -7586,6 +7587,12 @@ public partial class MainWindow : Window
         var cts = new CancellationTokenSource();
         _lastFmCts = cts;
 
+        // Keep the full playback key even if Last.fm is queried under one credit.
+        if (IsLastFmScrobblingOn && _settingsService.Settings.Scrobbling.FirstArtistOnly)
+        {
+            query = query with { ArtistName = ScrobblingPolicy.FirstArtist(query.ArtistName) };
+        }
+
         _ = Task.Run(async () =>
         {
             var info = await _lastFmService.GetTrackInfoAsync(query, cts.Token);
@@ -7663,37 +7670,51 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Wait for Last.fm's answer while it is still looking the song up, so
-        // the play is not counted twice under two spellings.
+        var settings = _settingsService.Settings.Scrobbling;
+        var now = DateTimeOffset.Now;
+        _scrobbleState ??= new ScrobblePlaybackState(lookupKey, CreatePlayerTrack(query, snapshot),
+            EstimateTrackStartedAt(snapshot, now));
+        if (settings.UseAppleMusicDuration && !_scrobbleState.DurationRequested)
+        {
+            _scrobbleState.DurationRequested = true;
+            _ = ResolveScrobbleDurationAsync(_scrobbleState,
+                LastFmMetadataCleaner.CreateQuery(AppleMusicMediaMetadata.NormalizeLyricsLookup(snapshot)),
+                snapshot.Duration);
+        }
+
+        // Count actual playback while both sources resolve, including on a slow connection.
+        AccumulateScrobblePlayTime(_scrobbleState, snapshot, now);
+        if (_scrobbleState.DurationLookup is not null
+            && _scrobbleState.ObservedPlayTime >= TimeSpan.FromSeconds(settings.MaximumWaitSeconds)
+            && (snapshot.Duration > TimeSpan.Zero || CurrentLastFmInfo?.Duration > TimeSpan.Zero))
+        {
+            // A short user-selected wait can expire before the optional lookup.
+            _scrobbleState.DurationLookup.Cancel();
+            _scrobbleState.DurationLookup = null;
+        }
         var lastFmLookupPending = _lastFmService.IsConfigured
             && !_lastFmService.IsKeyRefused
             && _lastFmLookupCompletedKey != lookupKey;
-        if (CurrentLastFmInfo is null && lastFmLookupPending)
+        if ((CurrentLastFmInfo is null && lastFmLookupPending) || _scrobbleState.DurationLookup is not null)
         {
-            PauseScrobblingState();
             SetScrobblingStatus(Loc.Get("ScrobblingCheckingTrack"));
             return;
         }
 
         var lastFmKnowsTrack = CurrentLastFmInfo is not null;
-        var track = CurrentLastFmInfo ?? CreatePlayerTrack(query, snapshot);
-        var duration = GetScrobbleDuration(track, snapshot);
-        if (duration < TimeSpan.FromSeconds(30))
+        if (!_scrobbleState.TrackResolved)
         {
-            ResetScrobblingState();
+            _scrobbleState.Track = ScrobblingPolicy.PrepareTrack(
+                CurrentLastFmInfo ?? CreatePlayerTrack(query, snapshot), settings,
+                snapshot.Duration, _scrobbleState.AppleDuration);
+            _scrobbleState.TrackResolved = _scrobbleState.Duration > TimeSpan.Zero;
+        }
+        if (_scrobbleState.Duration < TimeSpan.FromSeconds(30))
+        {
             SetScrobblingStatus(Loc.Get("ScrobblingSkippedTooShort"));
             return;
         }
-
-        var key = CreateScrobbleKey(track);
-        var now = DateTimeOffset.Now;
-        if (_scrobbleState is null || _scrobbleState.Key != key)
-        {
-            _scrobbleState = new ScrobblePlaybackState(lookupKey, key, track, EstimateTrackStartedAt(snapshot, duration, now), duration);
-        }
         _trayNowPlayingTrackName = _scrobbleState.Track.TrackName;
-
-        AccumulateScrobblePlayTime(_scrobbleState, snapshot, now);
 
         var sendToLastFm = lastFmOn && lastFmKnowsTrack;
         if (sendToLastFm && !_scrobbleState.LastFmNowPlayingSent)
@@ -7713,7 +7734,7 @@ public partial class MainWindow : Window
             SendListenBrainzNowPlayingToPending(_scrobbleState);
         }
 
-        var threshold = GetScrobbleThreshold(_scrobbleState.Duration);
+        var threshold = ScrobblingPolicy.Threshold(_scrobbleState.Duration, settings);
         if (_scrobbleState.ObservedPlayTime < threshold)
         {
             var remaining = threshold - _scrobbleState.ObservedPlayTime;
@@ -8023,6 +8044,7 @@ public partial class MainWindow : Window
             SendGlobeNowPlaying(null);
         }
 
+        _scrobbleState?.DurationLookup?.Cancel();
         _scrobbleState = null;
         _trayNowPlayingTrackName = string.Empty;
         _lastFmScrobbleCts?.Cancel();
@@ -8070,10 +8092,10 @@ public partial class MainWindow : Window
         state.LastPosition = position;
     }
 
-    private static DateTimeOffset EstimateTrackStartedAt(MediaSnapshot snapshot, TimeSpan duration, DateTimeOffset now)
+    private static DateTimeOffset EstimateTrackStartedAt(MediaSnapshot snapshot, DateTimeOffset now)
     {
         var position = snapshot.Position;
-        if (position < TimeSpan.Zero || position > duration)
+        if (position < TimeSpan.Zero || position > snapshot.Duration)
         {
             position = TimeSpan.Zero;
         }
@@ -8081,30 +8103,29 @@ public partial class MainWindow : Window
         return now - position;
     }
 
-    private static TimeSpan GetScrobbleDuration(LastFmTrackInfo track, MediaSnapshot snapshot)
+    private async Task ResolveScrobbleDurationAsync(ScrobblePlaybackState state, LastFmTrackQuery query, TimeSpan playerDuration)
     {
-        return track.Duration > TimeSpan.Zero ? track.Duration : snapshot.Duration;
+        using var lookup = new CancellationTokenSource();
+        state.DurationLookup = lookup;
+        var duration = await Task.Run(() =>
+            _itunesCoverArtService.FetchTrackDurationAsync(query, playerDuration, lookup.Token));
+        if (lookup.IsCancellationRequested || !ReferenceEquals(state, _scrobbleState)) return;
+
+        state.AppleDuration = duration;
+        state.DurationLookup = null;
+        UpdateScrobblingForSnapshot(Snapshot, force: true);
     }
 
-    private static TimeSpan GetScrobbleThreshold(TimeSpan duration)
-    {
-        return duration <= TimeSpan.Zero
-            ? TimeSpan.FromMinutes(4)
-            : TimeSpan.FromTicks(Math.Min((duration / 2).Ticks, TimeSpan.FromMinutes(4).Ticks));
-    }
-
-    private static string CreateScrobbleKey(LastFmTrackInfo track)
-    {
-        return $"{track.ArtistName.Trim().ToLowerInvariant()}|{track.TrackName.Trim().ToLowerInvariant()}";
-    }
-
-    private sealed class ScrobblePlaybackState(string lookupKey, string key, LastFmTrackInfo track, DateTimeOffset startedAt, TimeSpan duration)
+    private sealed class ScrobblePlaybackState(string lookupKey, LastFmTrackInfo track, DateTimeOffset startedAt)
     {
         public string LookupKey { get; } = lookupKey;
-        public string Key { get; } = key;
-        public LastFmTrackInfo Track { get; } = track;
+        public LastFmTrackInfo Track { get; set; } = track;
+        public bool TrackResolved { get; set; }
+        public bool DurationRequested { get; set; }
+        public CancellationTokenSource? DurationLookup { get; set; }
+        public TimeSpan? AppleDuration { get; set; }
         public DateTimeOffset StartedAt { get; } = startedAt;
-        public TimeSpan Duration { get; } = duration;
+        public TimeSpan Duration => Track.Duration;
         public TimeSpan ObservedPlayTime { get; set; }
         public TimeSpan LastPosition { get; set; }
         public DateTimeOffset? LastObservedAt { get; set; }
@@ -8278,7 +8299,7 @@ public partial class MainWindow : Window
 
     private void ShowAboutWindow()
     {
-        AppDialogWindow.ShowAbout(this, (owner, button) => SettingsWindow.CheckForUpdatesAsync(owner, showNoUpdateMessage: true, showErrors: true, button));
+        AppDialogWindow.ShowAbout(this, CheckManuallyAsync, _readyUpdate != null);
     }
 
     private void ShowPostToGlobeDialog()
@@ -8887,7 +8908,29 @@ public partial class MainWindow : Window
         }
 
         UpdateDownloadSettings();
-        ResetScrobblingState();
+        ConfigureUpdates();
+        // Re-evaluate the same play without losing listening time or resending a scrobble.
+        if (_scrobbleState is { } play)
+        {
+            play.TrackResolved = false;
+            if (!_settingsService.Settings.Scrobbling.UseAppleMusicDuration)
+            {
+                play.DurationLookup?.Cancel();
+                play.DurationLookup = null;
+                play.DurationRequested = false;
+                play.AppleDuration = null;
+            }
+            if (!IsGlobeListeningOn && play.GlobeNowPlayingSent)
+            {
+                SendGlobeNowPlaying(null);
+                play.GlobeNowPlayingSent = false;
+            }
+            if (!IsLastFmScrobblingOn)
+            {
+                _lastFmScrobbleCts?.Cancel();
+                play.LastFmNowPlayingSent = false;
+            }
+        }
         RefreshLastFmForSnapshot(Snapshot, force: true);
         UpdateScrobblingForSnapshot(Snapshot, force: true);
         _discordRichPresenceService.UpdateSettings(_settingsService.Settings.DiscordRichPresence);
@@ -9004,6 +9047,22 @@ public partial class MainWindow : Window
                 ?? this;
             AppDialogWindow.ShowWarning(owner, Loc.Get("GlobeConnectionUnavailable"), e.Message);
         }, DispatcherPriority.Normal);
+    }
+
+    private void ServiceBackOnline(object? sender, EventArgs e) =>
+        NotifyBackOnline(sender == _lastFmService ? "Last.fm" : sender == _globeConnectionService ? "globe" : "Discord");
+
+    private void NotifyBackOnline(string service)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = Dispatcher.BeginInvoke(() => NotifyBackOnline(service));
+            return;
+        }
+
+        var settings = _settingsService.Settings.Behavior;
+        if (!_isClosing && !_downloadsClosed && settings.EnableNotifications && settings.NotifyServiceRecovery)
+            ShowNotification(service, Loc.Get("BackOnline"), IconImageSource.LoadBestFitFrame(UpdateIcon, 64), wide: true);
     }
 
     private void ListenBrainzService_StateChanged(object? sender, EventArgs e)
@@ -9809,6 +9868,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopUpdates();
         CloseDownloads();
         _windowHwndSource?.RemoveHook(WindowShellHook);
         _windowHwndSource = null;
@@ -9834,6 +9894,7 @@ public partial class MainWindow : Window
         _lyricsRefreshCts?.Dispose();
         _lastFmCts?.Cancel();
         _lastFmCts?.Dispose();
+        _scrobbleState?.DurationLookup?.Cancel();
         _lastFmScrobbleCts?.Cancel();
         _lastFmScrobbleCts?.Dispose();
         _animatedArtworkCts?.Cancel();
@@ -9849,6 +9910,10 @@ public partial class MainWindow : Window
         _settingsWindow?.Close();
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _globeConnectionService.LinkRevoked -= GlobeConnectionService_LinkRevoked;
+        _globeConnectionService.BackOnline -= ServiceBackOnline;
+        _listenBrainzService.BackOnline -= NotifyBackOnline;
+        _discordRichPresenceService.BackOnline -= ServiceBackOnline;
+        _lastFmService.BackOnline -= ServiceBackOnline;
         _globeConnectionService.ServerUnavailable -= GlobeConnectionService_ServerUnavailable;
         _listenBrainzService.StateChanged -= ListenBrainzService_StateChanged;
         _listenBrainzService.TokenRevoked -= ListenBrainzService_TokenRevoked;

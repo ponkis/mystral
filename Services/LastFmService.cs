@@ -52,6 +52,31 @@ public sealed class LastFmService : IDisposable
         _settingsService.SettingsChanged += SettingsService_SettingsChanged;
     }
 
+    private int _offline;
+    internal event EventHandler? BackOnline;
+
+    private async Task<HttpResponseMessage> SendAsync(string url, HttpContent? body, CancellationToken token)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            response = body == null
+                ? await _httpClient.GetAsync(url, token)
+                : await _httpClient.PostAsync(url, body, token);
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException)
+        {
+            Interlocked.Exchange(ref _offline, 1);
+            throw;
+        }
+
+        if ((int)response.StatusCode >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout)
+            Interlocked.Exchange(ref _offline, 1);
+        else if (response.IsSuccessStatusCode && Interlocked.Exchange(ref _offline, 0) == 1)
+            BackOnline?.Invoke(this, EventArgs.Empty);
+        return response;
+    }
+
     public bool IsConfigured => _settingsService.Settings.LastFm.HasViewerCredentials;
     /// <summary>Last.fm refused the saved API key.</summary>
     public bool IsKeyRefused => IsKeyRefusedFor(_settingsService.Settings.LastFm.ApiKey);
@@ -96,7 +121,7 @@ public sealed class LastFmService : IDisposable
                       $"&user={Uri.EscapeDataString(credentials.Username.Trim())}" +
                       "&format=json";
 
-            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await SendAsync(url, null, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(json);
 
@@ -164,7 +189,7 @@ public sealed class LastFmService : IDisposable
                       $"&track={Uri.EscapeDataString(query.TrackName.Trim())}" +
                       "&format=json&autocorrect=1";
 
-            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await SendAsync(url, null, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(json);
             if (NoteRefusal(doc, credentials.ApiKey))
@@ -252,7 +277,7 @@ public sealed class LastFmService : IDisposable
                       $"&username={Uri.EscapeDataString(credentials.Username.Trim())}" +
                       "&format=json&autocorrect=1";
 
-            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await SendAsync(url, null, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(json);
             if (NoteRefusal(doc, credentials.ApiKey))
@@ -318,7 +343,7 @@ public sealed class LastFmService : IDisposable
                       $"&username={Uri.EscapeDataString(credentials.Username.Trim())}" +
                       "&format=json&autocorrect=1";
 
-            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await SendAsync(url, null, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(json);
             if (NoteRefusal(doc, credentials.ApiKey))
@@ -387,7 +412,7 @@ public sealed class LastFmService : IDisposable
                       $"&username={Uri.EscapeDataString(credentials.Username.Trim())}" +
                       "&format=json&autocorrect=1";
 
-            using var response = await _httpClient.GetAsync(url, cancellationToken);
+            using var response = await SendAsync(url, null, cancellationToken);
             var json = await response.Content.ReadAsStringAsync(cancellationToken);
             using var doc = JsonDocument.Parse(json);
             if (NoteRefusal(doc, credentials.ApiKey))
@@ -534,7 +559,7 @@ public sealed class LastFmService : IDisposable
         parameters["format"] = "json";
 
         using var content = new FormUrlEncodedContent(parameters);
-        using var response = await _httpClient.PostAsync(BaseUrl, content, cancellationToken);
+        using var response = await SendAsync(BaseUrl, content, cancellationToken);
         var json = await response.Content.ReadAsStringAsync(cancellationToken);
         using var doc = JsonDocument.Parse(json);
 

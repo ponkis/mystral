@@ -153,6 +153,8 @@ For packaged development builds:
 - Enable notifications in settings.
 - Change tracks and confirm one track notification appears.
 - Disable notifications and confirm no new notification appears.
+- With both notification options on, simulate a Last.fm request outage, a Discord health check outage and a connected scrobbling server outage. Confirm one Back online popup for each recovery and none on initial connection, rejected credentials or repeated successful checks.
+- Turn off only recovery alerts, repeat a disconnect and reconnect, then confirm track notifications still work.
 - With a custom player theme selected, confirm track notifications still derive their tint from the track artwork rather than the custom player color.
 
 ## Settings
@@ -201,6 +203,10 @@ For packaged development builds:
 
 ## Scrobbling
 
+- On a fresh profile, check that album cleanup and Apple Music duration are on, first artist only is off, and the maximum wait is 240 seconds. Try blank, negative, zero, and fractional waits. Confirm Save is disabled until a positive whole number is entered, then save and reopen Settings.
+- Play a multi-artist song with an album ending in `- Single` or `- EP`. Check the artist and album in Now Playing and History with each formatting option on and off. The player display should keep its original metadata.
+- Set a short wait on a long song. Pause, seek forward, and resume. Confirm only actual listening counts and a single play appears in History. Change the wait on the same track and check for duplicates. Restore 240 seconds and check a short song counts at halfway. Clips under 30 seconds should stay excluded.
+- Compare a known Apple Music match with the duration option on and off. With no match or Apple unavailable, check that the Last.fm or player duration is used and switching songs during lookup never applies a stale result.
 - Open Settings → Scrobbling, type a wrong address (`http://example.com`) and confirm Connect explains that it needs https.
 - Paste a wrong token and confirm Connect says the server refused it and nothing is kept.
 - Connect with a real token (listenbrainz.org's from its settings, or one a ListenBrainz-compatible server made): confirm the connecting animation, then the account name, the server's host and `0 plays sent`; a server that sends a picture shows it in the frame.
@@ -256,11 +262,16 @@ For packaged development builds:
 
 ## Updates
 
-- From the About dialog, check for an update while running a version older than the latest release.
+- Use an older installed build. Confirm all three update options default on under Behavior. Start normally and in the tray. Verify one background transfer with animated text near the player or in the work area. Move the player and run an audio transfer concurrently. Both labels should remain legible.
+- Verify the ready notification describes the next launch, respects Enable notifications and appears only once. Click the ready label or use About → Install update to confirm immediate installation without a second download.
+- Exit fully, restart offline and allow elevation. Verify the new version opens once in the requested player or tray mode. Decline elevation on another run and verify the player still starts with manual installation available.
+- Turn off installation on launch and check the staged update remains manual across restarts. Disable background downloads and verify an availability alert only. Disable checks and verify there is no scheduled transfer. Check that portable copies never start setup automatically.
+- Interrupt a background transfer and confirm no partial file runs on restart. Change a byte of a completed test installer and verify it is rejected.
+- With automatic checks off and no update staged, check for an update from About while running an older version.
 - Start the installer download, click Cancel, and confirm Mystral reports that the download was canceled and the installer was not launched.
 - Start the download again, disconnect the network, and confirm the failure dialog includes a cause plus Retry and Cancel buttons.
 - Restore the connection, click Retry, and confirm a new progress dialog completes the download and launches the installer.
-- After installing a newer release, confirm the `Update installed` popup includes a `What's new?` link and opens the GitHub comparison from the previous release tag to the newly installed tag.
+- After installing a newer release, confirm the `Update installed` popup shows a green check shield and includes a `What's new?` link and opens the GitHub comparison from the previous release tag to the newly installed tag.
 
 ## Last.fm
 

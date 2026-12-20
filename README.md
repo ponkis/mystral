@@ -57,6 +57,22 @@ the key again after settings are saved or the app restarts.
    warnings, and profile links for Last.fm, globe, and connected ListenBrainz
    servers.
 
+   The options at the top of **Settings → Scrobbling** apply to all enabled
+   services and local playback history.
+
+   - **Clean up album name** removes trailing labels such as `- Single` and
+     `- EP` by default. Turn it off to keep those labels.
+   - **Only scrobble the first artist** is off by default. Turn it on to
+     keep just the first credit on collaborations. Separators such as commas
+     and spaced ampersands can also split a band's name.
+   - **Use song duration from Apple Music** is on by default. Mystral looks
+     up the song in Apple's catalog using iTunes Search. If disabled or no
+     match is available, it uses Last.fm's duration, then the player's.
+   - **Maximum scrobble wait** defaults to 240 seconds. Enter a positive
+     whole number of seconds. A play counts after half the song or this much
+     listening time, whichever comes first. Pauses and skipped time don't
+     count. Tracks shorter than 30 seconds are still excluded.
+
 6. Optionally, broadcast what you're listening to on Discord under `Discord`:
    enable `Enable Discord Rich Presence` and paste the Application ID of an app
    you created in the Discord Developer Portal. Mystral checks that the
@@ -486,12 +502,28 @@ from the Burn Editor by pressing `F1`.
 
 ## Updates
 
-Mystral can check GitHub releases at startup or from the About dialog. Update
-downloads show progress and can be canceled; Mystral confirms that a canceled
-download did not launch the installer. If a download is interrupted or fails,
-the error dialog reports the underlying cause and offers Retry. After an update,
-the confirmation popup links to the GitHub comparison for the previous and new
-release.
+By default, Mystral checks GitHub for updates at startup (including tray startup)
+and every six hours. A small animated label near the player shows download
+progress. Once the installer is verified, click the ready label or open
+**About → Install update** to install it now. With notifications enabled,
+Mystral also tells you when the update is ready.
+
+Installed copies apply a ready update on the next normal or tray launch.
+Windows may ask for administrator approval. Setup reopens Mystral in the
+same launch mode. Closing to the tray keeps Mystral running, so use **Exit**
+for a full restart. Portable and development copies require manual confirmation
+to run the installer.
+
+Under **Settings → Behavior**, turn off installation on launch to choose when
+to install, turn off background downloads to receive availability alerts only,
+or turn off scheduled checks altogether. **About → Check for updates** still
+works manually and offers progress, Cancel and Retry. The green confirmation
+after an upgrade links to the changes between the two releases.
+
+**Enable notifications** also controls service recovery alerts. Turn off
+**Notify me when services come back online** to mute just these alerts. By
+default, Mystral reports recovery once after a Last.fm, Discord or connected
+scrobbling server outage.
 
 ## Testing
 
@@ -517,6 +549,7 @@ The test suite covers the vital headless app logic:
 - language preferences, bundled translations, formatting placeholders, playback tooltips, personal overrides and English fallback
 - LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
+- Scrobbling preferences, album and artist formatting, listening thresholds, and Apple catalog duration matching and fallback
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
 - ListenBrainz-compatible scrobbling: server addresses, API requests and answers, multi-server connections, legacy migration, per-server queues/toggles, periodic health checks, isolated offline recovery, avatar caching/refresh, and per-server revocation handling
 - LRCLIB exact lookup, Apple Music metadata normalization, fallback search ranking, parsing, and caching
@@ -532,7 +565,8 @@ The test suite covers the vital headless app logic:
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
 - CD folder export and reopening, rating and artwork round trips, pane resizing limits, column sorting and restoration, track ordering, interactive row ratings, artwork permissions and square cover cropping, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), independent Burn and Download HTML Help extraction and first-time tracking, lyric-tag round trips, and preservation of the source audio
-- interrupted update downloads, partial-file cleanup, and failure-message handling
+- update defaults, release validation, staging, interrupted downloads, tamper detection and partial-file cleanup
+- service recovery alerts after outages
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
 
@@ -566,7 +600,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.1.4</VersionPrefix>
+<VersionPrefix>4.2.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
@@ -693,7 +727,9 @@ Self-contained folder build:
 dotnet publish .\Mystral.csproj -c Release -r win-x64 --self-contained true -o ".\artifacts\publish\Mystral-$version-win-x64-folder" /p:AppEnvironment=Production /p:PublishSingleFile=false /p:UseAppHost=true /p:DebugType=None /p:DebugSymbols=false
 ```
 
-The folder build is what the installer script packages.
+The folder build is what the installer script packages. The updater uses the
+versioned x64 setup asset and its GitHub SHA-256 digest. The installer restores
+the player or tray automatically only for an update requested by Mystral.
 
 ## Installer
 

@@ -80,16 +80,7 @@ public partial class MainWindow
             _turbo?.Close();
             var toast = new TurboDownloadWindow(_downloadTint, _playbackAccent, CreateDownloadOperation(track, match));
             _turbo = toast;
-            LocationChanged += PositionTurbo;
-            SizeChanged += PositionTurbo;
-            toast.Closed += (_, _) =>
-            {
-                LocationChanged -= PositionTurbo;
-                SizeChanged -= PositionTurbo;
-                _turbo = null;
-            };
-            PositionTurbo(this, EventArgs.Empty);
-            toast.Show();
+            ShowTransferPopup(toast);
             await toast.RunAsync(settings, track);
             return;
         }
@@ -125,21 +116,65 @@ public partial class MainWindow
             });
         });
 
-    private void PositionTurbo(object? sender, EventArgs args)
+    private readonly List<TurboDownloadWindow> _transferPopups = [];
+
+    private void ShowTransferPopup(TurboDownloadWindow toast)
     {
-        if (_turbo is not { } toast) return;
-        var work = GetCurrentMonitorWorkArea();
-        var player = GetBoundsRelativeTo(GlassSurface, this);
-        var x = Left + player.Left + (player.Width - toast.Width) / 2;
-        var y = Top + player.Bottom;
-        if (y + toast.Height > work.Bottom) y = Top + player.Top - toast.Height;
-        if (_isFullscreen || !IsVisible || WindowState == WindowState.Minimized)
+        if (_transferPopups.Count == 0)
         {
-            x = work.Right - toast.Width - 12;
-            y = work.Bottom - toast.Height - 12;
+            LocationChanged += PositionTransfers;
+            SizeChanged += PositionTransfers;
+            IsVisibleChanged += TransferVisibilityChanged;
+            StateChanged += PositionTransfers;
         }
-        toast.Left = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - toast.Width));
-        toast.Top = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - toast.Height));
+        _transferPopups.Add(toast);
+        toast.Closed += (_, _) =>
+        {
+            _transferPopups.Remove(toast);
+            if (_turbo == toast) _turbo = null;
+            if (_updatePopup == toast) _updatePopup = null;
+            if (_transferPopups.Count == 0)
+            {
+                LocationChanged -= PositionTransfers;
+                SizeChanged -= PositionTransfers;
+                IsVisibleChanged -= TransferVisibilityChanged;
+                StateChanged -= PositionTransfers;
+            }
+            else PositionTransfers();
+        };
+        PositionTransfers();
+        toast.Show();
+    }
+
+    private void TransferVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => PositionTransfers();
+
+    private void PositionTransfers(object? sender = null, EventArgs? args = null)
+    {
+        if (_transferPopups.Count == 0) return;
+        var toast = _transferPopups[0];
+        var height = toast.Height * _transferPopups.Count;
+        var work = GetCurrentMonitorWorkArea();
+        // A tray-only startup has no arranged player or HWND yet.
+        var x = work.Right - toast.Width - 12;
+        var y = work.Bottom - height - 12;
+        if (!_isFullscreen && IsVisible && IsLoaded && WindowState != WindowState.Minimized)
+        {
+            var player = GetBoundsRelativeTo(GlassSurface, this);
+            x = Left + player.Left + (player.Width - toast.Width) / 2;
+            y = Top + player.Bottom;
+            if (y + height > work.Bottom) y = Top + player.Top - height;
+        }
+        else if (_updatePopup != null && _settingsService.Settings.Behavior.EnableNotifications)
+        {
+            y -= 132; // Leave room for the ready notification.
+        }
+        y = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - height));
+        foreach (var popup in _transferPopups)
+        {
+            popup.Left = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - popup.Width));
+            popup.Top = y;
+            y += popup.Height;
+        }
     }
 
     private void UpdateDownloadSettings()

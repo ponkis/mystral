@@ -179,7 +179,7 @@ public partial class AppDialogWindow : Window
         return actionSelected;
     }
 
-    public static MessageBoxResult ShowAbout(Window owner, Func<Window, Button, Task>? checkForUpdates = null)
+    public static MessageBoxResult ShowAbout(Window owner, Func<Window, Button, Task>? checkForUpdates = null, bool updateReady = false)
     {
         AppDialogWindow? dialog = null;
         dialog = new AppDialogWindow(
@@ -189,7 +189,7 @@ public partial class AppDialogWindow : Window
                 ? OkButtons()
                 :
                 [
-                    new DialogButtonSpec(Loc.Get("CheckForUpdates"), MessageBoxResult.None, IsDefault: false, IsCancel: false, ClickAsync: button => checkForUpdates(dialog!, button)),
+                    new DialogButtonSpec(Loc.Get(updateReady ? "InstallUpdate" : "CheckForUpdates"), MessageBoxResult.None, IsDefault: false, IsCancel: false, ClickAsync: button => checkForUpdates(dialog!, button)),
                     new DialogButtonSpec(Loc.Get("OK"), MessageBoxResult.OK, IsDefault: true, IsCancel: true)
                 ]);
 

@@ -64,6 +64,24 @@ public partial class App : Application
 
         var settings = new AppSettingsService();
         Loc.Initialize(settings.Settings.Language, overrides: Loc.UserDirectory);
+        // Leave protocol activations intact and never run setup from a second instance.
+        if ((e.Args.Length == 0 || startInTray) && AppUpdateService.Installed
+            && AppUpdateService.AutoInstall(settings.Settings.Behavior)
+            && AppUpdateService.Current.Pending() is { ManualOnly: false } update)
+        {
+            try
+            {
+                AppUpdateService.Current.Launch(update, startInTray);
+                Shutdown();
+                return;
+            }
+            catch
+            {
+                // An invalid cache or canceled elevation must not prevent startup.
+                // About can retry a declined installation.
+            }
+        }
+
         var mainWindow = new MainWindow(settings);
         MainWindow = mainWindow;
         mainWindow.Loaded += MainWindow_ActivationReady;
