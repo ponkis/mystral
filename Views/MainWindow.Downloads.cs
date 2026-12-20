@@ -116,6 +116,7 @@ public partial class MainWindow
         {
             if (_downloadsClosed || !_settingsService.Settings.Behavior.EnableNotifications) return;
             ShowNotification(message, match.Title, track.CoverArt);
+            if (outcome == DownloadOutcome.Started) return;
             AppDialogWindow.PlayDialogSound(outcome switch
             {
                 DownloadOutcome.Saved => "confirmation.wav",

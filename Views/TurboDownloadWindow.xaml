@@ -4,12 +4,14 @@
         xmlns:loc="clr-namespace:Mystral" xmlns:controls="clr-namespace:Mystral.Controls" Title="{loc:Translate Download}"
         Width="284" Height="38" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowActivated="False" ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize" UseLayoutRounding="True">
-    <Border Background="#F4E9F2FC" CornerRadius="5" Padding="10,0" Margin="2" MouseLeftButtonUp="Reveal_Click"
-            MouseRightButtonUp="Dismiss_Click">
-        <DockPanel>
-            <controls:DownloadStatusIcon x:Name="Symbol" Margin="0,0,7,0" />
-            <controls:MarqueeText x:Name="Message" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="12"
-                                  Text="{loc:Translate Downloading}" />
-        </DockPanel>
-    </Border>
+    <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2"
+               MouseLeftButtonUp="Reveal_Click" MouseRightButtonUp="Dismiss_Click">
+        <controls:DownloadStatusIcon x:Name="Symbol" Margin="0,0,7,0" />
+        <controls:MarqueeText x:Name="Message" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="12"
+                              FontWeight="SemiBold" Text="{loc:Translate Downloading}">
+            <controls:MarqueeText.Effect>
+                <DropShadowEffect BlurRadius="3" ShadowDepth="0" Color="White" Opacity="1" />
+            </controls:MarqueeText.Effect>
+        </controls:MarqueeText>
+    </DockPanel>
 </Window>

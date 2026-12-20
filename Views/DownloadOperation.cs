@@ -6,7 +6,7 @@ using Mystral.Services;
 
 namespace Mystral.Views;
 
-internal enum DownloadOutcome { Saved, Existing, Partial, Failed }
+internal enum DownloadOutcome { Started, Saved, Existing, Partial, Failed }
 
 // Both windows use the same transfer, post-processing and terminal notification path.
 internal sealed class DownloadOperation(MediaSnapshot track, YouTubeMatch video, DownloadMetadataService metadata,
@@ -36,9 +36,15 @@ internal sealed class DownloadOperation(MediaSnapshot track, YouTubeMatch video,
                 }
             }
 
+            var announced = false;
             var progress = new Progress<double>(value =>
             {
                 if (!reporting || token.IsCancellationRequested) return;
+                if (!announced)
+                {
+                    announced = true;
+                    notify(DownloadOutcome.Started, Loc.Get("Downloading"));
+                }
                 Progress?.Invoke(value >= 96
                     ? Loc.Get("ConvertingAudio", settings.Extension[1..].ToUpperInvariant())
                     : Loc.Get("Downloading"), value);

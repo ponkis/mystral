@@ -1,0 +1,61 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML//EN">
+<HTML><HEAD><meta name="GENERATOR" content="Mystral"></HEAD><BODY>
+<UL>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Autodetect">
+        <param name="Local" value="setup.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Cover art">
+        <param name="Local" value="tags.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Deno">
+        <param name="Local" value="setup.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Duplicate files">
+        <param name="Local" value="results.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="FFmpeg">
+        <param name="Local" value="setup.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Library folders">
+        <param name="Local" value="results.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Lyrics">
+        <param name="Local" value="tags.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="MP3 and WAV">
+        <param name="Local" value="results.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Notifications">
+        <param name="Local" value="turbo.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Results">
+        <param name="Local" value="results.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Troubleshooting">
+        <param name="Local" value="trouble.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Turbo mode">
+        <param name="Local" value="turbo.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="YouTube lookup">
+        <param name="Local" value="welcome.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="yt-dlp">
+        <param name="Local" value="setup.htm">
+    </OBJECT>
+</UL>
+</BODY></HTML>

@@ -25,7 +25,7 @@ public partial class BurningWindow : GlassToolWindow
     private readonly GlobeConnectionService _globeConnectionService;
     private readonly MusicBrainzService _musicBrainzService = new();
     private readonly LyricsService _lyricsService = new();
-    private readonly BurnHelpService _burnHelpService = new();
+    private readonly HtmlHelpService _burnHelpService = new(HelpGuide.Burn);
     private readonly BitmapSource _placeholderArtwork;
     private readonly BitmapSource _defaultDiscArtwork;
     private CancellationTokenSource? _operationCts;
@@ -166,7 +166,7 @@ public partial class BurningWindow : GlassToolWindow
 
     private void OpenBurnGuide()
     {
-        if (!_burnHelpService.TryOpenGuide())
+        if (!_burnHelpService.TryOpenGuide(SettingsService))
         {
             AppDialogWindow.ShowWarning(
                 this,

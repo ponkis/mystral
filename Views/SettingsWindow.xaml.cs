@@ -107,6 +107,10 @@ public partial class SettingsWindow : Window
         _globeConnectionService.StateChanged += GlobeConnectionService_StateChanged;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
         _discordRichPresenceService.StateChanged += DiscordRichPresenceService_StateChanged;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (DownloadsPanel.IsVisible) DownloadWindow.HandleGuideKey(this, e, _settingsService);
+        };
         _settingsService.SettingsChanged += SettingsService_SettingsChanged;
         LoadSettings();
         CategoriesListBox.SelectedItem = LastFmCategoryItem;
@@ -608,10 +612,10 @@ public partial class SettingsWindow : Window
             {
                 LookupEnabled = EnableLookup.IsChecked == true,
                 TermsAccepted = AcceptDownloads.IsChecked == true,
-                YtDlpPath = DownloaderBox.Text,
-                DenoPath = DenoBox.Text.Trim(),
-                FFmpegPath = FFmpegBox.Text,
-                Folder = DownloadFolderBox.Text == AudioDownloadService.DefaultFolder ? "" : DownloadFolderBox.Text,
+                YtDlpPath = ReadPath(DownloaderBox),
+                DenoPath = ReadPath(DenoBox),
+                FFmpegPath = ReadPath(FFmpegBox),
+                Folder = ReadPath(DownloadFolderBox) == AudioDownloadService.DefaultFolder ? "" : ReadPath(DownloadFolderBox),
                 UseLibrary = LibraryMode.IsChecked == true,
                 SaveAsWav = DownloadFormat.SelectedIndex == 1,
                 TurboMode = TurboMode.IsChecked == true,
@@ -655,7 +659,8 @@ public partial class SettingsWindow : Window
                 AutomaticallyFetchBurnData = _settingsService.Settings.Behavior.AutomaticallyFetchBurnData,
                 AllowIndividualBurnArtwork = _settingsService.Settings.Behavior.AllowIndividualBurnArtwork,
                 OverwriteBurnData = _settingsService.Settings.Behavior.OverwriteBurnData,
-                HasSeenBurnWelcomeGuide = _settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide
+                HasSeenBurnWelcomeGuide = _settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide,
+                HasSeenDownloadWelcomeGuide = _settingsService.Settings.Behavior.HasSeenDownloadWelcomeGuide
             },
             Appearance = new AppearanceSettings
             {

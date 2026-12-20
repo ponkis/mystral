@@ -129,6 +129,7 @@ public sealed record class BehaviorSettings
     /// welcome guide (Microsoft HTML Help).
     /// </summary>
     public bool HasSeenBurnWelcomeGuide { get; set; }
+    public bool HasSeenDownloadWelcomeGuide { get; set; }
 }
 
 public enum PlayerLyricsProvider

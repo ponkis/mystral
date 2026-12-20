@@ -111,6 +111,7 @@ internal static class AudioDownloadService
         token.ThrowIfCancellationRequested();
         using var process = Process.Start(info) ?? throw new IOException();
         process.StandardInput.Close();
+        progress?.Report(0);
         using var cancel = token.Register(() =>
         {
             try { process.Kill(entireProcessTree: true); }

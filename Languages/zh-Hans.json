@@ -3,6 +3,8 @@
   "Strings": {
     "Downloads": "下载",
     "Download": "下载",
+    "DownloadGuide": "下载指南",
+    "DownloadGuideUnavailable": "Mystral 无法打开下载指南。",
     "DownloadResults": "YouTube 结果数",
     "DownloadTools": "工具",
     "DownloadTerms": "条款和风险",

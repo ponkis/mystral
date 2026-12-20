@@ -1,13 +1,17 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet("Burn", "Download")]
+    [string]$Guide = "Burn"
+)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$projectFile = Join-Path $repoRoot "Help\BurnGuide\MystralBurnGuide.hhp"
+$name = "Mystral${Guide}Guide"
+$projectFile = Join-Path $repoRoot "Help\${Guide}Guide\$name.hhp"
 $outputDir = Join-Path $repoRoot "Resources\Help"
-$outputFile = Join-Path $outputDir "MystralBurnGuide.chm"
+$outputFile = Join-Path $outputDir "$name.chm"
 
 $hhcCandidates = @(
     "${env:ProgramFiles(x86)}\HTML Help Workshop\hhc.exe",
@@ -22,7 +26,7 @@ if (-not $hhc) {
 }
 
 if (-not $hhc) {
-    throw "HTML Help Workshop (hhc.exe) was not found. Install Microsoft HTML Help Workshop to rebuild MystralBurnGuide.chm."
+    throw "HTML Help Workshop (hhc.exe) was not found. Install Microsoft HTML Help Workshop to rebuild $name.chm."
 }
 
 New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
@@ -31,9 +35,8 @@ if (Test-Path $outputFile) {
 }
 
 Write-Host "Compiling $projectFile using $hhc..."
-$output = & $hhc $projectFile 2>&1
-$exitCode = $LASTEXITCODE
-$output | ForEach-Object { Write-Host $_ }
+$compiler = Start-Process -FilePath $hhc -ArgumentList ('"' + $projectFile + '"') -PassThru -Wait -WindowStyle Hidden
+$exitCode = $compiler.ExitCode
 
 # hhc.exe returns 1 on success and 0 on failure.
 if ($exitCode -ne 1 -or -not (Test-Path $outputFile) -or (Get-Item $outputFile).Length -le 0) {

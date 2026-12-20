@@ -31,7 +31,7 @@ public partial class DownloadProgressWindow : Window
     {
         if (value == null)
         {
-            Symbol.Start();
+            Symbol.Start(fetching: _operation.FilePath != null);
             Fetch.IsEnabled = false;
             Open.IsEnabled = false;
             Dismiss.Content = Loc.Get("Cancel");

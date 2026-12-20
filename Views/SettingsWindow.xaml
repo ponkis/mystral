@@ -652,6 +652,8 @@
                     <DockPanel>
                         <TextBlock FontWeight="Bold" Text="{loc:Translate DownloadTools}" />
                         <TextBlock HorizontalAlignment="Right">
+                            <Hyperlink Click="DownloadHelp_Click"><Run Text="{loc:Translate DownloadGuide}" /></Hyperlink>
+                            <Run Text="  ·  " />
                             <Hyperlink Click="Terms_Click"><Run Text="{loc:Translate DownloadTerms}" /></Hyperlink>
                         </TextBlock>
                     </DockPanel>
@@ -663,28 +665,33 @@
                             <TextBlock Text="yt-dlp" Width="60" VerticalAlignment="Center" />
                             <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
                                     Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
-                            <controls:MarqueeText x:Name="DownloaderBox" VerticalAlignment="Center" Foreground="#555555"
-                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBox x:Name="DownloaderBox" Style="{StaticResource SettingTextBoxStyle}"
+                                     Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
+                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                         </DockPanel>
                         <DockPanel Margin="0,0,0,3">
                             <TextBlock Text="FFmpeg" Width="60" VerticalAlignment="Center" />
                             <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
                                     Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
-                            <controls:MarqueeText x:Name="FFmpegBox" VerticalAlignment="Center" Foreground="#555555"
-                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBox x:Name="FFmpegBox" Style="{StaticResource SettingTextBoxStyle}"
+                                     Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
+                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                         </DockPanel>
                         <DockPanel Margin="0,0,0,3">
                             <TextBlock Text="Deno" Width="60" VerticalAlignment="Center" />
                             <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
                                     Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
-                            <controls:MarqueeText x:Name="DenoBox" VerticalAlignment="Center" Foreground="#555555"
-                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                            <TextBox x:Name="DenoBox" Style="{StaticResource SettingTextBoxStyle}"
+                                     Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
+                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                         </DockPanel>
                         <DockPanel>
                             <Button x:Name="DetectTools" DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
                                     Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
-                            <Image x:Name="DetectIcon" Width="16" Height="16" Margin="0,0,6,0" />
-                            <controls:BusyWheelImage x:Name="DetectWheel" Width="16" Height="16" Margin="0,0,6,0" Visibility="Collapsed" />
+                            <Grid Width="16" Height="16" Margin="0,0,6,0">
+                                <Image x:Name="DetectIcon" Width="12" Height="12" RenderOptions.BitmapScalingMode="HighQuality" />
+                                <controls:BusyWheelImage x:Name="DetectWheel" Width="16" Height="16" Visibility="Collapsed" />
+                            </Grid>
                             <controls:MarqueeText x:Name="DetectMessage" VerticalAlignment="Center" Foreground="DimGray" Text="FFmpeg, Deno" />
                         </DockPanel>
                     </StackPanel>
@@ -695,8 +702,9 @@
                         <Button Height="23" MinWidth="72" Padding="8,0" HorizontalAlignment="Right"
                                 Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
                     </DockPanel>
-                    <controls:MarqueeText x:Name="DownloadFolderBox" Foreground="#555555"
-                                          ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    <TextBox x:Name="DownloadFolderBox" Style="{StaticResource SettingTextBoxStyle}"
+                             Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
+                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                     <CheckBox x:Name="LibraryMode" Margin="0,4,0,4" Click="SettingsControl_Changed">
                         <TextBlock Text="{loc:Translate DownloadLibrary}" TextWrapping="Wrap" />
                     </CheckBox>

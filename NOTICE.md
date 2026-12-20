@@ -10,6 +10,8 @@ The MIT grant covers Mystral's own source code. It does **not** extend to third-
 
 Some bundled visual assets are, or appear to be derived from, Microsoft Windows user-interface artwork. Microsoft retains its rights in these images; Mystral grants no license to them. These include:
 
+- The download windows use Microsoft’s Windows Media Player animation strips 45221 and 45217, bundled as `download-status.png` and `download-sync.png` under `Resources/Images/Playback/`.
+
 - The Windows 7-style busy/loading animation frames (`Resources/Images/Windows 7 Busy_page_*.png`).
 - The eight glass swatches under `Resources/Images/Theme/`, converted from bitmap resources to PNG.
 - The playback PNG files under `Resources/Images/Playback/`, which come from Microsoft Windows Media Player, including status animation strip 45221 (`download-status.png`).

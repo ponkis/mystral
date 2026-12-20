@@ -222,10 +222,14 @@ internal static class DownloadTests
         var progress = new DownloadProgressWindow(row, store.Settings.Downloads, temp.Path, "sample", Create(Track, Original));
         Check.Equal(22d, progress.Progress.Bar.Height);
         progress.Symbol.Start();
+        progress.Symbol.Start(fetching: true);
         progress.Symbol.Finish(true);
         progress.Symbol.Finish(false);
         progress.Close();
         var turbo = new TurboDownloadWindow(System.Windows.Media.Colors.CornflowerBlue, new PlaybackAccentEffect(), Create(Track, Original));
+        var floating = (System.Windows.Controls.DockPanel)turbo.Content;
+        Check.Null(floating.Background);
+        Check.Equal(2, floating.Children.Count);
         turbo.Close();
         window.Close();
         var list = new DownloadWindow(Track, Enumerable.Repeat(Original, 15).ToArray(), search, Create, store, () => { });

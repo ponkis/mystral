@@ -3,6 +3,8 @@
   "Strings": {
     "Downloads": "Downloads",
     "Download": "Download",
+    "DownloadGuide": "Download guide",
+    "DownloadGuideUnavailable": "Mystral couldn’t open the download guide.",
     "DownloadResults": "YouTube results",
     "DownloadTools": "Tools",
     "DownloadTerms": "Terms and risks",
