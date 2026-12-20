@@ -1,0 +1,29 @@
+<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML//EN">
+<HTML><HEAD><meta name="GENERATOR" content="Mystral"></HEAD><BODY>
+<UL>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Download a song">
+        <param name="Local" value="welcome.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Set up your tools">
+        <param name="Local" value="setup.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Choose a result and save location">
+        <param name="Local" value="results.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Fetch artwork and lyrics">
+        <param name="Local" value="tags.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Use Turbo mode and notifications">
+        <param name="Local" value="turbo.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Fix common problems">
+        <param name="Local" value="trouble.htm">
+    </OBJECT>
+</UL>
+</BODY></HTML>

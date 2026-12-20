@@ -23,9 +23,18 @@ public partial class TurboDownloadWindow : Window
         ToolTip = Loc.Get("DownloadCancelHint");
         operation.Progress += (message, percent) =>
         {
+            if (operation.FilePath != null)
+            {
+                Symbol.Effect = null;
+                Symbol.Start(fetching: true);
+            }
             Message.Text = percent is >= 0 and < 96 ? $"{message} {percent:F0}%" : message;
         };
-        operation.Finished += Finish;
+        operation.Finished += (outcome, message) =>
+        {
+            Symbol.Effect = accent;
+            Finish(outcome, message);
+        };
         BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
     }
 

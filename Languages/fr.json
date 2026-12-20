@@ -3,6 +3,8 @@
   "Strings": {
     "Downloads": "Téléchargements",
     "Download": "Télécharger",
+    "DownloadGuide": "Guide de téléchargement",
+    "DownloadGuideUnavailable": "Mystral n’a pas pu ouvrir le guide de téléchargement.",
     "DownloadResults": "Résultats YouTube",
     "DownloadTools": "Outils",
     "DownloadTerms": "Conditions et risques",

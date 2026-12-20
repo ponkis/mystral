@@ -375,11 +375,17 @@ truncated title, channel or path to read it. The list stays on the track you
 opened. Live performances, covers, remixes, slowed or sped-up versions and
 lyric videos rank lower unless the title calls for them.
 
+The first time you open the results, Mystral opens its Windows HTML Help
+guide. Press **F1** in the results window, progress window or Downloads
+settings to reopen it. You can also click **Download guide** in Settings.
+
 To save authorized audio, open **Terms and risks** and check the acceptance
 box. Review the prompt and choose **Accept**. Select your own trusted
 [yt-dlp.exe](https://github.com/yt-dlp/yt-dlp#installation) manually.
 Choose **Autodetect** to find **FFmpeg** and **Deno**, or browse for each
-executable. All three paths must be set. Check them before saving.
+executable. You can also paste the full paths into the three tool fields
+and the save folder field. All three tools must be set. Check the paths
+before saving.
 Mystral bundles none of these tools. Clearing acceptance and saving removes
 the tool paths. Review the [U.S. Copyright Office’s fair use guidance](https://www.copyright.gov/fair-use/)
 and [access control provisions](https://www.copyright.gov/title17/92chap12.html).
@@ -400,14 +406,16 @@ Enable automatic fetching or choose **Fetch song data** after saving a
 matching recording. Mystral checks the artist and album with MusicBrainz,
 can use iTunes artwork for a matching known album, and looks up lyrics
 using the player’s provider. It embeds available plain and timed lyrics
-in the audio file. A missed lookup leaves the audio playable.
+in the audio file. Green cycling arrows indicate that Mystral is fetching
+song data. A missed lookup leaves the audio playable.
 
 **Turbo mode** starts off. Enable it to save the top match when you click
-the pill arrow. Follow progress in the one-line message beside the player.
+the pill arrow. The animated icon and one line of text float beside the player.
 Right-click to cancel. Click a completed message to reveal the file in
 Explorer. Turbo skips an existing filename and can reveal that file too.
-**Settings → Behavior → Enable notifications** controls download alerts
-and their sounds. **Tint playback controls** also tints the Turbo arrow
+**Settings → Behavior → Enable notifications** controls alerts when a
+download starts and finishes, including sounds for completion, warnings
+and errors. **Tint playback controls** also tints the Turbo arrow
 and text.
 
 ## Burn Editor
@@ -520,7 +528,7 @@ The test suite covers the vital headless app logic:
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
-- CD folder export and reopening, rating and artwork round trips, pane resizing limits, column sorting and restoration, track ordering, interactive row ratings, artwork permissions and square cover cropping, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), bundled HTML Help Burn Guide extraction and silent first-time tracking, lyric-tag round trips, and preservation of the source audio
+- CD folder export and reopening, rating and artwork round trips, pane resizing limits, column sorting and restoration, track ordering, interactive row ratings, artwork permissions and square cover cropping, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), independent Burn and Download HTML Help extraction and first-time tracking, lyric-tag round trips, and preservation of the source audio
 - interrupted update downloads, partial-file cleanup, and failure-message handling
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
@@ -555,7 +563,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.1.1</VersionPrefix>
+<VersionPrefix>4.1.2</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
@@ -707,6 +715,11 @@ artifacts\installer\Mystral-<version>-win-x64-setup.exe
 ```
 
 ## Runtime Assets
+
+The compiled Burn and Download guides ship inside the app. After changing
+a guide, run `./scripts/Build-BurnHelp.ps1` for Burn or
+`./scripts/Build-BurnHelp.ps1 -Guide Download` for Downloads with Microsoft
+HTML Help Workshop installed. Include the rebuilt CHM in the change.
 
 Artwork and media assets live under `Resources`. Build and publish also copy
 `Languages/*.json` beside the executable in a `Languages` folder. English

@@ -135,7 +135,7 @@ internal static class Program
             ("scrobbling server rows render separators only between multiple servers", ScrobblingRowSeparatorTests.SeparatorsAppearOnlyBetweenMultipleServers),
             ("burn lookup builds progressive multi-field queries and validates identifying criteria", BurnPrecisionLookupTests.BuildsProgressiveMultiFieldQueriesAndCriteria),
             ("burn lookup uses year, genre, track number/total, titleless clues, and ISRC fallback", BurnPrecisionLookupTests.UsesAllFieldsForEditionPrecisionTitlelessAndIsrcFallback),
-            ("burn help extracts bundled CHM guide and tracks first-time launch silently", BurnHelpServiceTests.ExtractsBundledChmAndTracksFirstTimeSilently),
+            ("Burn and Download help extract independent CHM guides and track first-time launch silently", HtmlHelpServiceTests.ExtractsBundledChmAndTracksFirstTimeSilently),
             ("asset cache persists envelopes, expires entries, tolerates corruption, and normalizes settings", AssetCacheServiceTests.PersistsExpiresPrunesAndToleratesCorruption),
             ("asset cache enforces LRU storage caps, animated sub-budget, locked-file resilience, and clear hooks", AssetCacheServiceTests.EnforcesStorageLimitsLruAnimatedSubBudgetAndClearHooks),
             ("asset cache persists lyrics, Wikimedia summaries, iTunes assets, and Globe avatars across restarts", AssetCacheServiceTests.PersistsLyricsWikimediaItunesAndGlobeAvatarsAcrossRestarts),
@@ -11213,7 +11213,7 @@ static class BurnPrecisionLookupTests
     }
 }
 
-static class BurnHelpServiceTests
+static class HtmlHelpServiceTests
 {
     public static void ExtractsBundledChmAndTracksFirstTimeSilently()
     {
@@ -11224,8 +11224,7 @@ static class BurnHelpServiceTests
         File.WriteAllBytes(stalePath, "stale"u8.ToArray());
 
         var launchedPaths = new List<string>();
-        var failingService = new BurnHelpService(
-            cacheDir,
+        var failingService = new HtmlHelpService(HelpGuide.Burn, cacheDir,
             launchHelpViewer: _ => false);
 
         var settingsPath = Path.Combine(temp.Path, "settings.json");
@@ -11240,8 +11239,7 @@ static class BurnHelpServiceTests
         Check.False(settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide);
         Check.Equal(0, settingsChangedCount);
 
-        var service = new BurnHelpService(
-            cacheDir,
+        var service = new HtmlHelpService(HelpGuide.Burn, cacheDir,
             launchHelpViewer: path =>
             {
                 launchedPaths.Add(path);
@@ -11273,6 +11271,29 @@ static class BurnHelpServiceTests
         Check.True(service.TryOpenGuide());
         Check.Equal(2, launchedPaths.Count);
         Check.Equal(launchedPaths[0], launchedPaths[1]);
+
+        Check.False(reloaded.Settings.Behavior.HasSeenDownloadWelcomeGuide);
+        reloaded.SettingsChanged += (_, _) => settingsChangedCount++;
+        var download = new HtmlHelpService(HelpGuide.Download, cacheDir, launchHelpViewer: path =>
+        {
+            launchedPaths.Add(path);
+            return true;
+        });
+        Check.True(download.TryShowFirstTimeWelcome(reloaded));
+        Check.Equal(3, launchedPaths.Count);
+        Check.True(Path.GetFileName(launchedPaths[2]).StartsWith("MystralDownloadGuide-"));
+        Check.True(File.Exists(launchedPaths[0]));
+        var guide = File.ReadAllBytes(launchedPaths[2]);
+        Check.True(guide.AsSpan().StartsWith("ITSF"u8));
+        foreach (var topic in new[] { "welcome", "setup", "results", "tags", "turbo", "trouble" })
+            Check.Contains($"/{topic}.htm", Encoding.ASCII.GetString(guide));
+        var restarted = new AppSettingsService(settingsPath, new MemorySecureCredentialStore());
+        Check.True(restarted.Settings.Behavior.HasSeenBurnWelcomeGuide);
+        Check.True(restarted.Settings.Behavior.HasSeenDownloadWelcomeGuide);
+        Check.False(download.TryShowFirstTimeWelcome(restarted));
+        Check.Equal(0, settingsChangedCount);
+        Check.True(download.TryOpenGuide());
+        Check.Equal(launchedPaths[2], launchedPaths[3]);
     }
 }
 

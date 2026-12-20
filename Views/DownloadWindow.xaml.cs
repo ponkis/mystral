@@ -12,6 +12,7 @@ internal sealed record DownloadRow(YouTubeMatch Video, BitmapSource? Thumbnail);
 
 public partial class DownloadWindow : Window
 {
+    private static readonly HtmlHelpService Guide = new(HelpGuide.Download);
     private CancellationTokenSource? _loading;
     private readonly MediaSnapshot _track;
     private readonly YouTubeSearchService _search;
@@ -38,7 +39,26 @@ public partial class DownloadWindow : Window
         TrackName.Text = string.IsNullOrWhiteSpace(track.Artist) ? track.Title : $"{track.Artist} — {track.Title}";
         FileName.Text = AudioDownloadService.FileName(_track);
         RefreshSettings();
-        Loaded += async (_, _) => await LoadResultsAsync();
+        Loaded += async (_, _) =>
+        {
+            var loading = LoadResultsAsync();
+            Guide.TryShowFirstTimeWelcome(_settings);
+            await loading;
+        };
+        PreviewKeyDown += (_, e) => HandleGuideKey(this, e, _settings);
+    }
+
+    internal static void HandleGuideKey(Window owner, System.Windows.Input.KeyEventArgs e, AppSettingsService settings)
+    {
+        if (e.Key != System.Windows.Input.Key.F1) return;
+        e.Handled = true;
+        ShowGuide(owner, settings);
+    }
+
+    internal static void ShowGuide(Window owner, AppSettingsService settings)
+    {
+        if (!Guide.TryOpenGuide(settings))
+            AppDialogWindow.ShowWarning(owner, Loc.Get("DownloadGuide"), Loc.Get("DownloadGuideUnavailable"));
     }
 
     internal void BringForward()
@@ -127,6 +147,7 @@ public partial class DownloadWindow : Window
             return;
         _progress = new DownloadProgressWindow(row, settings, Folder.Text, name, _createOperation(_track, row.Video)) { Owner = this };
         Download.IsEnabled = false;
+        _progress.PreviewKeyDown += (window, args) => HandleGuideKey((Window)window, args, _settings);
         _progress.Closed += (_, _) =>
         {
             _progress = null;

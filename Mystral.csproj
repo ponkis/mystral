@@ -62,6 +62,8 @@
     </Content>
     <EmbeddedResource Include="Resources\Help\MystralBurnGuide.chm"
                       LogicalName="Mystral.Resources.Help.MystralBurnGuide.chm" />
+    <EmbeddedResource Include="Resources\Help\MystralDownloadGuide.chm"
+                      LogicalName="Mystral.Resources.Help.MystralDownloadGuide.chm" />
     <None Update="LICENSE"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"

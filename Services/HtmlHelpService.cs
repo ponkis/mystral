@@ -1,69 +1,43 @@
 using System.Diagnostics;
 using System.IO;
-using System.Reflection;
 using System.Security.Cryptography;
 using Mystral.Configuration;
 
 namespace Mystral.Services;
 
-/// <summary>
-/// Extracts and opens Mystral's bundled Microsoft HTML Help (.chm) Burn Guide
-/// using the native Windows HTML Help viewer (hh.exe).
-/// </summary>
-public sealed class BurnHelpService
+internal enum HelpGuide { Burn, Download }
+
+/// <summary>Extracts the bundled guides and opens them in Windows HTML Help.</summary>
+internal sealed class HtmlHelpService
 {
-    internal const string EmbeddedResourceName = "Mystral.Resources.Help.MystralBurnGuide.chm";
-    private const string CacheFilePrefix = "MystralBurnGuide-";
+    private readonly HelpGuide _guide;
+    private readonly string _cacheFilePrefix;
     private const string CacheFileExtension = ".chm";
 
     private readonly string _cacheDirectory;
     private readonly Func<Stream?> _resourceStreamFactory;
     private readonly Func<string, bool> _launchHelpViewer;
 
-    public BurnHelpService()
-        : this(
-            Path.Combine(AppMetadata.TemporaryDirectory, "help"),
-            OpenDefaultResourceStream,
-            LaunchNativeHtmlHelp)
+    internal HtmlHelpService(HelpGuide guide, string? cacheDirectory = null,
+        Func<Stream?>? resourceStreamFactory = null, Func<string, bool>? launchHelpViewer = null)
     {
-    }
-
-    internal BurnHelpService(
-        string cacheDirectory,
-        Func<Stream?>? resourceStreamFactory = null,
-        Func<string, bool>? launchHelpViewer = null)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
-        _cacheDirectory = Path.GetFullPath(cacheDirectory);
-        _resourceStreamFactory = resourceStreamFactory ?? OpenDefaultResourceStream;
+        _guide = guide;
+        var name = $"Mystral{guide}Guide";
+        _cacheFilePrefix = name + "-";
+        _cacheDirectory = Path.GetFullPath(cacheDirectory ?? Path.Combine(AppMetadata.TemporaryDirectory, "help"));
+        _resourceStreamFactory = resourceStreamFactory ?? (() =>
+            typeof(HtmlHelpService).Assembly.GetManifestResourceStream($"Mystral.Resources.Help.{name}.chm"));
         _launchHelpViewer = launchHelpViewer ?? LaunchNativeHtmlHelp;
     }
 
-    /// <summary>
-    /// Opens the Burn Guide automatically if the user has not seen it yet, then
-    /// persists the seen flag silently without disrupting active playback/scrobbling.
-    /// </summary>
     public bool TryShowFirstTimeWelcome(AppSettingsService settingsService)
     {
-        ArgumentNullException.ThrowIfNull(settingsService);
-        if (settingsService.Settings.Behavior.HasSeenBurnWelcomeGuide)
-        {
-            return false;
-        }
-
-        var opened = TryOpenGuide();
-        if (opened)
-        {
-            settingsService.MarkBurnWelcomeGuideSeen();
-        }
-
-        return opened;
+        var behavior = settingsService.Settings.Behavior;
+        var seen = _guide == HelpGuide.Burn ? behavior.HasSeenBurnWelcomeGuide : behavior.HasSeenDownloadWelcomeGuide;
+        return !seen && TryOpenGuide(settingsService);
     }
 
-    /// <summary>
-    /// Opens the Burn Guide in the native Windows HTML Help viewer (hh.exe).
-    /// </summary>
-    public bool TryOpenGuide()
+    public bool TryOpenGuide(AppSettingsService? settingsService = null)
     {
         var chmPath = EnsureExtractedHelpFile();
         if (string.IsNullOrWhiteSpace(chmPath))
@@ -73,7 +47,9 @@ public sealed class BurnHelpService
 
         try
         {
-            return _launchHelpViewer(chmPath);
+            if (!_launchHelpViewer(chmPath)) return false;
+            settingsService?.MarkWelcomeGuideSeen(_guide);
+            return true;
         }
         catch
         {
@@ -101,9 +77,10 @@ public sealed class BurnHelpService
 
             var hash = Convert.ToHexString(SHA256.HashData(bytes))[..12].ToLowerInvariant();
             Directory.CreateDirectory(_cacheDirectory);
-            var targetPath = Path.Combine(_cacheDirectory, $"{CacheFilePrefix}{hash}{CacheFileExtension}");
+            var targetPath = Path.Combine(_cacheDirectory, $"{_cacheFilePrefix}{hash}{CacheFileExtension}");
 
-            if (!File.Exists(targetPath) || new FileInfo(targetPath).Length != bytes.Length)
+            if (!File.Exists(targetPath) || new FileInfo(targetPath).Length != bytes.Length
+                || !File.ReadAllBytes(targetPath).AsSpan().SequenceEqual(bytes))
             {
                 var temporaryPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
                 try
@@ -139,7 +116,7 @@ public sealed class BurnHelpService
     {
         try
         {
-            foreach (var file in Directory.EnumerateFiles(_cacheDirectory, $"{CacheFilePrefix}*{CacheFileExtension}"))
+            foreach (var file in Directory.EnumerateFiles(_cacheDirectory, $"{_cacheFilePrefix}*{CacheFileExtension}"))
             {
                 if (string.Equals(file, activeFilePath, StringComparison.OrdinalIgnoreCase))
                 {
@@ -159,11 +136,6 @@ public sealed class BurnHelpService
         catch
         {
         }
-    }
-
-    private static Stream? OpenDefaultResourceStream()
-    {
-        return typeof(BurnHelpService).Assembly.GetManifestResourceStream(EmbeddedResourceName);
     }
 
     private static bool HasChmHeader(byte[] bytes)
