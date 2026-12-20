@@ -114,17 +114,20 @@ Under `Behavior`, configure player lyrics and burn-editor lyrics:
 
 Neither player nor burn lyrics lookup requires an API key.
 
-Under `Appearance`, the player theme can follow each track's artwork automatically
-or use a color chosen from the theme color picker (a color wheel plus a hex
-field). The live player previews the color while picking, and an accepted color
-stays applied to the player until the settings are saved (making it permanent)
-or the settings window closes without saving (reverting it). A custom color
-becomes the fixed tint for the main player and removes its cover-derived blurred
-backgrounds while the expanded view keeps showing the cover itself; the burn
-editor and track notifications continue using their own automatic artwork tint.
-Returning the theme to automatic restores the artwork tint and backgrounds.
-`Appearance` also provides a `Transparency` slider (`0%` solid to `100%` most
-transparent, `50%` by default, with a `Default` reset link) that adjusts the
+Under `Appearance → Theme`, select `Automatic` to follow each track's artwork
+or choose one of eight glass swatches. `Default` is a fixed pale blue.
+Select `Custom` to mix a color using hue, saturation and brightness. To start
+from a preset, select it and choose `Show color mixer`. The color sample and
+player update as you drag the sliders. Save to keep changes or
+close without saving to restore your previous settings.
+
+A fixed tint hides the player's blurred artwork backgrounds while keeping the
+cover itself visible. The burn editor and track notifications still use their
+own artwork tint. Selecting `Automatic` restores the player's artwork backgrounds.
+
+Clear `Enable transparency` for solid glass. The disabled slider remembers
+its value, even after a restart. With transparency enabled, the slider
+(`0%` solid to `100%` most transparent, with `Default` resetting it to `50%`) adjusts the
 glass background across the player, lyrics view, Music Information sheet and its
 lyrics sidecar, artist photo preview, and burn editor while keeping album art,
 text, lyrics, and controls sharp; fullscreen stays opaque and track
@@ -366,19 +369,17 @@ Search works without a downloader. Network restrictions or changes to
 YouTube’s search page can prevent results.
 
 When there’s a strong match, a down arrow appears beside More on the
-playback pill. Open it for five ranked results at a time, up to 15. The list
-stays on the track you opened. Live performances, covers, remixes, slowed or
-sped-up versions and lyric videos rank lower unless the title calls for them.
-Turn on **Sanitize results** to show song titles, album details and covers
-for close matches. You can browse the original rows while details load.
-Uploader, views and duration stay visible. Hover for the original video title.
+playback pill. The window shows three videos at a time. Scroll through up to
+five results by default, or set **YouTube results** from 1 to 15. Hover over a
+truncated title, channel or path to read it. The list stays on the track you
+opened. Live performances, covers, remixes, slowed or sped-up versions and
+lyric videos rank lower unless the title calls for them.
 
-To save authorized audio, review and accept the separate terms, select your
-own trusted [yt-dlp.exe](https://github.com/yt-dlp/yt-dlp#installation)
-and locate **FFmpeg**, which is required for conversion. **Autodetect**
-checks for FFmpeg and Deno only. You can also browse for either executable.
-Check the paths before saving. Use a current yt-dlp build with yt-dlp-ejs
-and Deno for full YouTube support.
+To save authorized audio, open **Terms and risks** and check the acceptance
+box. Review the prompt and choose **Accept**. Select your own trusted
+[yt-dlp.exe](https://github.com/yt-dlp/yt-dlp#installation) manually.
+Choose **Autodetect** to find **FFmpeg** and **Deno**, or browse for each
+executable. All three paths must be set. Check them before saving.
 Mystral bundles none of these tools. Clearing acceptance and saving removes
 the tool paths. Review the [U.S. Copyright Office’s fair use guidance](https://www.copyright.gov/fair-use/)
 and [access control provisions](https://www.copyright.gov/title17/92chap12.html).
@@ -390,19 +391,24 @@ encoding. Neither format restores detail missing from the source.
 
 **Library** creates an artist folder inside the displayed save folder. By
 default this is `Downloads\<artist>` alongside `settings.json`, outside the
-asset cache. Choose direct saving for a flat folder. Existing custom folders
-keep their previous flat layout. Changes apply to future downloads. You can
-override the name and exact destination for one file. Duplicate names get a number.
+asset cache. Uncheck the library option to save directly in one folder.
+Existing custom folders keep their previous flat layout. You can override
+the name and destination for one file. If that name is taken, Mystral offers
+to save a numbered copy. The original is preserved.
 
-Enable automatic song details and cover art or use **Fetch song data** after
-saving a matching recording. Mystral checks the album and artist with
-MusicBrainz and can use iTunes artwork for a matching known album.
-An unsuccessful lookup leaves the audio intact.
+Enable automatic fetching or choose **Fetch song data** after saving a
+matching recording. Mystral checks the artist and album with MusicBrainz,
+can use iTunes artwork for a matching known album, and looks up lyrics
+using the player’s provider. It embeds available plain and timed lyrics
+in the audio file. A missed lookup leaves the audio playable.
 
-With **Turbo mode** on, clicking the pill arrow immediately saves the top
-match using your settings. A floating message shows progress. Click × to
-cancel, or click the completed message to reveal the file in Explorer.
-Turbo mode and Sanitize results both start off.
+**Turbo mode** starts off. Enable it to save the top match when you click
+the pill arrow. Follow progress in the one-line message beside the player.
+Right-click to cancel. Click a completed message to reveal the file in
+Explorer. Turbo skips an existing filename and can reveal that file too.
+**Settings → Behavior → Enable notifications** controls download alerts
+and their sounds. **Tint playback controls** also tints the Turbo arrow
+and text.
 
 ## Burn Editor
 
@@ -503,12 +509,12 @@ The test suite covers the vital headless app logic:
 - sending plays to a linked globe account, and keeping them for later when it can't be reached
 - ListenBrainz-compatible scrobbling: server addresses, API requests and answers, multi-server connections, legacy migration, per-server queues/toggles, periodic health checks, isolated offline recovery, avatar caching/refresh, and per-server revocation handling
 - LRCLIB exact lookup, Apple Music metadata normalization, fallback search ranking, parsing, and caching
-- settings persistence, player-theme, asset-cache, and burn-lyrics defaults, and corrupt JSON fallback
+- settings persistence, theme swatches, color mixing, transparency, asset-cache and burn-lyrics defaults, and corrupt JSON fallback
 - unified disk asset cache (JSON and binary envelopes, TTL expiry, corrupt-file tolerance, LRU and animated-cover sub-budget pruning, locked-file resilience, selective clearing, and cross-restart caching for album covers, animated covers, artist photos, lyrics, music information, and profile avatars)
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
-- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folders, filename collisions, Turbo settings and WPF controls
+- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folders, duplicate handling, embedded lyrics, result limits, Turbo and WPF controls
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -549,7 +555,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.0.1</VersionPrefix>
+<VersionPrefix>4.1.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
@@ -709,6 +715,6 @@ The compiled playback color effect is included in the project. Normal builds
 need no shader compiler. If you edit `Resources/Shaders/PlaybackAccent.hlsl`,
 run the Windows SDK `fxc` command at the top of that file and include the
 updated `PlaybackAccent.ps` with the source.
-See [NOTICE.md](NOTICE.md) for the playback artwork notice.
-Licenses for the Appearance color-picker dependencies are listed in
+See [NOTICE.md](NOTICE.md) for the playback and theme artwork notices.
+The license for the color mixer dependency is in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

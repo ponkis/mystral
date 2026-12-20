@@ -29,7 +29,7 @@ public sealed record DownloadSettings
     public bool? UseLibrary { get; init; }
     [JsonIgnore] public bool IsLibrary => UseLibrary ?? string.IsNullOrWhiteSpace(Folder);
     public bool TurboMode { get; init; }
-    public bool SanitizeResults { get; init; }
+    public int ResultCount { get; init; } = 5;
     public bool SaveAsWav { get; init; }
     [JsonIgnore] public string Extension => SaveAsWav ? ".wav" : ".mp3";
     public bool FetchMetadata { get; init; }
@@ -168,6 +168,12 @@ public sealed record class AppearanceSettings
     /// Aero glass, 100 = most transparent).
     /// </summary>
     public int GlassTransparency { get; set; } = DefaultGlassTransparency;
+
+    public bool EnableTransparency { get; set; } = true;
+
+    [JsonIgnore]
+    public int EffectiveGlassTransparency =>
+        EnableTransparency ? NormalizeGlassTransparency(GlassTransparency) : MinimumGlassTransparency;
 
     /// <summary>
     /// Places the regular player's window buttons on the left and right sides

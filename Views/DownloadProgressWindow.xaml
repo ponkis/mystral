@@ -12,42 +12,20 @@
         <Border Background="{StaticResource DownloadPanel}" BorderBrush="#ADC6DE" BorderThickness="0,0,0,1" Padding="8,9">
             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource VideoRow}" HorizontalContentAlignment="Stretch" />
         </Border>
-        <Grid Margin="18,16,18,9">
-            <TextBlock x:Name="Percent" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="16"
-                       Foreground="#225E98" FontWeight="SemiBold" />
-            <StackPanel Orientation="Horizontal">
-                <controls:BusyWheelImage x:Name="Wheel" Width="20" Height="20" Margin="0,0,8,0" />
-                <TextBlock x:Name="Status" Width="342" VerticalAlignment="Center" FontSize="14" Foreground="#234F7B"
-                           TextWrapping="Wrap" Text="{loc:Translate Downloading}" />
-            </StackPanel>
-        </Grid>
-        <ProgressBar x:Name="Bar" IsIndeterminate="True" Height="17" Margin="18,0,18,12">
-            <ProgressBar.Template>
-                <ControlTemplate TargetType="ProgressBar">
-                    <Border CornerRadius="4" BorderBrush="#879DB4" BorderThickness="1" Background="#DFEAF3">
-                        <Grid x:Name="PART_Track">
-                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                        <GradientStop Color="#A7EAFF" />
-                                        <GradientStop Color="#54B9F9" Offset="0.47" />
-                                        <GradientStop Color="#1487DF" Offset="0.5" />
-                                        <GradientStop Color="#58BEFF" Offset="1" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                            </Border>
-                            <Border BorderBrush="#B3FFFFFF" BorderThickness="1" CornerRadius="3" />
-                        </Grid>
-                    </Border>
-                </ControlTemplate>
-            </ProgressBar.Template>
-        </ProgressBar>
-        <TextBlock x:Name="PathLabel" Margin="18,0,18,12" Foreground="#516479" TextWrapping="Wrap" />
-        <Border Background="{StaticResource DownloadPanel}" BorderBrush="#B6C9DD" BorderThickness="0,1,0,0">
+        <DockPanel Margin="16,4,16,1">
+            <controls:DownloadStatusIcon x:Name="Symbol" Margin="0,0,6,0" />
+            <controls:MarqueeText x:Name="Status" VerticalAlignment="Center" Text="{loc:Translate Downloading}" />
+        </DockPanel>
+        <controls:OperationProgressBar x:Name="Progress" Margin="16,0,16,8" />
+        <controls:MarqueeText x:Name="PathLabel" Margin="16,0,16,14" Foreground="DimGray"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+        <Border Background="#F0F0F0" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0">
             <WrapPanel HorizontalAlignment="Right" Margin="12">
-                <Button x:Name="Fetch" Content="{loc:Translate FetchSongData}" Click="Fetch_Click" Visibility="Collapsed" />
-                <Button x:Name="Open" Content="{loc:Translate OpenFolder}" Click="Open_Click" Visibility="Collapsed" />
-                <Button x:Name="Dismiss" Content="{loc:Translate Cancel}" Click="Dismiss_Click" />
+                <Button x:Name="Fetch" Content="{loc:Translate FetchSongData}" Click="Fetch_Click" Visibility="Collapsed"
+                        Height="23" MinWidth="75" Padding="8,0" Margin="0,0,6,0" />
+                <Button x:Name="Open" Content="{loc:Translate OpenFolder}" Click="Open_Click" Visibility="Collapsed"
+                        Height="23" MinWidth="75" Padding="8,0" Margin="0,0,6,0" />
+                <Button x:Name="Dismiss" Content="{loc:Translate Cancel}" Click="Dismiss_Click" Height="23" MinWidth="75" Padding="8,0" />
             </WrapPanel>
         </Border>
     </StackPanel>

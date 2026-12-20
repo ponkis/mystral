@@ -44,6 +44,31 @@ public partial class AppDialogWindow : Window
         return ShowDialog(owner, title, message, FromSystemIcon(System.Drawing.SystemIcons.Information), ContinueButtons(), "confirmation.wav");
     }
 
+    internal static bool ShowDownloadTerms(Window owner, bool requestAcceptance)
+    {
+        var dialog = new AppDialogWindow(Loc.Get("DownloadTerms"), FromSystemIcon(System.Drawing.SystemIcons.Information),
+            requestAcceptance
+                ? [new DialogButtonSpec(Loc.Get("Accept"), MessageBoxResult.Yes, false, false),
+                   new DialogButtonSpec(Loc.Get("Cancel"), MessageBoxResult.Cancel, true, true)]
+                : ContinueButtons());
+        var text = dialog.DialogDescriptionText.Inlines;
+        text.Add(new Run(Loc.Get("LookupNotice") + "\n\n" + Loc.Get("DownloadNotice") + "\n\n"));
+        foreach (var (caption, url) in new[]
+        {
+            ("YouTube", "https://www.youtube.com/static?template=terms"),
+            ("yt-dlp", "https://github.com/yt-dlp/yt-dlp#license"),
+            ("17 USC §§ 106–107", "https://www.copyright.gov/title17/92chap1.html"),
+            ("§ 1201", "https://www.copyright.gov/title17/92chap12.html")
+        })
+        {
+            var link = new Hyperlink(new Run(caption)) { NavigateUri = new Uri(url) };
+            link.RequestNavigate += dialog.Hyperlink_RequestNavigate;
+            text.Add(link);
+            text.Add(new Run("   "));
+        }
+        return ShowDialog(owner, dialog) == MessageBoxResult.Yes;
+    }
+
     internal static MessageBoxResult ShowConfirmationWithLink(
         Window owner,
         string title,
@@ -297,7 +322,7 @@ public partial class AppDialogWindow : Window
         }
     }
 
-    private static void PlayDialogSound(string? fileName)
+    internal static void PlayDialogSound(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName))
         {

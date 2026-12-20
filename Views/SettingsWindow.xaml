@@ -328,10 +328,9 @@
                                                VerticalAlignment="Center"
                                                Source="{Binding Icon}"
                                                RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <TextBlock Grid.Column="2"
+                                        <controls:MarqueeText Grid.Column="2"
                                                    VerticalAlignment="Center"
                                                    Foreground="#111111"
-                                                   TextTrimming="CharacterEllipsis"
                                                    Text="{Binding DisplayName}" />
                                         <TextBlock Grid.Column="3"
                                                    Margin="8,0,2,0"
@@ -502,48 +501,7 @@
 
                 <StackPanel x:Name="AppearancePanel"
                             Visibility="Collapsed">
-                    <TextBlock FontWeight="Bold"
-                               Text="{loc:Translate Appearance}" />
-                    <TextBlock Margin="0,5,0,12"
-                               Foreground="#555555"
-                               TextWrapping="Wrap"
-                               Text="{loc:Translate CustomizeThePlayerSColorAndGlass}" />
-
-                    <TextBlock Text="{loc:Translate Theme}" />
-                    <ComboBox x:Name="PlayerThemeComboBox"
-                              Width="245"
-                              Height="23"
-                              Margin="0,4,0,0"
-                              HorizontalAlignment="Left"
-                              SelectionChanged="PlayerThemeComboBox_SelectionChanged">
-                        <ComboBoxItem Content="{loc:Translate Automatic}" />
-                        <ComboBoxItem Content="{loc:Translate CustomColor}" />
-                    </ComboBox>
-
-                    <StackPanel Margin="0,12,0,0"
-                                Orientation="Horizontal">
-                        <Border Width="24"
-                                Height="24"
-                                BorderBrush="#7F7F7F"
-                                BorderThickness="1"
-                                CornerRadius="2">
-                            <Border x:Name="PlayerThemeColorSwatch"
-                                    Margin="2"
-                                    Background="#4A5258"
-                                    CornerRadius="1" />
-                        </Border>
-                        <TextBlock x:Name="PlayerThemeColorText"
-                                   Width="112"
-                                   Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="#333333"
-                                   Text="#4A5258" />
-                        <Button x:Name="ChoosePlayerThemeColorButton"
-                                MinWidth="104"
-                                Height="23"
-                                Content="{loc:Translate ChooseColor}"
-                                Click="ChoosePlayerThemeColorButton_Click" />
-                    </StackPanel>
+                    <controls:ThemeEditor x:Name="PlayerTheme" />
 
                     <CheckBox x:Name="TintPlaybackControlsCheckBox"
                               Margin="0,14,0,0"
@@ -551,58 +509,6 @@
                               Click="TintPlaybackControlsCheckBox_Click" />
                     <TextBlock Margin="0,4,0,0" Foreground="#555555" TextWrapping="Wrap"
                                Text="{loc:Translate MatchTheButtonsAndSlidersToThe}" />
-
-                    <Grid Width="245"
-                          Margin="0,18,0,0"
-                          HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{loc:Translate Transparency}" />
-                        <TextBlock x:Name="GlassTransparencyValueText"
-                                   Grid.Column="1"
-                                   Foreground="#333333"
-                                   Text="50%" />
-                    </Grid>
-                    <Slider x:Name="GlassTransparencySlider"
-                            Width="245"
-                            Margin="0,4,0,0"
-                            HorizontalAlignment="Left"
-                            Minimum="0"
-                            Maximum="100"
-                            SmallChange="1"
-                            LargeChange="10"
-                            TickFrequency="10"
-                            TickPlacement="BottomRight"
-                            IsSnapToTickEnabled="False"
-                            IsMoveToPointEnabled="True"
-                            Value="50"
-                            ValueChanged="GlassTransparencySlider_ValueChanged" />
-                    <Grid Width="245"
-                          Margin="0,2,0,0"
-                          HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
-                                   FontSize="11"
-                                   Foreground="#666666"
-                                   Text="{loc:Translate Solid}" />
-                        <TextBlock Grid.Column="1"
-                                   FontSize="11"
-                                   HorizontalAlignment="Center">
-                            <Hyperlink x:Name="ResetGlassTransparencyLink"
-                                       Click="ResetGlassTransparencyLink_Click"><Run Text="{loc:Translate Default}" /></Hyperlink>
-                        </TextBlock>
-                        <TextBlock Grid.Column="2"
-                                   HorizontalAlignment="Right"
-                                   FontSize="11"
-                                   Foreground="#666666"
-                                   Text="{loc:Translate Transparent}" />
-                    </Grid>
 
                     <TextBlock Margin="0,18,0,0"
                                FontWeight="Bold"
@@ -686,17 +592,14 @@
 
                                 <StackPanel x:Name="LinkedSocialProfilePanel"
                                             Visibility="Collapsed">
-                                    <TextBlock x:Name="SocialUsernameText"
-                                               Foreground="#666666"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="SocialDisplayNameText"
+                                    <controls:MarqueeText x:Name="SocialUsernameText"
+                                               Foreground="#666666" />
+                                    <controls:MarqueeText x:Name="SocialDisplayNameText"
                                                Margin="0,0,0,1"
                                                FontSize="20"
-                                               Foreground="#111111"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="SocialCdCountText"
-                                               Foreground="#666666"
-                                               TextTrimming="CharacterEllipsis" />
+                                               Foreground="#111111" />
+                                    <controls:MarqueeText x:Name="SocialCdCountText"
+                                               Foreground="#666666" />
                                     <TextBlock Margin="0,10,0,0">
                                         <Hyperlink x:Name="UnlinkSocialAccountLink"
                                                    Click="UnlinkSocialAccount_Click"><Run Text="{loc:Translate UnlinkYourAccount}" /></Hyperlink>
@@ -734,102 +637,75 @@
                 </StackPanel>
 
                 <StackPanel x:Name="DownloadsPanel" Visibility="Collapsed">
-                    <StackPanel.Resources>
-                        <ResourceDictionary>
-                            <ResourceDictionary.MergedDictionaries>
-                                <ResourceDictionary Source="DownloadStyles.xaml" />
-                            </ResourceDictionary.MergedDictionaries>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="TextWrapping" Value="Wrap" />
-                            </Style>
-                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-                                <Setter Property="Cursor" Value="Hand" />
-                                <Setter Property="Margin" Value="0,5" />
-                            </Style>
-                            <Style x:Key="ToolPath" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-                                <Setter Property="IsReadOnly" Value="True" />
-                            </Style>
-                        </ResourceDictionary>
-                    </StackPanel.Resources>
-                    <Border Background="{StaticResource DownloadPanel}" CornerRadius="4" Padding="10"
-                            BorderBrush="#BDD1E7" BorderThickness="1">
-                        <StackPanel>
-                            <TextBlock Text="{loc:Translate LookupNotice}" Foreground="#294761" />
-                            <CheckBox x:Name="EnableLookup" Click="SettingsControl_Changed">
-                                <TextBlock MaxWidth="365" Text="{loc:Translate EnableLookup}" />
-                            </CheckBox>
-                            <CheckBox x:Name="SanitizeResults" Click="SettingsControl_Changed">
-                                <TextBlock MaxWidth="365" Text="{loc:Translate SanitizeResults}" />
-                            </CheckBox>
-                        </StackPanel>
-                    </Border>
-                    <TextBlock FontWeight="Bold" Margin="0,12,0,3" Foreground="#164D81" Text="{loc:Translate Download}" />
-                    <TextBlock Text="{loc:Translate DownloadNotice}" Margin="0,4,0,6" Foreground="#444" />
-                    <TextBlock>
-                        <Hyperlink NavigateUri="https://www.youtube.com/static?template=terms" Click="DownloadLink_Click">YouTube</Hyperlink>
-                        · <Hyperlink NavigateUri="https://github.com/yt-dlp/yt-dlp#license" Click="DownloadLink_Click">yt-dlp</Hyperlink>
-                        · <Hyperlink NavigateUri="https://www.copyright.gov/title17/92chap1.html" Click="DownloadLink_Click">17 USC §§ 106–107</Hyperlink>
-                        · <Hyperlink NavigateUri="https://www.copyright.gov/title17/92chap12.html" Click="DownloadLink_Click">§ 1201</Hyperlink>
-                    </TextBlock>
-                    <CheckBox x:Name="AcceptDownloads" Margin="0,8,0,10" Click="AcceptDownloads_Click">
-                        <TextBlock MaxWidth="385" Text="{loc:Translate AcceptDownloads}" />
+                    <CheckBox x:Name="EnableLookup" Click="SettingsControl_Changed" ToolTip="{loc:Translate LookupNotice}">
+                        <TextBlock Text="{loc:Translate EnableLookup}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <WrapPanel Margin="0,5,0,9">
+                        <TextBlock Text="{loc:Translate DownloadResults}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="ResultCount" Width="54" Margin="0,0,18,0" HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed" />
+                        <TextBlock Text="{loc:Translate Format}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="DownloadFormat" Width="132" HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed">
+                            <ComboBoxItem Content="MP3 · 320 kbps" />
+                            <ComboBoxItem Content="WAV · PCM 16-bit" />
+                        </ComboBox>
+                    </WrapPanel>
+                    <DockPanel>
+                        <TextBlock FontWeight="Bold" Text="{loc:Translate DownloadTools}" />
+                        <TextBlock HorizontalAlignment="Right">
+                            <Hyperlink Click="Terms_Click"><Run Text="{loc:Translate DownloadTerms}" /></Hyperlink>
+                        </TextBlock>
+                    </DockPanel>
+                    <CheckBox x:Name="AcceptDownloads" Margin="0,3,0,4" Click="AcceptDownloads_Click">
+                        <TextBlock Text="{loc:Translate AcceptDownloads}" TextWrapping="Wrap" />
                     </CheckBox>
                     <StackPanel IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
-                        <Border Background="#F9FCFF" BorderBrush="#B9CEE3" BorderThickness="1" Padding="10" CornerRadius="4">
-                            <StackPanel>
-                                <TextBlock Text="yt-dlp.exe" Foreground="#164D81" FontWeight="SemiBold" Margin="0,0,0,3" />
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
-                                    <TextBox x:Name="DownloaderBox" Style="{StaticResource ToolPath}" />
-                                </DockPanel>
-                                <TextBlock Text="FFmpeg" Foreground="#164D81" FontWeight="SemiBold" Margin="0,8,0,3" />
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
-                                    <TextBox x:Name="FFmpegBox" Style="{StaticResource ToolPath}" />
-                                </DockPanel>
-                                <TextBlock Text="{loc:Translate DenoHelp}" Foreground="#164D81" Margin="0,8,0,3" />
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
-                                    <TextBox x:Name="DenoBox" TextChanged="SettingsControl_Changed" />
-                                </DockPanel>
-                                <DockPanel Margin="0,9,0,0">
-                                    <Button x:Name="DetectTools" DockPanel.Dock="Right" Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
-                                    <controls:BusyWheelImage x:Name="DetectWheel" Width="18" Height="18" Margin="0,0,6,0" Visibility="Collapsed" />
-                                    <TextBlock x:Name="DetectMessage" VerticalAlignment="Center" Foreground="#245782" Text="FFmpeg  ·  Deno" />
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
-                        <Border Margin="0,10,0,8" Padding="10" Background="{StaticResource DownloadPanel}" CornerRadius="4"
-                                BorderThickness="1" BorderBrush="#B9CEE3">
-                            <StackPanel>
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
-                                    <Button DockPanel.Dock="Right" Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
-                                    <TextBlock Text="{loc:Translate DownloadFolder}" VerticalAlignment="Center" Foreground="#164D81" FontWeight="SemiBold" />
-                                </DockPanel>
-                                <TextBox x:Name="DownloadFolderBox" TextWrapping="Wrap" Margin="0,5" Style="{StaticResource ToolPath}" />
-                                <RadioButton x:Name="LibraryMode" Click="SettingsControl_Changed" Margin="0,4" GroupName="Destination">
-                                    <TextBlock MaxWidth="360" Text="{loc:Translate DownloadLibrary}" />
-                                </RadioButton>
-                                <RadioButton x:Name="DirectMode" Click="SettingsControl_Changed" Margin="0,4" GroupName="Destination">
-                                    <TextBlock MaxWidth="360" Text="{loc:Translate DownloadDirect}" />
-                                </RadioButton>
-                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                                    <TextBlock Text="{loc:Translate Format}" Foreground="#164D81" VerticalAlignment="Center" Margin="0,0,12,0" />
-                                    <ComboBox x:Name="DownloadFormat" Width="165" SelectionChanged="SettingsControl_Changed">
-                                        <ComboBoxItem Content="MP3 · 320 kbps" />
-                                        <ComboBoxItem Content="WAV · PCM 16-bit" />
-                                    </ComboBox>
-                                </StackPanel>
-                                <CheckBox x:Name="FetchDownloadData" Margin="0,10,0,4" Click="SettingsControl_Changed">
-                                    <TextBlock MaxWidth="365" Text="{loc:Translate AutoDownloadData}" />
-                                </CheckBox>
-                                <CheckBox x:Name="TurboMode" Click="SettingsControl_Changed">
-                                    <TextBlock MaxWidth="365" Text="{loc:Translate TurboMode}" />
-                                </CheckBox>
-                            </StackPanel>
-                        </Border>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="yt-dlp" Width="60" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
+                            <controls:MarqueeText x:Name="DownloaderBox" VerticalAlignment="Center" Foreground="#555555"
+                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="FFmpeg" Width="60" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
+                            <controls:MarqueeText x:Name="FFmpegBox" VerticalAlignment="Center" Foreground="#555555"
+                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="Deno" Width="60" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
+                            <controls:MarqueeText x:Name="DenoBox" VerticalAlignment="Center" Foreground="#555555"
+                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <DockPanel>
+                            <Button x:Name="DetectTools" DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
+                            <Image x:Name="DetectIcon" Width="16" Height="16" Margin="0,0,6,0" />
+                            <controls:BusyWheelImage x:Name="DetectWheel" Width="16" Height="16" Margin="0,0,6,0" Visibility="Collapsed" />
+                            <controls:MarqueeText x:Name="DetectMessage" VerticalAlignment="Center" Foreground="DimGray" Text="FFmpeg, Deno" />
+                        </DockPanel>
                     </StackPanel>
+                    <DockPanel Margin="0,7,0,1">
+                        <TextBlock Text="{loc:Translate DownloadFolder}" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
+                        <Button Height="23" MinWidth="72" Padding="8,0" HorizontalAlignment="Right"
+                                Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
+                    </DockPanel>
+                    <controls:MarqueeText x:Name="DownloadFolderBox" Foreground="#555555"
+                                          ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    <CheckBox x:Name="LibraryMode" Margin="0,4,0,4" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate DownloadLibrary}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <CheckBox x:Name="FetchDownloadData" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate AutoDownloadData}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <CheckBox x:Name="TurboMode" Margin="0,4,0,0" Click="SettingsControl_Changed" IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
+                        <TextBlock Text="{loc:Translate TurboMode}" TextWrapping="Wrap" />
+                    </CheckBox>
                 </StackPanel>
                 <StackPanel x:Name="HistoryPanel"
                             Visibility="Collapsed">
@@ -936,10 +812,9 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="CacheUsageText"
+                                <controls:MarqueeText x:Name="CacheUsageText"
                                            FontWeight="SemiBold"
                                            Foreground="#111111"
-                                           TextTrimming="CharacterEllipsis"
                                            Text="{loc:Translate CheckingCache}" />
                                 <TextBlock x:Name="CacheTotalCountText"
                                            Grid.Column="1"
@@ -956,10 +831,9 @@
                                          Maximum="100"
                                          Value="0" />
 
-                            <TextBlock x:Name="CacheSessionSummaryText"
+                            <controls:MarqueeText x:Name="CacheSessionSummaryText"
                                        FontSize="11"
-                                       Foreground="#666666"
-                                       TextTrimming="CharacterEllipsis" />
+                                       Foreground="#666666" />
 
                             <Border Height="1"
                                     Margin="0,6,0,5"
@@ -981,10 +855,9 @@
                                                       Margin="0,0,6,0"
                                                       IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                       Click="CacheCategoryCheckBox_Click" />
-                                            <TextBlock Grid.Column="1"
+                                            <controls:MarqueeText Grid.Column="1"
                                                        VerticalAlignment="Center"
                                                        Foreground="#111111"
-                                                       TextTrimming="CharacterEllipsis"
                                                        Text="{Binding DisplayName}" />
                                             <TextBlock Grid.Column="2"
                                                        Margin="8,0,8,0"

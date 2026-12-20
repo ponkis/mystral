@@ -13,7 +13,7 @@ internal static class AudioDownloadService
     internal static bool CanDownload(DownloadSettings settings) =>
         settings.LookupEnabled && settings.TermsAccepted && IsExecutable(settings.YtDlpPath)
         && IsExecutable(settings.FFmpegPath, "ffmpeg.exe")
-        && (string.IsNullOrEmpty(settings.DenoPath) || IsExecutable(settings.DenoPath, "deno.exe"));
+        && IsExecutable(settings.DenoPath, "deno.exe") && !settings.DenoPath.Contains(';');
 
     private static bool IsExecutable(string path, string? tool = null) => !string.IsNullOrWhiteSpace(path)
         && Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\")
@@ -93,8 +93,7 @@ internal static class AudioDownloadService
             "--output", "source.media", "--newline", "--progress", "--no-colors",
             "--progress-template", "download:percent=%(progress._percent_str)s",
             "--", $"https://www.youtube.com/watch?v={id}");
-        if (!string.IsNullOrEmpty(settings.DenoPath))
-            info.Environment["PATH"] = Path.GetDirectoryName(settings.DenoPath) + ";" + info.Environment["PATH"];
+        info.Environment["PATH"] = Path.GetDirectoryName(settings.DenoPath) + ";" + info.Environment["PATH"];
         return info;
     }
 
@@ -128,13 +127,15 @@ internal static class AudioDownloadService
         }
         await Task.WhenAll(errors, process.WaitForExitAsync()).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (process.ExitCode != 0) throw new IOException(Loc.Get("DownloadFailed"));
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException(Loc.Get(progress == null ? "ConversionFailed" : "DownloadFailed"));
     }
 
     public static async Task<string> DownloadAsync(DownloadSettings settings, string id, string folder,
         string name, IProgress<double> progress, CancellationToken token)
     {
-        if (!Path.IsPathFullyQualified(folder)) throw new IOException(Loc.Get("TheDestinationFolderIsInvalid"));
+        if (!Path.IsPathFullyQualified(folder) || File.Exists(folder))
+            throw new DirectoryNotFoundException();
         var staging = Path.Combine(folder, $".mystral-{Guid.NewGuid():N}");
         var info = CreateStartInfo(settings, id, staging);
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
@@ -143,10 +144,13 @@ internal static class AudioDownloadService
         {
             await Task.Run(() => Directory.CreateDirectory(staging), token).ConfigureAwait(false);
             await RunAsync(info, progress, token).ConfigureAwait(false);
+            if (!File.Exists(Path.Combine(staging, "source.media")))
+                throw new InvalidOperationException(Loc.Get("DownloadFailed"));
             progress.Report(96);
             await RunAsync(Converter(settings, staging), null, token).ConfigureAwait(false);
             var source = Path.Combine(staging, "audio" + settings.Extension);
-            if (!File.Exists(source) || new FileInfo(source).Length == 0) throw new IOException();
+            if (!File.Exists(source) || new FileInfo(source).Length == 0)
+                throw new InvalidOperationException(Loc.Get("ConversionFailed"));
             token.ThrowIfCancellationRequested();
             return SaveUnique(source, folder, name);
         }
@@ -159,20 +163,28 @@ internal static class AudioDownloadService
         }
     }
 
+    internal static string TargetPath(string folder, string name, string extension, int number = 1)
+    {
+        name = name.Trim();
+        var stem = AudioTagService.SafeName(name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name, "", 128);
+        return Path.Combine(folder, (number == 1 ? stem : $"{stem} ({number})") + extension);
+    }
+
     internal static string SaveUnique(string source, string folder, string name)
     {
         var extension = Path.GetExtension(source);
-        var stem = AudioTagService.SafeName(name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name, "", 128);
-        for (var n = 1; ; n++)
+        for (var n = 1; n <= 10000; n++)
         {
-            var target = Path.Combine(folder, (n == 1 ? stem : $"{stem} ({n})") + extension);
+            var target = TargetPath(folder, name, extension, n);
+            if (File.Exists(target) || Directory.Exists(target)) continue;
             try
             {
                 File.Move(source, target);
                 return target;
             }
-            catch (IOException) when (File.Exists(target)) { }
+            catch (IOException) when (File.Exists(target) || Directory.Exists(target)) { }
         }
+        throw new IOException();
     }
 }

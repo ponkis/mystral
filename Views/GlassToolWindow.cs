@@ -69,8 +69,8 @@ public abstract class GlassToolWindow : Window
 
     internal bool IsClosingOrClosed => _isClosed || _isCloseCommitted || _isCloseAnimationRunning;
 
-    protected int EffectiveGlassTransparency => AppearanceSettings.NormalizeGlassTransparency(
-        _glassTransparencyPreview ?? SettingsService.Settings.Appearance.GlassTransparency);
+    protected int EffectiveGlassTransparency =>
+        _glassTransparencyPreview ?? SettingsService.Settings.Appearance.EffectiveGlassTransparency;
 
     protected void InitializeGlassPresentation(FrameworkElement surface, ScaleTransform scale)
     {

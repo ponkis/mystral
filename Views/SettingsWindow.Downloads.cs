@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using Microsoft.Win32;
 using Mystral.Services;
 
@@ -11,20 +9,18 @@ public partial class SettingsWindow
 {
     internal void ShowDownloadsSection() => CategoriesListBox.SelectedItem = DownloadsCategoryItem;
 
-    private void DownloadLink_Click(object sender, RoutedEventArgs e)
-    {
-        try { Process.Start(new ProcessStartInfo(((Hyperlink)sender).NavigateUri.AbsoluteUri) { UseShellExecute = true }); }
-        catch { AppDialogWindow.ShowWarning(this, Loc.Get("Downloads"), Loc.Get("CouldNotOpenBrowser")); }
-    }
+    private void Terms_Click(object sender, RoutedEventArgs e) => AppDialogWindow.ShowDownloadTerms(this, false);
 
     private void AcceptDownloads_Click(object sender, RoutedEventArgs e)
     {
+        if (AcceptDownloads.IsChecked == true)
+            AcceptDownloads.IsChecked = AppDialogWindow.ShowDownloadTerms(this, true);
         if (AcceptDownloads.IsChecked != true)
         {
-            DownloaderBox.Clear();
-            FFmpegBox.Clear();
+            DownloaderBox.Text = FFmpegBox.Text = DenoBox.Text = "";
             TurboMode.IsChecked = false;
-            DenoBox.Clear();
+            DetectMessage.Text = "FFmpeg, Deno";
+            DetectIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         }
         RefreshDirtyState();
     }
@@ -42,7 +38,9 @@ public partial class SettingsWindow
 
     private async void DetectTools_Click(object sender, RoutedEventArgs e)
     {
+        if (AcceptDownloads.IsChecked != true || !DetectTools.IsEnabled) return;
         DetectTools.IsEnabled = false;
+        DetectIcon.Visibility = Visibility.Collapsed;
         DetectWheel.Visibility = Visibility.Visible;
         DetectMessage.Text = Loc.Get("DetectingTools");
         var oldDeno = DenoBox.Text;
@@ -58,14 +56,22 @@ public partial class SettingsWindow
             var missing = new List<string>();
             if (tools.FFmpeg.Length == 0) missing.Add("FFmpeg");
             if (tools.Deno.Length == 0) missing.Add("Deno");
+            DetectIcon.Source = missing.Count == 0
+                ? IconImageSource.LoadBestFitFrame("Resources/checkmark.ico", 16)
+                : IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png");
             DetectMessage.Text = missing.Count == 0 ? Loc.Get("ToolsFound") : Loc.Get("ToolsMissing", string.Join(", ", missing));
             RefreshDirtyState();
         }
-        catch (Exception) { DetectMessage.Text = Loc.Get("ToolsMissing", "FFmpeg, Deno"); }
+        catch (Exception)
+        {
+            DetectIcon.Source = IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png");
+            DetectMessage.Text = Loc.Get("ToolsMissing", "FFmpeg, Deno");
+        }
         finally
         {
             DetectTools.IsEnabled = true;
             DetectWheel.Visibility = Visibility.Collapsed;
+            DetectIcon.Visibility = Visibility.Visible;
         }
     }
 

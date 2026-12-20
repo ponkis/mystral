@@ -69,9 +69,10 @@ internal static class DownloadTests
                 """);
         }));
         using var music = new MusicBrainzService(client);
-        var match = new DownloadMetadataService(music).LookupAsync(track, default).GetAwaiter().GetResult();
+        using var lyrics = new LyricsService();
+        var match = new DownloadMetadataService(music, lyrics).LookupAsync(track, default).GetAwaiter().GetResult();
         Check.Equal("The Fame", match?.Album);
-        var missing = new DownloadMetadataService(music).LookupAsync(
+        var missing = new DownloadMetadataService(music, lyrics).LookupAsync(
             normalized with { Album = "A different album" }, default).GetAwaiter().GetResult();
         Check.Null(missing);
         using var offline = new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)));
@@ -88,7 +89,7 @@ internal static class DownloadTests
             return image;
         }));
         using var itunes = new ItunesCoverArtService(fallback);
-        var backup = new DownloadMetadataService(unavailable, itunes);
+        var backup = new DownloadMetadataService(unavailable, lyrics, itunes);
         var recovered = backup.LookupAsync(track, default).GetAwaiter().GetResult();
         Check.Equal("The Fame", recovered?.Album);
         Check.Equal(3, recovered?.CoverArtwork?.Length);
@@ -105,13 +106,21 @@ internal static class DownloadTests
         var settings = new DownloadSettings { LookupEnabled = true, YtDlpPath = Environment.ProcessPath! };
         Check.False(AudioDownloadService.CanDownload(settings));
         Check.Throws<InvalidOperationException>(() => AudioDownloadService.CreateStartInfo(settings, Original.Id, temp.Path));
-        Check.False(settings.SanitizeResults || settings.TurboMode || settings.SaveAsWav);
+        Check.Equal(5, settings.ResultCount);
+        Check.False(settings.TurboMode || settings.SaveAsWav);
+        service.Save(service.Settings with { Downloads = settings with { ResultCount = 50 } });
+        Check.Equal(15, service.Settings.Downloads.ResultCount);
+        service.Save(service.Settings with { Downloads = settings with { ResultCount = 0 } });
+        Check.Equal(1, service.Settings.Downloads.ResultCount);
         Check.True(settings.IsLibrary);
         var ffmpeg = Path.Combine(temp.Path, "ffmpeg.exe");
         File.WriteAllText(ffmpeg, "");
+        var deno = Path.Combine(temp.Path, "deno.exe");
+        File.WriteAllText(deno, "");
         Check.False(AudioDownloadService.CanDownload(settings with { TermsAccepted = true }));
         settings = settings with { TermsAccepted = true, FetchMetadata = true, FFmpegPath = ffmpeg,
-            UseLibrary = true, Folder = temp.Path, TurboMode = true, SanitizeResults = true };
+            UseLibrary = true, Folder = temp.Path, TurboMode = true, ResultCount = 11, DenoPath = deno };
+        Check.False(AudioDownloadService.CanDownload(settings with { DenoPath = "" }));
         Check.Equal(Path.Combine(temp.Path, "Mélody"), AudioDownloadService.Folder(settings, Track));
         Check.Equal(temp.Path, AudioDownloadService.Folder(settings with { UseLibrary = false }, Track));
         Check.Equal(temp.Path, AudioDownloadService.Folder(new DownloadSettings { Folder = temp.Path }, Track));
@@ -122,6 +131,7 @@ internal static class DownloadTests
         Check.Throws<InvalidOperationException>(() => AudioDownloadService.CreateStartInfo(settings, "-------&bad", temp.Path));
         var info = AudioDownloadService.CreateStartInfo(settings, Original.Id, temp.Path);
         Check.False(info.UseShellExecute);
+        Check.True(info.Environment["PATH"]!.StartsWith(temp.Path + ";", StringComparison.OrdinalIgnoreCase));
         Check.True(info.ArgumentList.Contains("--no-playlist") && info.ArgumentList.Contains("--ignore-config"));
         Check.True(info.ArgumentList.Contains("bestaudio[vcodec=none]"));
         var convert = AudioDownloadService.Converter(settings, temp.Path);
@@ -138,12 +148,46 @@ internal static class DownloadTests
         var existing = Path.Combine(temp.Path, "Song.mp3");
         File.WriteAllText(source, "new");
         File.WriteAllText(existing, "old");
+        Check.Equal(existing, AudioDownloadService.TargetPath(temp.Path, "Song.wav", ".mp3"));
         var saved = AudioDownloadService.SaveUnique(source, temp.Path, "Song.mp3");
         Check.Equal("Song (2).mp3", Path.GetFileName(saved));
         Check.Equal("old", File.ReadAllText(existing));
         Check.Equal("new", File.ReadAllText(saved));
         var safe = AudioDownloadService.SaveUnique(saved, temp.Path, @"..\evil/track");
         Check.Equal(temp.Path, Path.GetDirectoryName(safe));
+    }
+
+    public static void Fetch()
+    {
+        using var temp = TempDir.Create();
+        using var lyrics = new LyricsService(new HttpClient(new FakeHttpMessageHandler(_ => Samples.JsonText("""
+            {"id":1,"trackName":"The river","artistName":"Mélody","albumName":"River","duration":180,
+             "instrumental":false,"plainLyrics":"A line","syncedLyrics":"[00:01.00]A line"}
+            """))));
+        using var music = new MusicBrainzService(new HttpClient(new FakeHttpMessageHandler(_ =>
+            Samples.JsonText("""{"recordings":[]}"""))));
+        var metadata = new DownloadMetadataService(music, lyrics);
+        var path = Path.Combine(temp.Path, "test.wav");
+        File.WriteAllBytes(path, Samples.PcmWave(TimeSpan.FromSeconds(3)));
+        var savedAt = File.GetLastWriteTimeUtc(path);
+        Check.False(metadata.FetchMetadataAsync(Track with { Album = "River" }, path, savedAt, default).GetAwaiter().GetResult());
+        var tags = new AudioTagService().ReadAsync(path).GetAwaiter().GetResult();
+        Check.Contains("A line", tags.UnsynchronizedLyrics);
+        Check.Contains("[00:01.00]A line", tags.SynchronizedLyrics);
+        Check.Throws<IOException>(() => metadata.FetchMetadataAsync(Track with { Album = "River" }, path, DateTime.MinValue, default).GetAwaiter().GetResult());
+
+        DownloadOutcome? reported = null;
+        var operation = new DownloadOperation(Track, Original, metadata, (outcome, _) => reported = outcome);
+        var existing = new DownloadSettings { SaveAsWav = true, FetchMetadata = true };
+        operation.RunAsync(existing, temp.Path, "test", true, default).GetAwaiter().GetResult();
+        Check.Equal(DownloadOutcome.Existing, reported);
+        Check.Equal(path, operation.FilePath);
+        Check.False(operation.CanFetch);
+        var failure = new DownloadOperation(Track, Original, metadata, (outcome, _) => reported = outcome);
+        failure.RunAsync(existing, temp.Path, "missing", false, default).GetAwaiter().GetResult();
+        Check.Equal(DownloadOutcome.Failed, reported);
+        Check.Null(failure.FilePath);
+        Check.Equal(1, Directory.GetFiles(temp.Path).Length);
     }
 
     public static void Windows()
@@ -164,17 +208,28 @@ internal static class DownloadTests
         using var search = new YouTubeSearchService();
         using var music = new MusicBrainzService();
         var store = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), new MemorySecureCredentialStore());
-        var window = new DownloadWindow(Track, [Original], search, new DownloadMetadataService(music), store, () => { });
+        using var lyrics = new LyricsService();
+        var metadata = new DownloadMetadataService(music, lyrics);
+        DownloadOperation Create(MediaSnapshot track, YouTubeMatch video) => new(track, video, metadata, (_, _) => { });
+        var window = new DownloadWindow(Track, [Original], search, Create, store, () => { });
+        Check.Equal(DownloadWindow.DownloadRowHeight + 2, window.Results.Height);
         var row = new DownloadRow(Original, null);
         window.Results.Items.Add(row);
         window.Results.SelectedIndex = 0;
         Check.False(window.Download.IsEnabled);
         Check.Equal("Download", window.Title);
         Check.Equal(Visibility.Visible, window.SetupNotice.Visibility);
-        var progress = new DownloadProgressWindow(row, Track, store.Settings.Downloads, temp.Path, "sample", new DownloadMetadataService(music));
+        var progress = new DownloadProgressWindow(row, store.Settings.Downloads, temp.Path, "sample", Create(Track, Original));
+        Check.Equal(22d, progress.Progress.Bar.Height);
+        progress.Symbol.Start();
+        progress.Symbol.Finish(true);
+        progress.Symbol.Finish(false);
         progress.Close();
-        var turbo = new TurboDownloadWindow(System.Windows.Media.Colors.CornflowerBlue);
+        var turbo = new TurboDownloadWindow(System.Windows.Media.Colors.CornflowerBlue, new PlaybackAccentEffect(), Create(Track, Original));
         turbo.Close();
         window.Close();
+        var list = new DownloadWindow(Track, Enumerable.Repeat(Original, 15).ToArray(), search, Create, store, () => { });
+        Check.Equal(3 * DownloadWindow.DownloadRowHeight + 2, list.Results.Height);
+        list.Close();
     }
 }

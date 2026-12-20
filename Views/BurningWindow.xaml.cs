@@ -989,60 +989,7 @@ public partial class BurningWindow : GlassToolWindow
     }
 
     internal static (bool ShouldReplace, string Unsynchronized, string Synchronized)
-        CreateFetchedLyricsReplacement(LyricsResult? result)
-    {
-        if (result?.Status is not (
-                LyricsStatus.Synced
-                or LyricsStatus.Plain
-                or LyricsStatus.Instrumental
-                or LyricsStatus.NotFound))
-        {
-            return (false, string.Empty, string.Empty);
-        }
-
-        if (result.Status is LyricsStatus.Instrumental or LyricsStatus.NotFound)
-        {
-            return (true, string.Empty, string.Empty);
-        }
-
-        var unsynchronized = NormalizeLyricsText(result.PlainText);
-        if (string.IsNullOrWhiteSpace(unsynchronized) && result.PlainLines.Count > 0)
-        {
-            unsynchronized = NormalizeLyricsText(string.Join("\n", result.PlainLines));
-        }
-
-        if (string.IsNullOrWhiteSpace(unsynchronized))
-        {
-            unsynchronized = string.Empty;
-        }
-
-        var synchronized = string.Empty;
-        if (result.Status == LyricsStatus.Synced)
-        {
-            synchronized = NormalizeLyricsText(result.SyncedText);
-            if (string.IsNullOrWhiteSpace(synchronized))
-            {
-                synchronized = FormatLrc(result.SyncedLines);
-            }
-
-            if (string.IsNullOrWhiteSpace(synchronized))
-            {
-                synchronized = string.Empty;
-            }
-        }
-
-        return (true, unsynchronized, synchronized);
-    }
-
-    private static string FormatLrc(IEnumerable<LyricLine> lines)
-    {
-        return string.Join("\n", lines.Select(line =>
-        {
-            var totalMinutes = Math.Max(0, (int)Math.Floor(line.Time.TotalMinutes));
-            var seconds = Math.Max(0, line.Time.TotalSeconds - (totalMinutes * 60));
-            return $"[{totalMinutes:00}:{seconds.ToString("00.00", CultureInfo.InvariantCulture)}]{line.Text}";
-        }));
-    }
+        CreateFetchedLyricsReplacement(LyricsResult? result) => AudioTagService.CreateFetchedLyricsReplacement(result);
 
     internal static (bool UseMusicBrainzRefinement, PlayerLyricsProvider LyricsProvider, string ProviderLabel)
         ResolveBurnLyricsStrategy(BurnLyricsProvider burnLyricsProvider)

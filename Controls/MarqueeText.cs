@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -113,6 +114,23 @@ public sealed class MarqueeText : FrameworkElement
     private double _phaseElapsedSeconds;
     private TimeSpan _lastRenderingTime = TimeSpan.MinValue;
     private bool _isRenderingAttached;
+
+    // Keep the existing hyperlink's focus, click and hover behavior. An inline
+    // measures its child unconstrained, so limit it to the single-line host.
+    internal static void SetInline(TextBlock host, string text, Hyperlink? link)
+    {
+        var label = new MarqueeText { Text = text };
+        label.SetBinding(MaxWidthProperty, new Binding(nameof(ActualWidth)) { Source = host });
+        var inline = new InlineUIContainer(label);
+        host.Inlines.Clear();
+        if (link == null) host.Inlines.Add(inline);
+        else
+        {
+            link.Inlines.Clear();
+            link.Inlines.Add(inline);
+            host.Inlines.Add(link);
+        }
+    }
 
     public MarqueeText()
     {

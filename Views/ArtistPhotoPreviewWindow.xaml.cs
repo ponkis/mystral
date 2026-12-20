@@ -4,6 +4,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Mystral.Controls;
 using Mystral.Services;
 using static Mystral.Services.ArtworkTint;
 
@@ -344,15 +345,9 @@ public partial class ArtistPhotoPreviewWindow : GlassToolWindow
         }
 
         LicenseText.Visibility = Visibility.Visible;
-        if (MusicInfoLinks.TryNormalizeExternalUri(licenseUrl, out var uri))
-        {
-            var link = CreateExternalHyperlink(cleanName, uri.AbsoluteUri);
-            LicenseText.Inlines.Add(link);
-        }
-        else
-        {
-            LicenseText.Inlines.Add(new Run(cleanName));
-        }
+        var link = MusicInfoLinks.TryNormalizeExternalUri(licenseUrl, out var uri)
+            ? CreateExternalHyperlink(cleanName, uri.AbsoluteUri) : null;
+        MarqueeText.SetInline(LicenseText, cleanName, link);
     }
 
     private void PopulateSourceLink(string sourcePageUrl)

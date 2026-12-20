@@ -1038,22 +1038,13 @@ public partial class MusicInfoPanel
         {
             Foreground = PrimaryTextBrush,
             FontSize = 12.5,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
         var url = MusicBrainzService.BuildReleaseGroupUrl(releaseGroup.ReleaseGroupId);
-        if (MusicInfoLinks.TryNormalizeExternalUri(url, out var uri))
-        {
-            titleBlock.Inlines.Add(CreateInlineHyperlink(
-                releaseGroup.Title,
-                uri.AbsoluteUri,
-                Loc.Get("OpenOnMusicBrainz", releaseGroup.Title),
-                prominent: false));
-        }
-        else
-        {
-            titleBlock.Inlines.Add(new Run(releaseGroup.Title));
-        }
+        var link = MusicInfoLinks.TryNormalizeExternalUri(url, out var uri)
+            ? CreateInlineHyperlink(releaseGroup.Title, uri.AbsoluteUri, Loc.Get("OpenOnMusicBrainz", releaseGroup.Title), prominent: false)
+            : null;
+        MarqueeText.SetInline(titleBlock, releaseGroup.Title, link);
 
         Grid.SetColumn(titleBlock, 1);
         row.Children.Add(titleBlock);
@@ -1103,22 +1094,13 @@ public partial class MusicInfoPanel
         {
             Foreground = PrimaryTextBrush,
             FontSize = 12.5,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
         var url = MusicBrainzService.BuildReleaseUrl(release.ReleaseId);
-        if (MusicInfoLinks.TryNormalizeExternalUri(url, out var uri))
-        {
-            titleBlock.Inlines.Add(CreateInlineHyperlink(
-                release.Title,
-                uri.AbsoluteUri,
-                Loc.Get("OpenOnMusicBrainz", release.Title),
-                prominent: false));
-        }
-        else
-        {
-            titleBlock.Inlines.Add(new Run(release.Title));
-        }
+        var link = MusicInfoLinks.TryNormalizeExternalUri(url, out var uri)
+            ? CreateInlineHyperlink(release.Title, uri.AbsoluteUri, Loc.Get("OpenOnMusicBrainz", release.Title), prominent: false)
+            : null;
+        MarqueeText.SetInline(titleBlock, release.Title, link);
 
         Grid.SetColumn(titleBlock, 1);
         row.Children.Add(titleBlock);

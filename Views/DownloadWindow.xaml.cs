@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Imaging;
@@ -7,52 +8,37 @@ using Mystral.Services;
 
 namespace Mystral.Views;
 
-internal sealed record DownloadRow(YouTubeMatch Video, BitmapSource? Thumbnail, MusicBrainzTrackData? Metadata = null)
-{
-    public string Title => Metadata?.Title ?? Video.Title;
-    public string Byline => Metadata is null ? Video.Channel : $"{Metadata.Artist}  ·  {Metadata.Album}";
-    public string Details => Metadata is null ? Video.ViewLabel : $"{Video.Channel}  ·  {Video.ViewLabel}";
-    public int ImageWidth => Metadata?.CoverArtwork is null ? 112 : 63;
-}
+internal sealed record DownloadRow(YouTubeMatch Video, BitmapSource? Thumbnail);
 
 public partial class DownloadWindow : Window
 {
-    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationTokenSource? _loading;
     private readonly MediaSnapshot _track;
     private readonly YouTubeSearchService _search;
-    private readonly DownloadMetadataService _metadataService;
+    private readonly Func<MediaSnapshot, YouTubeMatch, DownloadOperation> _createOperation;
     private readonly AppSettingsService _settings;
     private readonly Action _openSettings;
     private DownloadProgressWindow? _progress;
     private string? _defaultFolder;
-    private bool _sanitize;
-    private readonly List<DownloadRow> _originalRows = [];
-    private MusicBrainzTrackData? _metadata;
-    private BitmapSource? _cover;
-    private CancellationTokenSource? _enrichment;
+    private int _count;
     internal YouTubeMatch[] Matches { get; }
     internal bool HasProgress => _progress != null;
 
     internal DownloadWindow(MediaSnapshot track, YouTubeMatch[] matches, YouTubeSearchService search,
-        DownloadMetadataService metadataService, AppSettingsService settings, Action openSettings)
+        Func<MediaSnapshot, YouTubeMatch, DownloadOperation> createOperation, AppSettingsService settings, Action openSettings)
     {
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height;
         _track = AudioDownloadService.NormalizeTrack(track);
         Matches = matches;
         _search = search;
-        _metadataService = metadataService;
+        _createOperation = createOperation;
         _settings = settings;
         _openSettings = openSettings;
         TrackName.Text = string.IsNullOrWhiteSpace(track.Artist) ? track.Title : $"{track.Artist} — {track.Title}";
         FileName.Text = AudioDownloadService.FileName(_track);
-        _sanitize = settings.Settings.Downloads.SanitizeResults;
         RefreshSettings();
-        Loaded += async (_, _) =>
-        {
-            if (_sanitize) _ = PrefetchAsync();
-            await LoadPageAsync();
-        };
+        Loaded += async (_, _) => await LoadResultsAsync();
     }
 
     internal void BringForward()
@@ -73,78 +59,49 @@ public partial class DownloadWindow : Window
         Destination.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         SetupNotice.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         Download.IsEnabled = enabled && Results.SelectedIndex >= 0 && !HasProgress;
-        if (IsLoaded && settings.SanitizeResults != _sanitize)
-        {
-            _sanitize = settings.SanitizeResults;
-            _enrichment?.Cancel();
-            _metadata = null;
-            _cover = null;
-            if (_sanitize) _ = PrefetchAsync();
-            else UpdateRows();
-        }
+        var count = Math.Min(Matches.Length, settings.ResultCount);
+        if (_count == count) return;
+        _count = count;
+        // Aero's scroll presenter reserves one DIP on each edge.
+        Results.Height = Math.Min(3, count) * DownloadRowHeight + 2;
+        if (IsLoaded) _ = LoadResultsAsync();
     }
 
-    private async Task PrefetchAsync()
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _enrichment = timeout;
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        try
-        {
-            var data = await _metadataService.LookupAsync(_track, timeout.Token);
-            if (data == null) return;
-            var cover = data.CoverArtwork is { Length: > 0 } art
-                ? (await new ImageArtworkLoader().LoadAsync(art, timeout.Token)).Preview : null;
-            timeout.Token.ThrowIfCancellationRequested();
-            _metadata = data;
-            _cover = cover;
-            UpdateRows();
-        }
-        catch (Exception) { /* Keep the original results if enrichment is unavailable. */ }
-        finally
-        {
-            if (_enrichment == timeout) _enrichment = null;
-        }
-    }
+    public const double DownloadRowHeight = 76;
 
-    private DownloadRow Present(DownloadRow row) => row.Video.MatchesRecording && _metadata != null
-        ? row with { Metadata = _metadata, Thumbnail = _cover ?? row.Thumbnail } : row;
-
-    private void UpdateRows()
+    private async Task LoadResultsAsync()
     {
-        var selected = Results.SelectedIndex;
-        for (var i = 0; i < _originalRows.Count; i++)
-            Results.Items[i] = Present(_originalRows[i]);
-        Results.SelectedIndex = selected;
-    }
-
-    private async Task LoadPageAsync()
-    {
-        var start = Results.Items.Count;
+        _loading?.Cancel();
+        using var loading = new CancellationTokenSource();
+        _loading = loading;
+        var token = loading.Token;
+        var selected = Math.Clamp(Results.SelectedIndex, 0, Math.Max(0, _count - 1));
+        Results.ItemsSource = null;
         Busy.Visibility = Visibility.Visible;
-        More.Visibility = Visibility.Collapsed;
-        var token = _lifetime.Token;
         try
         {
-            var buffer = Task.Delay(420, token);
-            var rows = await Task.WhenAll(Matches.Skip(start).Take(5).Select(async video =>
+            var buffer = Task.Delay(350, token);
+            var rows = await Task.WhenAll(Matches.Take(_count).Select(async video =>
                 new DownloadRow(video, await _search.ThumbnailAsync(video.Id, token))));
             await buffer;
             token.ThrowIfCancellationRequested();
-            _originalRows.AddRange(rows);
-            foreach (var row in rows) Results.Items.Add(Present(row));
-            if (start == 0) Results.SelectedIndex = 0;
-            else Results.ScrollIntoView(Results.Items[Results.Items.Count - 1]);
+            Results.ItemsSource = rows;
+            if (rows.Length > 0)
+            {
+                Results.SelectedIndex = selected;
+                Results.ScrollIntoView(rows[selected]);
+            }
         }
         catch (OperationCanceledException) { }
         finally
         {
-            Busy.Visibility = Visibility.Collapsed;
-            More.Visibility = Results.Items.Count < Matches.Length ? Visibility.Visible : Visibility.Collapsed;
+            if (_loading == loading)
+            {
+                _loading = null;
+                Busy.Visibility = Visibility.Collapsed;
+            }
         }
     }
-
-    private async void More_Click(object sender, RoutedEventArgs e) => await LoadPageAsync();
 
     private void Selection_Changed(object sender, SelectionChangedEventArgs e) =>
         Download.IsEnabled = Results.SelectedIndex >= 0 && !HasProgress
@@ -163,8 +120,12 @@ public partial class DownloadWindow : Window
         var settings = _settings.Settings.Downloads;
         if (HasProgress || Results.SelectedItem is not DownloadRow row || !AudioDownloadService.CanDownload(settings))
             return;
-        var name = string.IsNullOrWhiteSpace(FileName.Text) ? TrackName.Text : FileName.Text.Trim();
-        _progress = new DownloadProgressWindow(row, _track, settings, Folder.Text, name, _metadataService) { Owner = this };
+        var name = string.IsNullOrWhiteSpace(FileName.Text) ? AudioDownloadService.FileName(_track) : FileName.Text.Trim();
+        var target = AudioDownloadService.TargetPath(Folder.Text, name, settings.Extension);
+        if (File.Exists(target) && !AppDialogWindow.ShowAction(this, Loc.Get("Download"),
+                Loc.Get("DownloadConflict", Path.GetFileName(target)), Loc.Get("SaveNumberedCopy"), isWarning: true))
+            return;
+        _progress = new DownloadProgressWindow(row, settings, Folder.Text, name, _createOperation(_track, row.Video)) { Owner = this };
         Download.IsEnabled = false;
         _progress.Closed += (_, _) =>
         {
@@ -176,8 +137,7 @@ public partial class DownloadWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        _lifetime.Cancel();
-        _lifetime.Dispose();
+        _loading?.Cancel();
         base.OnClosed(e);
     }
 }

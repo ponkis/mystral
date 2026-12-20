@@ -19,7 +19,6 @@ namespace Mystral.Views;
 
 public partial class SettingsWindow : Window
 {
-    private static readonly Color DefaultPlayerThemeColorValue = Color.FromRgb(0x4A, 0x52, 0x58);
     private const int MaximumSocialAvatarDownloadBytes = 5 * 1024 * 1024;
     private const int MaximumSocialAvatarSourceDimension = 8192;
     private const long MaximumSocialAvatarSourcePixels = 32L * 1024 * 1024;
@@ -42,7 +41,6 @@ public partial class SettingsWindow : Window
     private string _cacheActionFeedback = string.Empty;
     private bool _cacheActionFeedbackIsWarning;
     private bool _isLoadingSettings;
-    private bool _isUpdatingThemeControls;
     private bool _isUpdatingDefaultLyricOffset;
     private TimeSpan _defaultLyricOffset = TimeSpan.Zero;
     private bool _hasUnsavedChanges;
@@ -64,7 +62,6 @@ public partial class SettingsWindow : Window
     private int _socialAvatarGeneration;
     private int _mediaSourcesRefreshGeneration;
     private bool _isWindowClosed;
-    private Color _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
 
     internal event EventHandler? CloseRequestCanceled;
 
@@ -97,6 +94,16 @@ public partial class SettingsWindow : Window
         DiscordStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         CacheStatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         InitializeCacheCategoryRows();
+        PlayerTheme.ThemeChanged += color =>
+        {
+            ApplyPlayerThemePreview(color, automatic: color == null);
+            RefreshDirtyState();
+        };
+        PlayerTheme.GlassChanged += transparency =>
+        {
+            ApplyGlassTransparencyPreview(transparency);
+            RefreshDirtyState();
+        };
         _globeConnectionService.StateChanged += GlobeConnectionService_StateChanged;
         _listenBrainzService.StateChanged += ListenBrainzService_StateChanged;
         _discordRichPresenceService.StateChanged += DiscordRichPresenceService_StateChanged;
@@ -219,25 +226,7 @@ public partial class SettingsWindow : Window
             BurnLyricsProvider.Lrclib => 4,
             _ => 0
         };
-        if (AppearanceSettings.TryParsePlayerThemeColor(
-                settings.Appearance.PlayerThemeColor,
-                out var themeRed,
-                out var themeGreen,
-                out var themeBlue))
-        {
-            _selectedPlayerThemeColor = Color.FromRgb(themeRed, themeGreen, themeBlue);
-            PlayerThemeComboBox.SelectedIndex = 1;
-        }
-        else
-        {
-            _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
-            PlayerThemeComboBox.SelectedIndex = 0;
-        }
-        UpdatePlayerThemeControls();
-        var glassTransparency = AppearanceSettings.NormalizeGlassTransparency(
-            settings.Appearance.GlassTransparency);
-        GlassTransparencySlider.Value = glassTransparency;
-        UpdateGlassTransparencyControls(glassTransparency);
+        PlayerTheme.LoadSettings(settings.Appearance);
         SideActionButtonsCheckBox.IsChecked = settings.Appearance.CompactSideActionButtons;
         TintPlaybackControlsCheckBox.IsChecked = settings.Appearance.TintPlaybackControls;
         var globeState = _globeConnectionService.State;
@@ -279,10 +268,11 @@ public partial class SettingsWindow : Window
         DownloadFolderBox.Text = string.IsNullOrWhiteSpace(settings.Downloads.Folder)
             ? AudioDownloadService.DefaultFolder : settings.Downloads.Folder;
         LibraryMode.IsChecked = settings.Downloads.IsLibrary;
-        DirectMode.IsChecked = !settings.Downloads.IsLibrary;
         DownloadFormat.SelectedIndex = settings.Downloads.SaveAsWav ? 1 : 0;
         TurboMode.IsChecked = settings.Downloads.TurboMode;
-        SanitizeResults.IsChecked = settings.Downloads.SanitizeResults;
+        ResultCount.ItemsSource = Enumerable.Range(1, 15);
+        ResultCount.SelectedItem = settings.Downloads.ResultCount;
+        DetectIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
         FetchDownloadData.IsChecked = settings.Downloads.FetchMetadata;
         PopulateCacheLimitComboBox(settings.Cache.MaxSizeMegabytes);
         UpdateCacheStatusMessage();
@@ -479,101 +469,6 @@ public partial class SettingsWindow : Window
         RefreshDirtyState();
     }
 
-    private void PlayerThemeComboBox_SelectionChanged(
-        object sender,
-        SelectionChangedEventArgs e)
-    {
-        if (_isLoadingSettings || _isUpdatingThemeControls)
-        {
-            return;
-        }
-
-        if (PlayerThemeComboBox.SelectedIndex == 1)
-        {
-            if (!TryChoosePlayerThemeColor(wasAutomatic: true))
-            {
-                _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
-                SetPlayerThemeMode(0);
-            }
-        }
-        else
-        {
-            _selectedPlayerThemeColor = DefaultPlayerThemeColorValue;
-            ApplyPlayerThemePreview(null, automatic: true);
-        }
-
-        UpdatePlayerThemeControls();
-        RefreshDirtyState();
-    }
-
-    private void ChoosePlayerThemeColorButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!TryChoosePlayerThemeColor(wasAutomatic: PlayerThemeComboBox.SelectedIndex == 0))
-        {
-            return;
-        }
-
-        SetPlayerThemeMode(1);
-        UpdatePlayerThemeControls();
-        RefreshDirtyState();
-    }
-
-    private bool TryChoosePlayerThemeColor(bool wasAutomatic)
-    {
-        var picker = new ThemeColorPickerWindow(_selectedPlayerThemeColor)
-        {
-            Owner = this
-        };
-
-        // Mirror every change on the swatch, hex text, and the live player;
-        // canceling restores the last accepted (or saved) appearance.
-        picker.SelectedColorChanged += (_, color) =>
-        {
-            PlayerThemeColorSwatch.Background = new SolidColorBrush(color);
-            PlayerThemeColorText.Text = AppearanceSettings.FormatPlayerThemeColor(
-                color.R,
-                color.G,
-                color.B);
-            ApplyPlayerThemePreview(color);
-        };
-
-        if (picker.ShowDialog() != true)
-        {
-            UpdatePlayerThemeControls();
-            ApplyPlayerThemePreview(wasAutomatic ? null : _selectedPlayerThemeColor, automatic: wasAutomatic);
-            return false;
-        }
-
-        _selectedPlayerThemeColor = Color.FromRgb(
-            picker.SelectedColor.R,
-            picker.SelectedColor.G,
-            picker.SelectedColor.B);
-        ApplyPlayerThemePreview(_selectedPlayerThemeColor);
-        return true;
-    }
-
-    private void SetPlayerThemeMode(int selectedIndex)
-    {
-        _isUpdatingThemeControls = true;
-        try
-        {
-            PlayerThemeComboBox.SelectedIndex = selectedIndex;
-        }
-        finally
-        {
-            _isUpdatingThemeControls = false;
-        }
-    }
-
-    private void UpdatePlayerThemeControls()
-    {
-        PlayerThemeColorSwatch.Background = new SolidColorBrush(_selectedPlayerThemeColor);
-        PlayerThemeColorText.Text = AppearanceSettings.FormatPlayerThemeColor(
-            _selectedPlayerThemeColor.R,
-            _selectedPlayerThemeColor.G,
-            _selectedPlayerThemeColor.B);
-    }
-
     // The live player carries the preview: an accepted color stays applied until
     // it is saved for real or this window closes without saving.
     private void ApplyPlayerThemePreview(Color? color, bool automatic = false)
@@ -585,39 +480,6 @@ public partial class SettingsWindow : Window
     {
         (Application.Current.MainWindow as MainWindow)?.PreviewPlaybackTint(TintPlaybackControlsCheckBox.IsChecked == true);
         RefreshDirtyState();
-    }
-
-    private void GlassTransparencySlider_ValueChanged(
-        object sender,
-        RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!IsInitialized || _isLoadingSettings)
-        {
-            return;
-        }
-
-        var transparency = GetSelectedGlassTransparency();
-        UpdateGlassTransparencyControls(transparency);
-        ApplyGlassTransparencyPreview(transparency);
-        RefreshDirtyState();
-    }
-
-    private void ResetGlassTransparencyLink_Click(object sender, RoutedEventArgs e)
-    {
-        GlassTransparencySlider.Value = AppearanceSettings.DefaultGlassTransparency;
-    }
-
-    private int GetSelectedGlassTransparency()
-    {
-        return AppearanceSettings.NormalizeGlassTransparency(
-            (int)Math.Round(GlassTransparencySlider.Value));
-    }
-
-    private void UpdateGlassTransparencyControls(int transparency)
-    {
-        GlassTransparencyValueText.Text = $"{transparency}%";
-        ResetGlassTransparencyLink.IsEnabled =
-            transparency != AppearanceSettings.DefaultGlassTransparency;
     }
 
     private void ApplyGlassTransparencyPreview(int? transparency)
@@ -753,7 +615,7 @@ public partial class SettingsWindow : Window
                 UseLibrary = LibraryMode.IsChecked == true,
                 SaveAsWav = DownloadFormat.SelectedIndex == 1,
                 TurboMode = TurboMode.IsChecked == true,
-                SanitizeResults = SanitizeResults.IsChecked == true,
+                ResultCount = ResultCount.SelectedItem as int? ?? 5,
                 FetchMetadata = FetchDownloadData.IsChecked == true
             },
             LastFm = new LastFmCredentials
@@ -797,13 +659,9 @@ public partial class SettingsWindow : Window
             },
             Appearance = new AppearanceSettings
             {
-                PlayerThemeColor = PlayerThemeComboBox.SelectedIndex == 1
-                    ? AppearanceSettings.FormatPlayerThemeColor(
-                        _selectedPlayerThemeColor.R,
-                        _selectedPlayerThemeColor.G,
-                        _selectedPlayerThemeColor.B)
-                    : string.Empty,
-                GlassTransparency = GetSelectedGlassTransparency(),
+                PlayerThemeColor = PlayerTheme.PlayerThemeColor,
+                EnableTransparency = PlayerTheme.TransparencyEnabled,
+                GlassTransparency = PlayerTheme.GlassTransparency,
                 TintPlaybackControls = TintPlaybackControlsCheckBox.IsChecked == true,
                 CompactSideActionButtons = SideActionButtonsCheckBox.IsChecked == true
             },
@@ -1123,9 +981,9 @@ public partial class SettingsWindow : Window
     {
         public required Border Root { get; init; }
         public required Controls.SocialProfileFrame ProfileFrame { get; init; }
-        public required TextBlock HostText { get; init; }
-        public required TextBlock UserText { get; init; }
-        public required TextBlock CountText { get; init; }
+        public required MarqueeText HostText { get; init; }
+        public required MarqueeText UserText { get; init; }
+        public required MarqueeText CountText { get; init; }
         public required CheckBox SendPlaysCheckBox { get; init; }
         public bool IsUpdatingCheckBox { get; set; }
     }
@@ -1297,25 +1155,22 @@ public partial class SettingsWindow : Window
             Child = profileFrame
         };
 
-        var hostText = new TextBlock
+        var hostText = new MarqueeText
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)),
-            TextTrimming = TextTrimming.CharacterEllipsis
+            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66))
         };
 
-        var userText = new TextBlock
+        var userText = new MarqueeText
         {
             Margin = new Thickness(0, 0, 0, 1),
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11)),
-            TextTrimming = TextTrimming.CharacterEllipsis
+            Foreground = new SolidColorBrush(Color.FromRgb(0x11, 0x11, 0x11))
         };
 
-        var countText = new TextBlock
+        var countText = new MarqueeText
         {
-            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66)),
-            TextTrimming = TextTrimming.CharacterEllipsis
+            Foreground = new SolidColorBrush(Color.FromRgb(0x66, 0x66, 0x66))
         };
 
         var sendPlaysCheckBox = new CheckBox

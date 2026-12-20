@@ -15,7 +15,7 @@ public partial class MainWindow
     private YouTubeMatch[] _matches = [];
     private DownloadWindow? _downloads;
     private TurboDownloadWindow? _turbo;
-    private Color _downloadTint = DefaultTint;
+    private Color? _downloadTint;
     private bool _downloadsClosed;
 
     private async void RefreshDownloadMatches(MediaSnapshot snapshot)
@@ -78,7 +78,7 @@ public partial class MainWindow
             var match = _matches[0];
             _downloads?.Close();
             _turbo?.Close();
-            var toast = new TurboDownloadWindow(_downloadTint);
+            var toast = new TurboDownloadWindow(_downloadTint, _playbackAccent, CreateDownloadOperation(track, match));
             _turbo = toast;
             LocationChanged += PositionTurbo;
             SizeChanged += PositionTurbo;
@@ -90,7 +90,7 @@ public partial class MainWindow
             };
             PositionTurbo(this, EventArgs.Empty);
             toast.Show();
-            await toast.RunAsync(settings, track, match, _downloadMetadata);
+            await toast.RunAsync(settings, track);
             return;
         }
         if (_downloads is not null)
@@ -102,7 +102,7 @@ public partial class MainWindow
             }
             _downloads.Close();
         }
-        _downloads = new DownloadWindow(Snapshot, _matches, _youtube, _downloadMetadata, _settingsService, () =>
+        _downloads = new DownloadWindow(Snapshot, _matches, _youtube, CreateDownloadOperation, _settingsService, () =>
         {
             ShowSettingsWindow();
             _settingsWindow?.ShowDownloadsSection();
@@ -110,6 +110,19 @@ public partial class MainWindow
         _downloads.Closed += (_, _) => _downloads = null;
         _downloads.Show();
     }
+
+    private DownloadOperation CreateDownloadOperation(MediaSnapshot track, YouTubeMatch match) =>
+        new(track, match, _downloadMetadata, (outcome, message) =>
+        {
+            if (_downloadsClosed || !_settingsService.Settings.Behavior.EnableNotifications) return;
+            ShowNotification(message, match.Title, track.CoverArt);
+            AppDialogWindow.PlayDialogSound(outcome switch
+            {
+                DownloadOutcome.Saved => "confirmation.wav",
+                DownloadOutcome.Failed => "error.wav",
+                _ => "warning.wav"
+            });
+        });
 
     private void PositionTurbo(object? sender, EventArgs args)
     {

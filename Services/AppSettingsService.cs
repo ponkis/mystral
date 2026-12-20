@@ -330,8 +330,11 @@ public sealed class AppSettingsService
         }
         settings.Cache ??= new AssetCacheSettings();
         settings.Downloads ??= new DownloadSettings();
-        if (settings.Downloads.UseLibrary == null)
-            settings.Downloads = settings.Downloads with { UseLibrary = settings.Downloads.IsLibrary };
+        settings.Downloads = settings.Downloads with
+        {
+            UseLibrary = settings.Downloads.IsLibrary,
+            ResultCount = Math.Clamp(settings.Downloads.ResultCount, 1, 15)
+        };
         if (!settings.Downloads.TermsAccepted)
             settings.Downloads = settings.Downloads with { YtDlpPath = "", DenoPath = "", FFmpegPath = "", TurboMode = false };
         settings.Cache.MaxSizeMegabytes = AssetCacheSettings.NormalizeMaxSizeMegabytes(
