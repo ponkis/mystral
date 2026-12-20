@@ -356,6 +356,39 @@ grayed and dimmed under a busy wheel, then fades to the new photo; the next song
 by the same artist keeps its photo as it is. An artist without a photo keeps a
 simple initials tile with the artist name.
 
+## Audio downloads
+
+Open `Settings → Downloads` to opt in. Both search and saving start off.
+Background search sends the current artist and title to YouTube. Enable it
+only if you have permission for automated access under
+[YouTube’s terms](https://www.youtube.com/static?template=terms).
+Search works without a downloader. Network restrictions or changes to
+YouTube’s search page can prevent results.
+
+When there’s a strong match, a down arrow appears beside More on the
+playback pill. Open it for five ranked results at a time, up to 15. The list
+stays on the track you opened. Live performances, covers, remixes, slowed or
+sped-up versions and lyric videos rank lower unless the title calls for them.
+
+To save authorized audio, review and accept the separate terms, select your
+own trusted [yt-dlp.exe](https://github.com/yt-dlp/yt-dlp#installation)
+and save Settings. Use a current build with yt-dlp-ejs for full YouTube
+support. You can select Deno manually if it isn’t on your PATH.
+Mystral bundles none of these tools. Clearing acceptance and saving removes
+the tool paths. Review the [U.S. Copyright Office’s fair use guidance](https://www.copyright.gov/fair-use/)
+and [access control provisions](https://www.copyright.gov/title17/92chap12.html).
+
+Select one result and choose **Download audio**. Mystral requests the best
+available AAC audio-only stream in M4A, without transcoding or upsampling.
+This needs no separate FFmpeg conversion. Available quality depends on the
+source. If there’s no compatible stream, try another match.
+
+By default, files go under `Downloads\<artist>` alongside `settings.json`,
+outside the asset cache. Set a different folder in Settings, or change the
+name and folder for a single download. Duplicate names get a number.
+Enable automatic song details and cover art in Settings or use **Fetch song
+data** after saving. If MusicBrainz doesn’t find a match, the audio stays intact.
+
 ## Burn Editor
 
 Use **Burn** to select one or more files, or **Burn folder…** from More or
@@ -460,6 +493,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
+- YouTube result parsing, version ranking, download permission checks, audio-only arguments, file collisions and playback pill layout
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -500,7 +534,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>3.1.0</VersionPrefix>
+<VersionPrefix>4.0.0</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

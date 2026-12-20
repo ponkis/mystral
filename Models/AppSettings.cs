@@ -14,6 +14,17 @@ public sealed record class AppSettings
     public DiscordRichPresenceSettings DiscordRichPresence { get; set; } = new();
     public MediaSourceSettings MediaSource { get; set; } = new();
     public AssetCacheSettings Cache { get; set; } = new();
+    public DownloadSettings Downloads { get; set; } = new();
+}
+
+public sealed record DownloadSettings
+{
+    public bool LookupEnabled { get; init; }
+    public bool TermsAccepted { get; init; }
+    public string YtDlpPath { get; init; } = "";
+    public string DenoPath { get; init; } = "";
+    public string Folder { get; init; } = "";
+    public bool FetchMetadata { get; init; }
 }
 
 public sealed record class LastFmCredentials

@@ -139,7 +139,7 @@
             </Grid.ColumnDefinitions>
             <Grid Margin="6,0,0,0">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition x:Name="ActionsColumn" Width="2*" />
                     <ColumnDefinition Width="4" />
                     <ColumnDefinition />
                 </Grid.ColumnDefinitions>
@@ -162,6 +162,10 @@
                     </Button>
                     <Button x:Name="InfoButton" Width="25" Style="{StaticResource PillButton}" ToolTip="{loc:Translate More}">
                         <Image Width="25" Height="25" Source="{StaticResource MoreGlyph}" />
+                    </Button>
+                    <Button x:Name="DownloadButton" Style="{StaticResource PillButton}" Visibility="Collapsed"
+                            ToolTip="{loc:Translate DownloadAudio}">
+                        <Image Width="21" Height="21" Source="{StaticResource DownloadGlyph}" />
                     </Button>
                 </UniformGrid>
                 <Border Grid.Column="1" Height="19" Width="2" Background="#50FFFFFF" BorderBrush="#55000000" BorderThickness="1,0,0,0" />

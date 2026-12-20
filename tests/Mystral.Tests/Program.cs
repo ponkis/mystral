@@ -23,6 +23,9 @@ internal static class Program
         var tests = new (string Name, Action Test)[]
         {
             ("language packs cover English, preserve arguments, and fall back safely", LanguageTests.CheckPacks),
+            ("YouTube results require a strong match and rank explicit versions", DownloadTests.Matches),
+            ("downloads gate tools, restrict audio and preserve existing files", DownloadTests.Audio),
+            ("download windows and pill support lookup without a downloader", DownloadTests.Windows),
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
             ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
             ("LRC parser and vocal resolver classify multi-singer alignment safely", LrcParserTests.ParseDetectsMultiSingerVocalAlignment),

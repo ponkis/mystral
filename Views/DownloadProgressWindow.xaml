@@ -1,0 +1,26 @@
+<Window x:Class="Mystral.Views.DownloadProgressWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:Mystral" Title="{loc:Translate DownloadAudio}"
+        Icon="pack://siteoforigin:,,,/Resources/save.ico" WindowStartupLocation="CenterOwner"
+        Width="510" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False" FontFamily="Segoe UI">
+    <Window.Resources>
+        <ResourceDictionary Source="DownloadStyles.xaml" />
+    </Window.Resources>
+    <StackPanel>
+        <StackPanel Margin="14">
+            <ContentControl Content="{Binding}" ContentTemplate="{StaticResource VideoRow}" HorizontalContentAlignment="Stretch" />
+            <Grid Margin="6,10">
+                <ProgressBar x:Name="Bar" IsIndeterminate="True" Height="22" Foreground="DodgerBlue" />
+                <TextBlock x:Name="Percent" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock x:Name="Status" Margin="6,0" Foreground="#234F7B" TextWrapping="Wrap" Text="{loc:Translate Downloading}" />
+            <TextBlock x:Name="PathLabel" Margin="6,4,6,0" Foreground="#555" TextWrapping="Wrap" />
+        </StackPanel>
+        <WrapPanel HorizontalAlignment="Right" Margin="12">
+            <Button x:Name="Fetch" Content="{loc:Translate FetchSongData}" Click="Fetch_Click" Visibility="Collapsed" />
+            <Button x:Name="Open" Content="{loc:Translate OpenFolder}" Click="Open_Click" Visibility="Collapsed" />
+            <Button x:Name="Dismiss" Content="{loc:Translate Cancel}" Click="Dismiss_Click" />
+        </WrapPanel>
+    </StackPanel>
+</Window>

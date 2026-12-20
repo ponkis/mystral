@@ -56,7 +56,7 @@ For packaged development builds:
 - Test play/pause, next, previous, and seek controls.
 - While a media session is active, hover Mystral's taskbar icon to confirm the thumbnail preview shows clean native Previous, Play/Pause, and Next glyphs matching the Windows Light or Dark taskbar theme: confirm they control playback without bringing the window forward, update between Play and Pause and disabled states, adapt live when switching Windows Light/Dark mode, hide when no media is active, and reappear cleanly after starting in tray or hiding to and restoring from the tray.
 - At 100% and 150% scaling, check the playback pill in compact (both window control layouts), expanded, lyrics, Music Information, and fullscreen with and without lyrics. Play/Pause should stay centered in the round bezel with no clipping. Hover and press each transport button and check that only that button changes. With `Settings → Appearance → Tint playback controls` off (default), switch albums and try a custom theme. Confirm the glass changes tint while the buttons, seek bar, and volume slider stay blue.
-- On a track with lyrics, use the speech bubble to open and close lyrics. Check that the three-bar icon beside it opens More. Both icons should have a light rim like Stop. When lyrics are unavailable, More should center in the space before the divider and Play/Pause should stay centered in the pill.
+- On a track with lyrics, use the speech bubble to open and close lyrics. Check that the three-bar icon beside it opens More. Both icons should have a light rim like Stop. When Lyrics and Download are unavailable, More should center in the space before the divider and Play/Pause should stay centered in the pill.
 - Hover and press Lyrics in compact and fullscreen views. Its left highlight should follow the rounded end of the pill with an even inset. Hover More with and without Lyrics present and check that its highlight stays the same small square.
 - Enable `Tint playback controls` and check the live preview. Close Settings without saving and check the controls return to blue. Enable it again, save, and restart to check persistence.
 - With tinting enabled, switch between covers with distinct colors, then preview a custom theme and cancel. Check that the Play/Pause orb, arrows, Stop, Lyrics, More, speaker, volume and seek fills and handles change color smoothly together in all player modes. Hover and press the controls, drag each slider, and change tracks during a transition. Watch for flashes of the original blue, loss of gloss, or a jump in color. The white highlights and red mute mark should stay intact.
@@ -211,6 +211,14 @@ For packaged development builds:
 - Change the account's picture on a server that serves one (even at the same URL), open Settings → Scrobbling (or wait for the next check), and confirm the frame updates to the new picture.
 - Turn off or delete one server's token, wait for the next check or play a song, and confirm Mystral warns once and disconnects only that server (showing `Disconnected: the server refused the token.` if it was the last server).
 - `disconnect` asks first and removes only that server (returning to the empty state when the last server is removed).
+
+## Audio downloads
+
+- On fresh settings, check that search is off and the tool pickers are disabled. For authorized testing, enable lookup alone and save. Skip tracks rapidly and go idle. Verify the arrow appears beside More only for a strong current match, with transport centered in all views.
+- Open the list without yt-dlp. Check the loading bar, thumbnails, titles, channel names, durations and view counts. Confirm the save action stays disabled. Load five at a time to a maximum of 15, or until results run out. Compare a studio track and an explicit live or remix title.
+- Accept the terms, select a trusted yt-dlp, optionally set Deno and save. Download one authorized track. Change playback while saving and check that the progress popup retains the selected result, a second transfer stays blocked and Cancel leaves no incomplete audio. Test disconnection and a missing executable.
+- Check default and custom folders and names, repeat a name, and confirm both files remain. Verify AAC audio only. Try automatic and manual song data lookup, including a miss, and verify the saved audio remains playable. Clear the asset cache and confirm downloads remain.
+- Revoke acceptance, save and restart. Tool paths should clear and lookup alone should still work. Disable lookup and verify the arrow disappears.
 
 ## Burn Editor
 

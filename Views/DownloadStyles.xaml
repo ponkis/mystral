@@ -1,0 +1,35 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml" />
+        <ResourceDictionary Source="../Resources/Images/Playback/PlaybackGlyphs.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+    <Style TargetType="Button">
+        <Setter Property="Padding" Value="12,4" />
+        <Setter Property="MinWidth" Value="76" />
+        <Setter Property="Margin" Value="4,0,0,0" />
+    </Style>
+    <DataTemplate x:Key="VideoRow">
+        <Grid Margin="6,4" Height="63" ToolTip="{Binding Video.Title}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="112" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <Grid Background="#253444">
+                <Image Source="{StaticResource DownloadGlyph}" Width="28" Height="28" Opacity="0.7" />
+                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4"
+                        Background="#D0000000" CornerRadius="2" Padding="4,1">
+                    <TextBlock Text="{Binding Video.Length}" Foreground="White" FontSize="11" />
+                </Border>
+            </Grid>
+            <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Video.Title}" FontSize="14" FontWeight="SemiBold"
+                           Foreground="#173D65" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Video.Channel}" Foreground="#335D85" Margin="0,4,0,2"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Video.ViewLabel}" Foreground="#555" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+</ResourceDictionary>

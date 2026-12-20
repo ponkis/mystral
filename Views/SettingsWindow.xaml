@@ -126,6 +126,7 @@
             <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="{loc:Translate Appearance}" />
             <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="{loc:Translate Social}" />
             <ListBoxItem x:Name="CacheCategoryItem" Height="28" Content="{loc:Translate Cache}" />
+            <ListBoxItem x:Name="DownloadsCategoryItem" Height="28" Content="{loc:Translate Downloads}" />
             <ListBoxItem x:Name="HistoryCategoryItem" Height="28" Content="{loc:Translate History}" />
         </ListBox>
 
@@ -732,6 +733,58 @@
                     </Grid>
                 </StackPanel>
 
+                <StackPanel x:Name="DownloadsPanel" Visibility="Collapsed">
+                    <StackPanel.Resources>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                        </Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Margin" Value="5,0,0,0" />
+                            <Setter Property="Padding" Value="8,2" />
+                        </Style>
+                        <Style TargetType="TextBox">
+                            <Setter Property="IsReadOnly" Value="True" />
+                            <Setter Property="VerticalContentAlignment" Value="Center" />
+                        </Style>
+                    </StackPanel.Resources>
+                    <TextBlock Text="{loc:Translate LookupNotice}" Foreground="#444" />
+                    <CheckBox x:Name="EnableLookup" Margin="0,7,0,12" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate EnableLookup}" />
+                    </CheckBox>
+                    <TextBlock FontWeight="Bold" Text="{loc:Translate DownloadAudio}" />
+                    <TextBlock Text="{loc:Translate DownloadNotice}" Margin="0,4,0,6" Foreground="#444" />
+                    <TextBlock>
+                        <Hyperlink NavigateUri="https://www.youtube.com/static?template=terms" Click="DownloadLink_Click">YouTube</Hyperlink>
+                        · <Hyperlink NavigateUri="https://github.com/yt-dlp/yt-dlp#license" Click="DownloadLink_Click">yt-dlp</Hyperlink>
+                        · <Hyperlink NavigateUri="https://www.copyright.gov/title17/92chap1.html" Click="DownloadLink_Click">17 USC §§ 106–107</Hyperlink>
+                        · <Hyperlink NavigateUri="https://www.copyright.gov/title17/92chap12.html" Click="DownloadLink_Click">§ 1201</Hyperlink>
+                    </TextBlock>
+                    <CheckBox x:Name="AcceptDownloads" Margin="0,8,0,4" Click="AcceptDownloads_Click">
+                        <TextBlock MaxWidth="385" Text="{loc:Translate AcceptDownloads}" />
+                    </CheckBox>
+                    <StackPanel IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
+                        <TextBlock Text="yt-dlp.exe" Margin="0,6,0,3" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
+                            <TextBox x:Name="DownloaderBox" />
+                        </DockPanel>
+                        <TextBlock Text="{loc:Translate DenoHelp}" Margin="0,8,0,3" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
+                            <Button DockPanel.Dock="Right" Content="{loc:Translate Default}" Click="ResetDeno_Click" />
+                            <TextBox x:Name="DenoBox" />
+                        </DockPanel>
+                        <TextBlock Text="{loc:Translate DownloadFolder}" Margin="0,8,0,3" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
+                            <Button DockPanel.Dock="Right" Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
+                            <TextBox x:Name="DownloadFolderBox" />
+                        </DockPanel>
+                        <CheckBox x:Name="FetchDownloadData" Margin="0,9,0,6" Click="SettingsControl_Changed">
+                            <TextBlock MaxWidth="385" Text="{loc:Translate AutoDownloadData}" />
+                        </CheckBox>
+                    </StackPanel>
+                </StackPanel>
                 <StackPanel x:Name="HistoryPanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold" Text="{loc:Translate PlaybackHistory}" />

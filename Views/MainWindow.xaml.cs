@@ -470,6 +470,7 @@ public partial class MainWindow : Window
             pill.VolumeButton.Click += VolumeButton_Click;
             pill.VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
             pill.InfoButton.Click += InfoButton_Click;
+            pill.DownloadButton.Click += DownloadButton_Click;
             pill.LyricsButton.Click += LyricsButton_Click;
         }
         InitializeInteractiveToolTips();
@@ -2225,6 +2226,7 @@ public partial class MainWindow : Window
 
     private void ApplySnapshot(MediaSnapshot snapshot)
     {
+        RefreshDownloadMatches(snapshot);
         // While a track change holds the outgoing cover, a new popup must not
         // show it; the popup picks up the real cover once it settles.
         var notificationArt = IsCoverArtLoadingVeiled ? null : snapshot.CoverArt;
@@ -8882,6 +8884,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        UpdateDownloadSettings();
         ResetScrobblingState();
         RefreshLastFmForSnapshot(Snapshot, force: true);
         UpdateScrobblingForSnapshot(Snapshot, force: true);
@@ -9804,6 +9807,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        CloseDownloads();
         _windowHwndSource?.RemoveHook(WindowShellHook);
         _windowHwndSource = null;
         CompositionTarget.Rendering -= TimelineCompositionTarget_Rendering;

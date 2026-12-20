@@ -271,6 +271,12 @@ public partial class SettingsWindow : Window
         }
         UpdateSelectedSourcesCount();
         EnableCacheCheckBox.IsChecked = settings.Cache.Enabled;
+        EnableLookup.IsChecked = settings.Downloads.LookupEnabled;
+        AcceptDownloads.IsChecked = settings.Downloads.TermsAccepted;
+        DownloaderBox.Text = settings.Downloads.YtDlpPath;
+        DenoBox.Text = settings.Downloads.DenoPath;
+        DownloadFolderBox.Text = settings.Downloads.Folder;
+        FetchDownloadData.IsChecked = settings.Downloads.FetchMetadata;
         PopulateCacheLimitComboBox(settings.Cache.MaxSizeMegabytes);
         UpdateCacheStatusMessage();
         _ = RefreshScrobblingAvatarsAsync(animate: false);
@@ -310,6 +316,7 @@ public partial class SettingsWindow : Window
         AppearancePanel.Visibility = selectedItem == AppearanceCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         SocialPanel.Visibility = selectedItem == SocialCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         CachePanel.Visibility = selectedItem == CacheCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        DownloadsPanel.Visibility = selectedItem == DownloadsCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = selectedItem == HistoryCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         // Each section starts at its top, whatever the last one was scrolled to.
         SectionScrollViewer.ScrollToTop();
@@ -368,6 +375,11 @@ public partial class SettingsWindow : Window
             SettingsTitleText.Text = Loc.Get("Cache");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/save.ico", 16);
             _ = RefreshCacheStatsAsync();
+        }
+        else if (selectedItem == DownloadsCategoryItem)
+        {
+            SettingsTitleText.Text = Loc.Get("Downloads");
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/save.ico", 16);
         }
         else if (selectedItem == HistoryCategoryItem)
         {
@@ -723,6 +735,15 @@ public partial class SettingsWindow : Window
         return new AppSettings
         {
             Language = LanguageComboBox.SelectedValue as string ?? "en",
+            Downloads = new DownloadSettings
+            {
+                LookupEnabled = EnableLookup.IsChecked == true,
+                TermsAccepted = AcceptDownloads.IsChecked == true,
+                YtDlpPath = DownloaderBox.Text,
+                DenoPath = DenoBox.Text,
+                Folder = DownloadFolderBox.Text,
+                FetchMetadata = FetchDownloadData.IsChecked == true
+            },
             LastFm = new LastFmCredentials
             {
                 Enabled = EnableLastFmCheckBox.IsChecked == true,

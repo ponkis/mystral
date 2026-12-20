@@ -329,6 +329,9 @@ public sealed class AppSettingsService
             settings.MediaSource.LockToSelectedApps = false;
         }
         settings.Cache ??= new AssetCacheSettings();
+        settings.Downloads ??= new DownloadSettings();
+        if (!settings.Downloads.TermsAccepted)
+            settings.Downloads = settings.Downloads with { YtDlpPath = "", DenoPath = "" };
         settings.Cache.MaxSizeMegabytes = AssetCacheSettings.NormalizeMaxSizeMegabytes(
             settings.Cache.MaxSizeMegabytes);
         settings.LastFm.ApiKey = settings.LastFm.ApiKey.Trim();
