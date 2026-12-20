@@ -110,7 +110,7 @@ public partial class MainWindow : Window
     private string _lyricsTrackKey = string.Empty;
     private string _lastFmTrackKey = string.Empty;
     private string _lastFmLookupCompletedKey = string.Empty;
-    private string _scrobblingStatusText = "Scrobbling: disabled";
+    private string _scrobblingStatusText = Loc.Get("ScrobblingDisabled");
     private string _trayNowPlayingTrackName = string.Empty;
     private ScrobblePlaybackState? _scrobbleState;
     private bool _isExpanded;
@@ -324,7 +324,7 @@ public partial class MainWindow : Window
     private LyricsResult Lyrics { get; set; } = LyricsResult.Empty;
     private LastFmTrackInfo? CurrentLastFmInfo { get; set; }
 
-    public MainWindow()
+    public MainWindow(AppSettingsService settings)
     {
         InitializeComponent();
         PlaybackPills = [CompactPill, ExpandedPill, FullscreenPill];
@@ -338,7 +338,7 @@ public partial class MainWindow : Window
             slider.Effect = _playbackAccent;
         }
 
-        _settingsService = new AppSettingsService();
+        _settingsService = settings;
         _assetCacheService = new AssetCacheService(_settingsService);
         _assetCacheService.PrepareForClearAsync = PrepareForAssetCacheClearAsync;
         _assetCacheService.CacheCleared += AssetCacheService_CacheCleared;
@@ -352,6 +352,7 @@ public partial class MainWindow : Window
         _lastFmService = new LastFmService(_settingsService);
         _musicBrainzService = new MusicBrainzService(_assetCacheService);
         _itunesCoverArtService = new ItunesCoverArtService(_assetCacheService);
+        _downloadMetadata = new DownloadMetadataService(_musicBrainzService, _lyricsService, _itunesCoverArtService);
         _artistArtworkService = new ArtistArtworkService(_assetCacheService);
         _wikimediaSummaryService = new WikimediaSummaryService(_assetCacheService);
         _globeConnectionService = new GlobeConnectionService(_settingsService, assetCache: _assetCacheService);
@@ -470,6 +471,7 @@ public partial class MainWindow : Window
             pill.VolumeButton.Click += VolumeButton_Click;
             pill.VolumeSlider.ValueChanged += VolumeSlider_ValueChanged;
             pill.InfoButton.Click += InfoButton_Click;
+            pill.DownloadButton.Click += DownloadButton_Click;
             pill.LyricsButton.Click += LyricsButton_Click;
         }
         InitializeInteractiveToolTips();
@@ -533,7 +535,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            TitleText.Text = "Media controls unavailable";
+            TitleText.Text = Loc.Get("MediaControlsUnavailable");
             DescriptionText.Text = ex.Message;
             foreach (var pill in PlaybackPills) pill.SetPlaybackState(MediaSnapshot.Empty);
             foreach (var slider in ProgressSliders) SetControlDisabledState(slider, false);
@@ -552,7 +554,7 @@ public partial class MainWindow : Window
             {
                 AppDialogWindow.ShowWarning(
                     this,
-                    "Could not check globe link",
+                    Loc.Get("CouldNotCheckGlobeLink"),
                     ex.Message);
             }
         }
@@ -570,7 +572,7 @@ public partial class MainWindow : Window
             {
                 AppDialogWindow.ShowWarning(
                     this,
-                    "Could not check scrobbling server",
+                    Loc.Get("CouldNotCheckScrobblingServer"),
                     ex.Message);
             }
         }
@@ -588,21 +590,21 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(previousVersion)
                 && SettingsWindow.IsNewerRelease(AppMetadata.Version, previousVersion))
             {
-                var message = $"Mystral was updated to version {AppMetadata.Version}.";
+                var message = Loc.Get("MystralWasUpdatedToVersion", AppMetadata.Version);
                 var compareUri = GitHubReleaseLinks.CreateCompareUri(
                     previousVersion,
                     AppMetadata.Version);
                 if (compareUri is null)
                 {
-                    AppDialogWindow.ShowConfirmation(this, "Update installed", message);
+                    AppDialogWindow.ShowConfirmation(this, Loc.Get("UpdateInstalled"), message);
                 }
                 else
                 {
                     AppDialogWindow.ShowConfirmationWithLink(
                         this,
-                        "Update installed",
+                        Loc.Get("UpdateInstalled"),
                         message,
-                        "What's new?",
+                        Loc.Get("WhatsNew"),
                         compareUri);
                 }
             }
@@ -1324,7 +1326,7 @@ public partial class MainWindow : Window
             string? selectedFolder = null;
             if (folder)
             {
-                var picker = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder of audio tracks" };
+                var picker = new Microsoft.Win32.OpenFolderDialog { Title = Loc.Get("ChooseAFolderOfAudioTracks") };
                 if ((IsVisible ? picker.ShowDialog(this) : picker.ShowDialog()) != true) return;
                 try
                 {
@@ -1333,7 +1335,7 @@ public partial class MainWindow : Window
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    AppDialogWindow.ShowWarning(this, "Could not open folder", ex.Message);
+                    AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotOpenFolder"), ex.Message);
                     return;
                 }
             }
@@ -1341,7 +1343,7 @@ public partial class MainWindow : Window
             {
                 var picker = new Microsoft.Win32.OpenFileDialog
                 {
-                    Title = "Choose one or more audio files to burn",
+                    Title = Loc.Get("ChooseOneOrMoreAudioFilesTo"),
                     CheckFileExists = true,
                     Multiselect = true,
                     Filter = BurnDiscService.Filter
@@ -1352,8 +1354,8 @@ public partial class MainWindow : Window
 
             if (files.Length is 0 or > GlobeBurnShareRequest.MaximumTrackCount)
             {
-                AppDialogWindow.ShowWarning(this, "Choose audio files",
-                    $"Choose 1 to {GlobeBurnShareRequest.MaximumTrackCount} supported audio files. Subfolders are excluded.");
+                AppDialogWindow.ShowWarning(this, Loc.Get("ChooseAudioFiles"),
+                    Loc.Get("AudioSelectionLimit", GlobeBurnShareRequest.MaximumTrackCount));
                 return;
             }
 
@@ -1371,8 +1373,8 @@ public partial class MainWindow : Window
             }
             using var cancel = new CancellationTokenSource();
             Exception? importError = null;
-            var progress = new OperationProgressWindow(this, "Burn", "Reading audio files",
-                "Loading track details and artwork…", false, cancel.Cancel);
+            var progress = new OperationProgressWindow(this, Loc.Get("Burn"), Loc.Get("ReadingAudioFiles"),
+                Loc.Get("LoadingTrackDetailsAndArtwork"), false, cancel.Cancel);
             progress.ContentRendered += async (_, _) =>
             {
                 try
@@ -1407,11 +1409,11 @@ public partial class MainWindow : Window
             if (cancel.IsCancellationRequested) return;
             if (tracks.Count == 0)
             {
-                AppDialogWindow.ShowWarning(this, "Unsupported audio", "No readable audio files were found.");
+                AppDialogWindow.ShowWarning(this, Loc.Get("UnsupportedAudio"), Loc.Get("NoReadableAudioFilesWereFound"));
                 return;
             }
-            if (failed.Count > 0 && AppDialogWindow.ShowQuestion(this, "Some files could not be read",
-                $"Skip {failed.Count} file(s) and continue with {tracks.Count} track(s)?\n\n" +
+            if (failed.Count > 0 && AppDialogWindow.ShowQuestion(this, Loc.Get("SomeFilesCouldNotBeRead"),
+                Loc.Get("SkipUnreadableFilesPrompt", failed.Count, tracks.Count) +
                 string.Join(Environment.NewLine, failed.Take(5))) != MessageBoxResult.Yes)
                 return;
 
@@ -1453,7 +1455,7 @@ public partial class MainWindow : Window
         {
             AppDialogWindow.ShowError(
                 this,
-                "Could not open the CD burner",
+                Loc.Get("CouldNotOpenTheCDBurner"),
                 ex.Message);
         }
         finally
@@ -1617,7 +1619,7 @@ public partial class MainWindow : Window
             new[] { burningWindow.PresentationTitle, burningWindow.PresentationArtist }
                 .Where(value => !string.IsNullOrWhiteSpace(value)));
         ShowNotification(
-            "Your CD has been burned!",
+            Loc.Get("YourCDHasBeenBurned"),
             details,
             burningWindow.PresentationCover);
     }
@@ -1680,7 +1682,7 @@ public partial class MainWindow : Window
 
         if (_isBurnPresentationReading)
         {
-            TitleText.Text = "Reading...";
+            TitleText.Text = Loc.Get("Reading");
             DescriptionText.Text = string.Empty;
             DescriptionText.Visibility = Visibility.Collapsed;
             SetImageSourceIfChanged(ArtImage, null);
@@ -1693,7 +1695,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        TitleText.Text = "Burning...";
+        TitleText.Text = Loc.Get("Burning");
         var details = string.Join(
             " — ",
             new[] { burningWindow!.PresentationTitle, burningWindow.PresentationArtist }
@@ -1950,7 +1952,7 @@ public partial class MainWindow : Window
 
     private static ToolTip CreateSeekToolTip(Slider slider)
     {
-        return CreateSliderToolTip("Seek", slider);
+        return CreateSliderToolTip(Loc.Get("Seek"), slider);
     }
 
     private static ToolTip CreateSliderToolTip(object content, Slider slider)
@@ -2052,8 +2054,8 @@ public partial class MainWindow : Window
         }
 
         toolTip.Content = includePosition
-            ? $"Seek: {FormatTime(TimeSpan.FromSeconds(slider.Value))}"
-            : "Seek";
+            ? Loc.Get("SeekPosition", FormatTime(TimeSpan.FromSeconds(slider.Value)))
+            : Loc.Get("Seek");
     }
 
     private ToolTip CreateVolumeToolTip(Slider slider)
@@ -2135,7 +2137,7 @@ public partial class MainWindow : Window
     {
         if (interaction.Kind == SliderInteractionKind.Seek)
         {
-            toolTip.Content = "Seek";
+            toolTip.Content = Loc.Get("Seek");
         }
     }
 
@@ -2152,7 +2154,7 @@ public partial class MainWindow : Window
 
     private static string FormatVolume(double value)
     {
-        return $"Volume: {(int)Math.Round(Math.Clamp(value, 0, 100))}%";
+        return Loc.Get("VolumePercent", (int)Math.Round(Math.Clamp(value, 0, 100)));
     }
 
     private double GetVolumeTitleValue(Slider slider)
@@ -2225,6 +2227,7 @@ public partial class MainWindow : Window
 
     private void ApplySnapshot(MediaSnapshot snapshot)
     {
+        RefreshDownloadMatches(snapshot);
         // While a track change holds the outgoing cover, a new popup must not
         // show it; the popup picks up the real cover once it settles.
         var notificationArt = IsCoverArtLoadingVeiled ? null : snapshot.CoverArt;
@@ -2744,7 +2747,7 @@ public partial class MainWindow : Window
                     return;
                 }
 
-                Lyrics = LyricsResult.Error("Lyrics unavailable", LoadingFailureClassifier.ClassifyException(ex));
+                Lyrics = LyricsResult.Error(Loc.Get("LyricsUnavailable"), LoadingFailureClassifier.ClassifyException(ex));
                 RenderLyricsState();
             });
         }
@@ -4146,15 +4149,15 @@ public partial class MainWindow : Window
             : Snapshot.Duration;
         var source = FirstNonEmpty(lyricsInfo?.SourceName);
 
-        AddInfoLine(lines, "Song", trackName);
-        AddInfoLine(lines, "Artist", artistName);
-        AddInfoLine(lines, "Album", albumName);
+        AddInfoLine(lines, Loc.Get("Song"), trackName);
+        AddInfoLine(lines, Loc.Get("Artist"), artistName);
+        AddInfoLine(lines, Loc.Get("Album"), albumName);
         if (duration > TimeSpan.Zero)
         {
-            AddInfoLine(lines, "Duration", FormatTime(duration));
+            AddInfoLine(lines, Loc.Get("Duration"), FormatTime(duration));
         }
 
-        AddInfoLine(lines, "Lyrics From", source);
+        AddInfoLine(lines, Loc.Get("LyricsSource"), source);
         return lines;
     }
 
@@ -5059,14 +5062,14 @@ public partial class MainWindow : Window
     private void UpdateAlbumAction()
     {
         AlbumArtSurface.ToolTip = _isMusicInfoMode ? null
-            : _isLyricsMode ? "Back"
-            : Snapshot.CoverArt is not null ? "Expand" : null;
+            : _isLyricsMode ? Loc.Get("Back")
+            : Snapshot.CoverArt is not null ? Loc.Get("Expand") : null;
         AlbumArtSurface.Cursor = AlbumArtSurface.ToolTip is null ? Cursors.Arrow : Cursors.Hand;
     }
 
     private void SetLyricsHeaderAction(bool showingLyrics)
     {
-        CompactPill.LyricsButton.ToolTip = showingLyrics ? "Hide lyrics" : "Lyrics";
+        CompactPill.LyricsButton.ToolTip = showingLyrics ? Loc.Get("HideLyrics") : Loc.Get("Lyrics");
         AlbumActionGlyph.Data = Geometry.Parse(showingLyrics
             ? "M 9,1 L 2,8 L 9,15 M 3,8 L 16,8"
             : "M 1,6 L 1,1 L 6,1 M 1,1 L 7,7 M 14,9 L 14,14 L 9,14 M 14,14 L 8,8");
@@ -5838,7 +5841,7 @@ public partial class MainWindow : Window
         _isMusicInfoLyricsVisible = visible;
         _isMusicInfoLyricsTransitioning = true;
         StopMusicInfoLyricsScrollAnimation();
-        CompactPill.LyricsButton.ToolTip = visible ? "Hide lyrics" : "Lyrics";
+        CompactPill.LyricsButton.ToolTip = visible ? Loc.Get("HideLyrics") : Loc.Get("Lyrics");
 
         if (visible)
         {
@@ -6184,7 +6187,7 @@ public partial class MainWindow : Window
         ClearPausedScrollLighting(LyricSurface.MusicInfo);
         StopMusicInfoLyricsScrollAnimation();
         MusicInfoLyricsPanel.IsHitTestVisible = false;
-        CompactPill.LyricsButton.ToolTip = "Lyrics";
+        CompactPill.LyricsButton.ToolTip = Loc.Get("Lyrics");
 
         if (!_isMusicInfoLyricsTransitioning)
         {
@@ -6251,7 +6254,7 @@ public partial class MainWindow : Window
         Panel.SetZIndex(MusicInfoLyricsPanel, 4);
         MusicInfoLyricsPanel.IsHitTestVisible = false;
         MusicInfoLyricsPanel.Visibility = Visibility.Collapsed;
-        CompactPill.LyricsButton.ToolTip = "Lyrics";
+        CompactPill.LyricsButton.ToolTip = Loc.Get("Lyrics");
         _musicInfoLyricsWindowLeftBeforeOpen = double.NaN;
         _musicInfoLyricsWindowLeftWhenOpen = double.NaN;
         _musicInfoLyricsRestingTranslateX = 0;
@@ -6628,7 +6631,9 @@ public partial class MainWindow : Window
         // The idle glass has a blue-gray default, but no artwork hue to apply.
         var useOriginal = tint == DefaultTint && string.IsNullOrEmpty(GetEffectivePlayerThemeColor());
         var tintControls = _previewPlaybackTint ?? _settingsService.Settings.Appearance.TintPlaybackControls;
-        _playbackAccent.SetTint(tintControls && !useOriginal ? tint : null, immediate || !IsLoaded);
+        _downloadTint = tintControls && !useOriginal ? tint : null;
+        _playbackAccent.SetTint(_downloadTint, immediate || !IsLoaded);
+        _turbo?.SetTint(_downloadTint);
         var transparency = GetEffectiveGlassTransparency();
         foreach (var pill in PlaybackPills)
         {
@@ -6715,8 +6720,7 @@ public partial class MainWindow : Window
 
     private int GetEffectiveGlassTransparency()
     {
-        return AppearanceSettings.NormalizeGlassTransparency(
-            _glassTransparencyPreview ?? _settingsService.Settings.Appearance.GlassTransparency);
+        return _glassTransparencyPreview ?? _settingsService.Settings.Appearance.EffectiveGlassTransparency;
     }
 
     private void ApplyGlassOverlayOpacities(int transparency)
@@ -6882,7 +6886,7 @@ public partial class MainWindow : Window
             : UsesFloatingControls
                 ? 0.55
                 : 0.45;
-        TopmostButton.ToolTip = alwaysOnTop ? "Always on top" : "Normal window";
+        TopmostButton.ToolTip = alwaysOnTop ? Loc.Get("AlwaysOnTop") : Loc.Get("NormalWindow");
     }
 
     private void MinimizeButton_Click(object sender, RoutedEventArgs e)
@@ -7463,7 +7467,7 @@ public partial class MainWindow : Window
             pill.VolumeSlider.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             if (!available)
             {
-                pill.VolumeButton.ToolTip = "Volume unavailable for this app";
+                pill.VolumeButton.ToolTip = Loc.Get("VolumeUnavailableForThisApp");
             }
         }
 
@@ -7633,8 +7637,8 @@ public partial class MainWindow : Window
         {
             ResetScrobblingState();
             SetScrobblingStatus(_lastFmService.IsKeyRefused
-                ? $"Scrobbling: {LastFmService.KeyRefusedMessage}"
-                : "Scrobbling: off");
+                ? Loc.Get("ScrobblingMessage", LastFmService.KeyRefusedMessage)
+                : Loc.Get("ScrobblingOff"));
             return;
         }
 
@@ -7642,7 +7646,7 @@ public partial class MainWindow : Window
         if (!LastFmMetadataCleaner.IsLikelySong(snapshot, query, out var skipReason))
         {
             ResetScrobblingState();
-            SetScrobblingStatus($"Scrobbling: skipped ({skipReason})");
+            SetScrobblingStatus(Loc.Get("ScrobblingSkipped", skipReason));
             return;
         }
 
@@ -7655,7 +7659,7 @@ public partial class MainWindow : Window
         if (!snapshot.IsPlaying)
         {
             PauseScrobblingState();
-            SetScrobblingStatus(_scrobbleState is null ? "Scrobbling: waiting" : "Scrobbling: paused");
+            SetScrobblingStatus(_scrobbleState is null ? Loc.Get("ScrobblingWaiting") : Loc.Get("ScrobblingPaused"));
             return;
         }
 
@@ -7667,7 +7671,7 @@ public partial class MainWindow : Window
         if (CurrentLastFmInfo is null && lastFmLookupPending)
         {
             PauseScrobblingState();
-            SetScrobblingStatus("Scrobbling: checking track");
+            SetScrobblingStatus(Loc.Get("ScrobblingCheckingTrack"));
             return;
         }
 
@@ -7677,7 +7681,7 @@ public partial class MainWindow : Window
         if (duration < TimeSpan.FromSeconds(30))
         {
             ResetScrobblingState();
-            SetScrobblingStatus("Scrobbling: skipped (too short)");
+            SetScrobblingStatus(Loc.Get("ScrobblingSkippedTooShort"));
             return;
         }
 
@@ -7713,7 +7717,7 @@ public partial class MainWindow : Window
         if (_scrobbleState.ObservedPlayTime < threshold)
         {
             var remaining = threshold - _scrobbleState.ObservedPlayTime;
-            SetScrobblingStatus($"Scrobbling: {FormatTime(remaining)} left");
+            SetScrobblingStatus(Loc.Get("ScrobblingRemaining", FormatTime(remaining)));
             return;
         }
 
@@ -7735,7 +7739,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        SetScrobblingStatus($"Scrobbled: {_scrobbleState.Track.TrackName}");
+        SetScrobblingStatus(Loc.Get("ScrobbledTrack", _scrobbleState.Track.TrackName));
     }
 
     /// <summary>The song as the player names it, for when Last.fm does not know it or is not used.</summary>
@@ -7781,7 +7785,7 @@ public partial class MainWindow : Window
         }
 
         state.ScrobbleSubmitStarted = true;
-        SetScrobblingStatus("Scrobbling: submitting...");
+        SetScrobblingStatus(Loc.Get("ScrobblingSubmitting"));
         var cts = ResetLastFmScrobbleCancellation();
 
         _ = Task.Run(async () =>
@@ -7805,7 +7809,7 @@ public partial class MainWindow : Window
                     }
 
                     SetScrobblingStatus(result.IsSuccess
-                        ? $"Scrobbled: {state.Track.TrackName}"
+                        ? Loc.Get("ScrobbledTrack", state.Track.TrackName)
                         : result.Message);
                 });
             }
@@ -8120,7 +8124,7 @@ public partial class MainWindow : Window
         var hasTrack = Snapshot.HasSession && !string.IsNullOrWhiteSpace(Snapshot.Title);
         var trackInfoItem = new MenuItem
         {
-            Header = "Track information",
+            Header = Loc.Get("TrackInformation"),
             Icon = CreateMenuIcon("Resources/Images/info.ico"),
             IsEnabled = hasTrack
         };
@@ -8129,7 +8133,7 @@ public partial class MainWindow : Window
 
         var artistInfoItem = new MenuItem
         {
-            Header = "Artist information",
+            Header = Loc.Get("ArtistInformation"),
             Icon = CreateMenuIcon("Resources/user.ico"),
             IsEnabled = hasTrack
         };
@@ -8138,7 +8142,7 @@ public partial class MainWindow : Window
 
         var albumInfoItem = new MenuItem
         {
-            Header = "Album information",
+            Header = Loc.Get("AlbumInformation"),
             Icon = CreateMenuIcon("Resources/artwork.ico"),
             IsEnabled = hasTrack
         };
@@ -8150,7 +8154,7 @@ public partial class MainWindow : Window
         {
             var lastFmItem = new MenuItem
             {
-                Header = $"View \"{lastFmInfo.TrackName}\" on Last.fm",
+                Header = Loc.Get("ViewLastFmTrack", lastFmInfo.TrackName),
                 Icon = new Image
                 {
                     Source = GetSiteImageSource("Resources/Images/lastfm.png"),
@@ -8174,13 +8178,13 @@ public partial class MainWindow : Window
         {
             var postToGlobeItem = new MenuItem
             {
-                Header = "Post to globe…",
+                Header = Loc.Get("PostToGlobeMenu"),
                 Icon = CreateMenuIcon("Resources/globe.ico"),
                 IsEnabled = globeState.CanShare
             };
             if (!globeState.CanShare)
             {
-                postToGlobeItem.ToolTip = "globe is unavailable right now.";
+                postToGlobeItem.ToolTip = Loc.Get("GlobeIsUnavailableRightNow");
             }
 
             postToGlobeItem.Click += (_, _) => ShowPostToGlobeDialog();
@@ -8191,7 +8195,7 @@ public partial class MainWindow : Window
 
         var settingsItem = new MenuItem
         {
-            Header = "Settings",
+            Header = Loc.Get("Settings"),
             Icon = CreateMenuIcon("Resources/settings.ico")
         };
         settingsItem.Click += (_, _) => ShowSettingsWindow();
@@ -8199,19 +8203,19 @@ public partial class MainWindow : Window
 
         var burnItem = new MenuItem
         {
-            Header = "Burn",
+            Header = Loc.Get("Burn"),
             Icon = CreateMenuIcon("Resources/burn.ico")
         };
         burnItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true);
         menu.Items.Add(burnItem);
-        var folderItem = new MenuItem { Header = "Burn folder…", Icon = CreateMenuIcon("Resources/burn.ico") };
+        var folderItem = new MenuItem { Header = Loc.Get("BurnFolder"), Icon = CreateMenuIcon("Resources/burn.ico") };
         folderItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true, folder: true);
         menu.Items.Add(folderItem);
         menu.Items.Add(new Separator());
 
         var aboutItem = new MenuItem
         {
-            Header = "About",
+            Header = Loc.Get("About"),
             Icon = CreateMenuIcon("Resources/Images/info.ico")
         };
         aboutItem.Click += (_, _) => ShowAboutWindow();
@@ -8318,9 +8322,9 @@ public partial class MainWindow : Window
                 $"users/{Uri.EscapeDataString(username)}?post={Uri.EscapeDataString(postResult.PostId)}");
             AppDialogWindow.ShowConfirmationWithLink(
                 this,
-                "Posted to globe",
-                "Your post is live on your globe profile.",
-                "View your post on globe",
+                Loc.Get("PostedToGlobe"),
+                Loc.Get("YourPostIsLiveOnYourGlobe"),
+                Loc.Get("ViewYourPostOnGlobe"),
                 postUri,
                 iconPath: "Resources/mail.ico");
             return;
@@ -8328,8 +8332,8 @@ public partial class MainWindow : Window
 
         AppDialogWindow.ShowConfirmationWithIcon(
             this,
-            "Posted to globe",
-            "Your post is live on your globe profile.",
+            Loc.Get("PostedToGlobe"),
+            Loc.Get("YourPostIsLiveOnYourGlobe"),
             "Resources/mail.ico");
     }
 
@@ -8436,7 +8440,7 @@ public partial class MainWindow : Window
 
         SetCompactChromeVisible(true);
         CollapseExpandedButton.Visibility = Visibility.Visible;
-        CollapseExpandedButton.ToolTip = "Close information";
+        CollapseExpandedButton.ToolTip = Loc.Get("CloseInformation");
         AlbumArtSurface.ToolTip = null;
         AlbumArtSurface.Cursor = Cursors.Arrow;
         AlbumArtSurface.IsHitTestVisible = false;
@@ -8650,11 +8654,11 @@ public partial class MainWindow : Window
         _musicInfoCompactArtworkBounds = Rect.Empty;
         _musicInfoWorkArea = Rect.Empty;
         CollapseExpandedButton.Visibility = Visibility.Collapsed;
-        CollapseExpandedButton.ToolTip = "Collapse";
+        CollapseExpandedButton.ToolTip = Loc.Get("Collapse");
         AlbumArtSurface.BeginAnimation(OpacityProperty, null);
         AlbumArtSurface.Opacity = 1;
         AlbumArtSurface.IsHitTestVisible = true;
-        AlbumArtSurface.ToolTip = Snapshot.CoverArt is not null ? "Expand" : null;
+        AlbumArtSurface.ToolTip = Snapshot.CoverArt is not null ? Loc.Get("Expand") : null;
         AlbumArtSurface.Cursor = Snapshot.CoverArt is not null ? Cursors.Hand : Cursors.Arrow;
         CompactBurnSlot.IsHitTestVisible = true;
         CompactBurnSlot.BeginAnimation(OpacityProperty, null);
@@ -8882,6 +8886,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        UpdateDownloadSettings();
         ResetScrobblingState();
         RefreshLastFmForSnapshot(Snapshot, force: true);
         UpdateScrobblingForSnapshot(Snapshot, force: true);
@@ -8962,8 +8967,8 @@ public partial class MainWindow : Window
                 ?? this;
             AppDialogWindow.ShowWarning(
                 owner,
-                "globe account unlinked",
-                "Your globe account is no longer linked.");
+                Loc.Get("GlobeAccountUnlinked"),
+                Loc.Get("YourGlobeAccountIsNoLongerLinked"));
         }, DispatcherPriority.Normal);
     }
 
@@ -8997,7 +9002,7 @@ public partial class MainWindow : Window
                 .OfType<Window>()
                 .FirstOrDefault(window => window.IsVisible && window.IsActive)
                 ?? this;
-            AppDialogWindow.ShowWarning(owner, "globe connection unavailable", e.Message);
+            AppDialogWindow.ShowWarning(owner, Loc.Get("GlobeConnectionUnavailable"), e.Message);
         }, DispatcherPriority.Normal);
     }
 
@@ -9075,9 +9080,9 @@ public partial class MainWindow : Window
                 .FirstOrDefault(window => window.IsVisible && window.IsActive)
                 ?? this;
             var message = string.IsNullOrWhiteSpace(e.Host)
-                ? "The scrobbling server refused your token. Connect again in Settings."
-                : $"{e.Host} refused your token. Connect again in Settings.";
-            AppDialogWindow.ShowWarning(owner, "Scrobbling server disconnected", message);
+                ? Loc.Get("TheScrobblingServerRefusedYourTokenConnect")
+                : Loc.Get("RefusedYourTokenConnectAgainInSettings", e.Host);
+            AppDialogWindow.ShowWarning(owner, Loc.Get("ScrobblingServerDisconnected"), message);
         }, DispatcherPriority.Normal);
     }
 
@@ -9111,7 +9116,7 @@ public partial class MainWindow : Window
                 .OfType<Window>()
                 .FirstOrDefault(window => window.IsVisible && window.IsActive)
                 ?? this;
-            AppDialogWindow.ShowWarning(owner, "Scrobbling server unavailable", e.Message);
+            AppDialogWindow.ShowWarning(owner, Loc.Get("ScrobblingServerUnavailable"), e.Message);
         }, DispatcherPriority.Normal);
     }
 
@@ -9177,7 +9182,7 @@ public partial class MainWindow : Window
 
         var settingsItem = new MenuItem
         {
-            Header = "Settings",
+            Header = Loc.Get("Settings"),
             Icon = CreateMenuIcon("Resources/settings.ico")
         };
         settingsItem.Click += (_, _) =>
@@ -9188,7 +9193,7 @@ public partial class MainWindow : Window
 
         var burnItem = new MenuItem
         {
-            Header = "Burn",
+            Header = Loc.Get("Burn"),
             Icon = CreateMenuIcon("Resources/burn.ico")
         };
         burnItem.Click += (_, _) =>
@@ -9198,14 +9203,14 @@ public partial class MainWindow : Window
 
         var exitItem = new MenuItem
         {
-            Header = "Exit",
+            Header = Loc.Get("Exit"),
             Icon = CreateMenuIcon("Resources/exit.ico")
         };
         exitItem.Click += (_, _) => ExitApplication();
 
         menu.Items.Add(settingsItem);
         menu.Items.Add(burnItem);
-        var folderItem = new MenuItem { Header = "Burn folder…", Icon = CreateMenuIcon("Resources/burn.ico") };
+        var folderItem = new MenuItem { Header = Loc.Get("BurnFolder"), Icon = CreateMenuIcon("Resources/burn.ico") };
         folderItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true, folder: true);
         menu.Items.Add(folderItem);
         menu.Items.Add(new Separator());
@@ -9334,7 +9339,7 @@ public partial class MainWindow : Window
     {
         var item = new MenuItem
         {
-            Header = useServiceName ? "Scrobble to Last.fm" : "Enable Scrobbling",
+            Header = useServiceName ? Loc.Get("ScrobbleToLastFm") : Loc.Get("EnableScrobbling"),
             IsCheckable = true,
             IsChecked = _settingsService.Settings.LastFm.ScrobblingEnabled
         };
@@ -9346,7 +9351,7 @@ public partial class MainWindow : Window
     {
         var item = new MenuItem
         {
-            Header = "Send plays to globe",
+            Header = Loc.Get("SendPlaysToGlobe"),
             IsCheckable = true,
             IsChecked = _settingsService.Settings.Social.SendPlaysToGlobe
         };
@@ -9363,7 +9368,7 @@ public partial class MainWindow : Window
         var nextEnabled = !connection.SendPlays;
         var item = new MenuItem
         {
-            Header = EscapeMenuHeader($"Send plays to {label}"),
+            Header = EscapeMenuHeader(Loc.Get("SendPlaysToServer", label)),
             IsCheckable = true,
             IsChecked = connection.SendPlays
         };
@@ -9385,7 +9390,7 @@ public partial class MainWindow : Window
     {
         return new MenuItem
         {
-            Header = EscapeMenuHeader($"Now Playing: {trackName}"),
+            Header = EscapeMenuHeader(Loc.Get("NowPlaying", trackName)),
             Focusable = false,
             IsTabStop = false,
             StaysOpenOnClick = true,
@@ -9397,7 +9402,7 @@ public partial class MainWindow : Window
     {
         var item = new MenuItem
         {
-            Header = $"{LastFmService.KeyRefusedMessage} Check it in Settings.",
+            Header = Loc.Get("CheckItInSettings", LastFmService.KeyRefusedMessage),
             Icon = new Image
             {
                 Source = GetSiteImageSource("Resources/Images/WarningIcon.png"),
@@ -9417,11 +9422,11 @@ public partial class MainWindow : Window
     {
         var waiting = _globeListenQueue.Count;
         var suffix = waiting > 0
-            ? $" ({waiting:N0} play{(waiting == 1 ? "" : "s")} waiting)"
+            ? " (" + Loc.Get("WaitingCount", waiting) + ")"
             : string.Empty;
         var item = new MenuItem
         {
-            Header = $"globe is offline{suffix}",
+            Header = Loc.Get("GlobeIsOffline", suffix),
             Icon = new Image
             {
                 Source = GetSiteImageSource("Resources/Images/WarningIcon.png"),
@@ -9440,11 +9445,11 @@ public partial class MainWindow : Window
         var label = FormatListenBrainzTrayLabel(connection, includeUserName);
         var waiting = connection.WaitingCount;
         var suffix = waiting > 0
-            ? $" ({waiting:N0} play{(waiting == 1 ? "" : "s")} waiting)"
+            ? " (" + Loc.Get("WaitingCount", waiting) + ")"
             : string.Empty;
         var item = new MenuItem
         {
-            Header = EscapeMenuHeader($"{label} is offline{suffix}"),
+            Header = EscapeMenuHeader(Loc.Get("ServiceOffline", label, suffix)),
             Icon = new Image
             {
                 Source = GetSiteImageSource("Resources/Images/WarningIcon.png"),
@@ -9461,7 +9466,7 @@ public partial class MainWindow : Window
         var username = _settingsService.Settings.LastFm.Username.Trim();
         var item = new MenuItem
         {
-            Header = "View your Last.fm Profile",
+            Header = Loc.Get("ViewYourLastFmProfile"),
             IsEnabled = !string.IsNullOrWhiteSpace(username)
         };
         item.Click += (_, _) =>
@@ -9482,7 +9487,7 @@ public partial class MainWindow : Window
             $"users/{Uri.EscapeDataString(profile.UsernameWithoutAt)}");
         var item = new MenuItem
         {
-            Header = "View your globe Profile"
+            Header = Loc.Get("ViewYourGlobeProfile")
         };
         item.Click += (_, _) =>
         {
@@ -9501,8 +9506,8 @@ public partial class MainWindow : Window
     {
         var profileUri = connection.ProfileUri!;
         var header = includeUserName && !string.IsNullOrWhiteSpace(connection.UserName)
-            ? $"View your ListenBrainz Profile ({connection.UserName})"
-            : "View your ListenBrainz Profile";
+            ? Loc.Get("ViewListenBrainzUser", connection.UserName)
+            : Loc.Get("ViewYourListenBrainzProfile");
         var item = new MenuItem
         {
             Header = EscapeMenuHeader(header)
@@ -9557,8 +9562,8 @@ public partial class MainWindow : Window
             ShowSettingsWindow();
             AppDialogWindow.ShowWarning(
                 _settingsWindow is { IsVisible: true } settingsWindow ? settingsWindow : this,
-                "Scrobbling needs more details",
-                "Scrobbling requires your Last.fm API secret and password. Add them in the Last.fm settings and save.");
+                Loc.Get("ScrobblingNeedsMoreDetails"),
+                Loc.Get("ScrobblingRequiresYourLastFmAPISecret"));
             return;
         }
 
@@ -9573,7 +9578,7 @@ public partial class MainWindow : Window
             {
                 AppDialogWindow.ShowWarning(
                     this,
-                    "Couldn't enable scrobbling",
+                    Loc.Get("ScrobblingEnableFailed"),
                     validation.Message);
                 return;
             }
@@ -9804,6 +9809,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        CloseDownloads();
         _windowHwndSource?.RemoveHook(WindowShellHook);
         _windowHwndSource = null;
         CompositionTarget.Rendering -= TimelineCompositionTarget_Rendering;
@@ -10245,7 +10251,7 @@ public partial class MainWindow : Window
 
         // Update fullscreen toggle path data & tooltip to exit fullscreen arrows
         FullscreenButtonPath.Data = Geometry.Parse("M 1,5 L 5,5 L 5,1 M 5,5 L 1,1 M 11,7 L 7,7 L 7,11 M 7,7 L 11,11");
-        FullscreenButton.ToolTip = "Exit Fullscreen";
+        FullscreenButton.ToolTip = Loc.Get("ExitFullscreen");
 
         // Remove immersion borders
         CancelCompactHoverLeaveTimer();
@@ -10319,7 +10325,7 @@ public partial class MainWindow : Window
         MinimizeButton.Visibility = Visibility.Visible;
         TopmostButton.Visibility = Visibility.Visible;
         FullscreenButtonPath.Data = Geometry.Parse("M 1,6 L 1,1 L 6,1 M 1,1 L 7,7 M 14,9 L 14,14 L 9,14 M 14,14 L 8,8");
-        FullscreenButton.ToolTip = "Fullscreen";
+        FullscreenButton.ToolTip = Loc.Get("Fullscreen");
 
         // Restore immersion borders
         PlayerCardBorder.Visibility = Visibility.Visible;
@@ -10406,7 +10412,7 @@ public partial class MainWindow : Window
         var art = PlayerMotion.Bounds(FullscreenArtBorder, FullscreenSurface);
         var details = PlayerMotion.Bounds(FullscreenDetails, FullscreenSurface);
         _isFullscreenLyrics = visible;
-        FullscreenPill.LyricsButton.ToolTip = visible ? "Hide lyrics" : "Lyrics";
+        FullscreenPill.LyricsButton.ToolTip = visible ? Loc.Get("HideLyrics") : Loc.Get("Lyrics");
         Grid.SetColumnSpan(FullscreenInfoPanel, visible ? 1 : 3);
         SetFullscreenArtSize();
         FullscreenLyricsPanel.IsHitTestVisible = visible;

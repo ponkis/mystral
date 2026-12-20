@@ -1,0 +1,66 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:views="clr-namespace:Mystral.Views"
+                    xmlns:controls="clr-namespace:Mystral.Controls"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml" />
+        <ResourceDictionary Source="../Resources/Images/Playback/PlaybackGlyphs.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+    <LinearGradientBrush x:Key="DownloadPanel" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F4F9FF" />
+        <GradientStop Color="#E1ECF8" Offset="1" />
+    </LinearGradientBrush>
+    <Style x:Key="MatchItem" TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Height" Value="{x:Static views:DownloadWindow.DownloadRowHeight}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Tile" CornerRadius="5" Background="#F8FBFE" BorderBrush="#DDE7F2" BorderThickness="1">
+                        <Border CornerRadius="4" BorderThickness="1" BorderBrush="White">
+                            <ContentPresenter />
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Tile" Property="Background" Value="{StaticResource DownloadPanel}" />
+                            <Setter TargetName="Tile" Property="BorderBrush" Value="#9CC9EE" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Tile" Property="BorderBrush" Value="#5BA5DD" />
+                            <Setter TargetName="Tile" Property="Background">
+                                <Setter.Value>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#EFF9FF" />
+                                        <GradientStop Color="#C7E7FF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Setter.Value>
+                            </Setter>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <DataTemplate x:Key="VideoRow">
+        <Grid Margin="7,4,10,4" Height="63">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="112" />
+                <ColumnDefinition />
+            </Grid.ColumnDefinitions>
+            <Grid Background="#172D44" ClipToBounds="True">
+                <Image Source="{StaticResource DownloadGlyph}" Width="28" Height="28" Opacity="0.7" />
+                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="3" Background="Black" Padding="3,0">
+                    <TextBlock Text="{Binding Video.Length}" FontSize="11" Foreground="White" FontWeight="SemiBold" />
+                </Border>
+            </Grid>
+            <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                <controls:MarqueeText Text="{Binding Video.Title}" FontSize="14" FontWeight="SemiBold" Foreground="#123D69" />
+                <controls:MarqueeText Text="{Binding Video.Channel}" Foreground="#246294" Margin="0,3,0,2" />
+                <controls:MarqueeText Text="{Binding Video.ViewLabel}" Foreground="#506379" FontSize="11.5" />
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
+</ResourceDictionary>

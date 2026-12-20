@@ -100,6 +100,8 @@ artist and album fields or omit the primary artist value.
 
 Under `Appearance`, choose an automatic artwork-based theme or a custom color. The `Transparency` slider adjusts the glass background across the player, lyrics, Music Information, artist photo preview, and burn editor; fullscreen and track notifications keep their default appearance. The experimental `Side window controls` option places the window controls in vertical rails beside the player.
 
+Under **Settings → Behavior → Language**, choose English, Spanish, French, Brazilian Portuguese or Simplified Chinese. Save and restart Mystral to apply the choice. Use **Open translations folder** to create personal UTF-8 language files or override bundled translations; omitted strings fall back to the bundled language or English. Song metadata and lyrics remain in their original language.
+
 ### Music information
 
 Open **More** while a track is playing and choose **Track information**,

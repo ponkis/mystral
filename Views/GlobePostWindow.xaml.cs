@@ -69,8 +69,8 @@ public sealed partial class GlobePostWindow : Window
         }
 
         AccountText.Text = profile is not null && !string.IsNullOrWhiteSpace(profile.DisplayUsername)
-            ? $"Posting as {profile.DisplayUsername}"
-            : "Posting to your globe profile";
+            ? Loc.Get("PostingAs", profile.DisplayUsername)
+            : Loc.Get("PostingToYourGlobeProfile");
 
         TrackTitleText.Text = _trackTitle;
         TrackTitleText.ToolTip = _trackTitle;
@@ -96,7 +96,7 @@ public sealed partial class GlobePostWindow : Window
         {
             _isLoadingConfig = true;
             VisibilityComboBox.IsEnabled = false;
-            ShowMutedStatus("Loading options...");
+            ShowMutedStatus(Loc.Get("LoadingOptions"));
             UpdateCaptionUi();
         }
 
@@ -185,7 +185,7 @@ public sealed partial class GlobePostWindow : Window
             _linkRevoked = true;
             VisibilityComboBox.IsEnabled = false;
             ShowError(string.IsNullOrWhiteSpace(ex.Message)
-                ? "Your globe account is no longer linked."
+                ? Loc.Get("YourGlobeAccountIsNoLongerLinked")
                 : ex.Message);
             UpdatePostButtonEnabled();
         }
@@ -204,7 +204,7 @@ public sealed partial class GlobePostWindow : Window
             {
                 VisibilityComboBox.IsEnabled = false;
                 ShowError(string.IsNullOrWhiteSpace(ex.Message)
-                    ? "globe couldn't load posting options right now."
+                    ? Loc.Get("GlobeCouldntLoadPostingOptionsRight")
                     : ex.Message);
             }
 
@@ -245,14 +245,14 @@ public sealed partial class GlobePostWindow : Window
         var normalizedLength = GetNormalizedLength(CaptionTextBox.Text);
         if (normalizedLength > config.MaxLength)
         {
-            ShowError($"Your message can be {config.MaxLength} characters at most.");
+            ShowError(Loc.Get("YourMessageCanBeCharactersAtMost", config.MaxLength));
             return;
         }
 
         var visibility = (VisibilityComboBox.SelectedItem as GlobePostVisibilityOption)?.Value;
         if (string.IsNullOrWhiteSpace(visibility))
         {
-            ShowError("Choose a privacy setting and try again.");
+            ShowError(Loc.Get("ChooseAPrivacySettingAndTryAgain"));
             return;
         }
 
@@ -282,7 +282,7 @@ public sealed partial class GlobePostWindow : Window
             _linkRevoked = true;
             SetPostingState(false);
             ShowError(string.IsNullOrWhiteSpace(ex.Message)
-                ? "Your globe account is no longer linked."
+                ? Loc.Get("YourGlobeAccountIsNoLongerLinked")
                 : ex.Message);
             UpdatePostButtonEnabled();
         }
@@ -297,7 +297,7 @@ public sealed partial class GlobePostWindow : Window
         {
             SetPostingState(false);
             ShowError(string.IsNullOrWhiteSpace(ex.Message)
-                ? "globe couldn't post this track right now. Please try again."
+                ? Loc.Get("GlobeCouldntPostThisTrackRight")
                 : ex.Message);
         }
     }
@@ -362,7 +362,7 @@ public sealed partial class GlobePostWindow : Window
         PostProgressBar.Visibility = isPosting ? Visibility.Visible : Visibility.Collapsed;
         if (isPosting)
         {
-            ShowMutedStatus("Posting to globe...");
+            ShowMutedStatus(Loc.Get("PostingToGlobe"));
         }
 
         UpdatePostButtonEnabled();

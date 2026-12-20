@@ -469,7 +469,7 @@ public sealed class MediaSessionService : IDisposable
     private async Task<MediaSnapshot> CreateSnapshotAsync(GlobalSystemMediaTransportControlsSession session)
     {
         var properties = await session.TryGetMediaPropertiesAsync();
-        var app = Clean(session.SourceAppUserModelId, "Media app");
+        var app = Clean(session.SourceAppUserModelId, Loc.Get("MediaApp"));
         var title = Clean(properties.Title, "Unknown track");
         var artist = AppleMusicMediaMetadata.ResolveArtist(
             properties.Artist,
@@ -516,7 +516,7 @@ public sealed class MediaSessionService : IDisposable
             Album: album,
             SourceApp: app,
             Description: description,
-            StatusText: isPlaying ? "Playing" : StatusToText(status),
+            StatusText: isPlaying ? Loc.Get("Playing") : StatusToText(status),
             Position: position,
             Duration: duration,
             IsPlaying: isPlaying,
@@ -775,10 +775,10 @@ public sealed class MediaSessionService : IDisposable
     {
         return status switch
         {
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => "Paused",
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped => "Stopped",
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed => "Closed",
-            _ => "Ready"
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => Loc.Get("Paused"),
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped => Loc.Get("Stopped"),
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus.Closed => Loc.Get("Closed"),
+            _ => Loc.Get("Ready")
         };
     }
 

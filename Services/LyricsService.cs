@@ -164,6 +164,16 @@ public sealed partial class LyricsService : IDisposable
         var diskCached = _assetCache?.TryGetJson<LyricsResult>(AssetCacheCategory.Lyrics, diskKey);
         if (diskCached is not null && IsPersistableLyricsResult(diskCached))
         {
+            // A cached track may have been fetched with a different UI language.
+            diskCached = diskCached with
+            {
+                Message = diskCached.Status switch
+                {
+                    LyricsStatus.Synced => Loc.Get("SyncedLyrics"),
+                    LyricsStatus.Plain => Loc.Get("UnsyncedLyrics"),
+                    _ => Loc.Get("InstrumentalTrack")
+                }
+            };
             lock (_cacheSync)
             {
                 _cache[cacheKey] = diskCached;

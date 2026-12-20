@@ -13,7 +13,7 @@ namespace Mystral.Services;
 public sealed class LastFmService : IDisposable
 {
     private const string BaseUrl = "https://ws.audioscrobbler.com/2.0/";
-    public const string KeyRefusedMessage = "Last.fm rejected your API key.";
+    public static string KeyRefusedMessage => Loc.Get("LastFmRejectedYourAPIKey");
 
     // Last.fm's errors for a key it will not serve: 10 is an invalid key, 26 a
     // suspended one.
@@ -69,12 +69,12 @@ public sealed class LastFmService : IDisposable
     {
         if (!credentials.HasViewerCredentials)
         {
-            return new LastFmValidationResult(false, "Fill in the Last.fm API key and username.");
+            return new LastFmValidationResult(false, Loc.Get("FillInTheLastFmAPIKey"));
         }
 
         if (credentials.ScrobblingEnabled && !credentials.HasScrobblingCredentials)
         {
-            return new LastFmValidationResult(false, "Scrobbling also needs the API secret and password.");
+            return new LastFmValidationResult(false, Loc.Get("ScrobblingAlsoNeedsTheAPISecretAnd"));
         }
 
         try
@@ -84,11 +84,11 @@ public sealed class LastFmService : IDisposable
                 var session = await GetSessionKeyAsync(credentials, forceRefresh: true, cancellationToken);
                 if (string.IsNullOrWhiteSpace(session))
                 {
-                    return new LastFmValidationResult(false, "Last.fm did not return a scrobbling session.");
+                    return new LastFmValidationResult(false, Loc.Get("LastFmDidNotReturnAScrobbling"));
                 }
 
                 ClearRefusal(credentials.ApiKey);
-                return new LastFmValidationResult(true, "Last.fm account and scrobbling verified.");
+                return new LastFmValidationResult(true, Loc.Get("LastFmAccountAndScrobblingVerified"));
             }
 
             var url = $"{BaseUrl}?method=user.getInfo" +
@@ -111,7 +111,7 @@ public sealed class LastFmService : IDisposable
                 return new LastFmValidationResult(false, KeyRefusedMessage);
             }
 
-            var message = TryGetLastFmErrorMessage(doc) ?? $"Last.fm rejected the credentials ({(int)response.StatusCode}).";
+            var message = TryGetLastFmErrorMessage(doc) ?? Loc.Get("LastFmRejectedTheCredentials", (int)response.StatusCode);
             return new LastFmValidationResult(false, message);
         }
         catch (OperationCanceledException)
@@ -124,7 +124,7 @@ public sealed class LastFmService : IDisposable
         }
         catch (Exception ex)
         {
-            return new LastFmValidationResult(false, $"Could not reach Last.fm: {ex.Message}");
+            return new LastFmValidationResult(false, Loc.Get("CouldNotReachLastFm", ex.Message));
         }
     }
 
@@ -430,7 +430,7 @@ public sealed class LastFmService : IDisposable
         var credentials = _settingsService.Settings.LastFm;
         if (!IsScrobblingEnabled)
         {
-            return LastFmSubmitResult.Failure("Scrobbling is disabled.");
+            return LastFmSubmitResult.Failure(Loc.Get("ScrobblingIsDisabled"));
         }
 
         if (IsKeyRefusedFor(credentials.ApiKey))
@@ -444,7 +444,7 @@ public sealed class LastFmService : IDisposable
             var parameters = CreateTrackParameters("track.updateNowPlaying", track, credentials.ApiKey, sessionKey);
             var result = await PostSignedAsync(parameters, credentials.ApiSecret, cancellationToken);
             return result.IsSuccess
-                ? LastFmSubmitResult.Success("Now playing sent to Last.fm.")
+                ? LastFmSubmitResult.Success(Loc.Get("NowPlayingSentToLastFm"))
                 : LastFmSubmitResult.Failure(result.Message);
         }
         catch (OperationCanceledException)
@@ -453,7 +453,7 @@ public sealed class LastFmService : IDisposable
         }
         catch (Exception ex)
         {
-            return LastFmSubmitResult.Failure(IsKeyRefusedFor(credentials.ApiKey) ? KeyRefusedMessage : $"Last.fm now playing failed: {ex.Message}");
+            return LastFmSubmitResult.Failure(IsKeyRefusedFor(credentials.ApiKey) ? KeyRefusedMessage : Loc.Get("LastFmNowPlayingFailed", ex.Message));
         }
     }
 
@@ -462,7 +462,7 @@ public sealed class LastFmService : IDisposable
         var credentials = _settingsService.Settings.LastFm;
         if (!IsScrobblingEnabled)
         {
-            return LastFmSubmitResult.Failure("Scrobbling is disabled.");
+            return LastFmSubmitResult.Failure(Loc.Get("ScrobblingIsDisabled"));
         }
 
         if (IsKeyRefusedFor(credentials.ApiKey))
@@ -477,7 +477,7 @@ public sealed class LastFmService : IDisposable
             parameters["timestamp"] = startedAt.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
             var result = await PostSignedAsync(parameters, credentials.ApiSecret, cancellationToken);
             return result.IsSuccess
-                ? LastFmSubmitResult.Success($"Scrobbled {track.ArtistName} - {track.TrackName}.")
+                ? LastFmSubmitResult.Success(Loc.Get("Scrobbled", track.ArtistName, track.TrackName))
                 : LastFmSubmitResult.Failure(result.Message);
         }
         catch (OperationCanceledException)
@@ -486,7 +486,7 @@ public sealed class LastFmService : IDisposable
         }
         catch (Exception ex)
         {
-            return LastFmSubmitResult.Failure(IsKeyRefusedFor(credentials.ApiKey) ? KeyRefusedMessage : $"Last.fm scrobble failed: {ex.Message}");
+            return LastFmSubmitResult.Failure(IsKeyRefusedFor(credentials.ApiKey) ? KeyRefusedMessage : Loc.Get("LastFmScrobbleFailed", ex.Message));
         }
     }
 
@@ -520,7 +520,7 @@ public sealed class LastFmService : IDisposable
 
         if (string.IsNullOrWhiteSpace(result.SessionKey))
         {
-            throw new InvalidOperationException("Last.fm did not return a session key.");
+            throw new InvalidOperationException(Loc.Get("LastFmDidNotReturnASession"));
         }
 
         _sessionKey = result.SessionKey;
@@ -555,7 +555,7 @@ public sealed class LastFmService : IDisposable
             return SignedPostResult.Failure(KeyRefusedMessage);
         }
 
-        var message = TryGetLastFmErrorMessage(doc) ?? $"Last.fm rejected the request ({(int)response.StatusCode}).";
+        var message = TryGetLastFmErrorMessage(doc) ?? Loc.Get("LastFmRejectedTheRequest", (int)response.StatusCode);
         return SignedPostResult.Failure(message);
     }
 

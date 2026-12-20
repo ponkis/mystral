@@ -19,8 +19,8 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     internal const string ProfileCacheCredentialKey = "globe.profile-cache.v1";
     internal const string LinkAckPendingCredentialKey = "globe.link-ack-pending.v1";
     internal const int MaximumCachedAvatarBytes = 2 * 1024 * 1024;
-    internal const string OfflineMessage =
-        "globe might be offline. Mystral kept your account and will check again automatically. Sharing is disabled until the connection returns.";
+    internal static string OfflineMessage =>
+        Loc.Get("GlobeMightBeOfflineMystralKeptYour");
 
     private readonly GlobeApiClient _apiClient;
     private readonly ISecureCredentialStore _credentialStore;
@@ -296,7 +296,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(openApprovalPage);
         if (!await _linkGate.WaitAsync(0, cancellationToken))
         {
-            throw new InvalidOperationException("A globe linking attempt is already in progress.");
+            throw new InvalidOperationException(Loc.Get("AGlobeLinkingAttemptIsAlreadyIn"));
         }
 
         try
@@ -304,7 +304,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             if (HasStoredToken)
             {
                 throw new InvalidOperationException(
-                    "Unlink your current globe account before linking another one.");
+                    Loc.Get("UnlinkYourCurrentGlobeAccountBeforeLinking"));
             }
 
             PublishState(new GlobeConnectionState(GlobeConnectionStatus.Linking));
@@ -349,7 +349,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                     catch (Exception ex)
                     {
                         throw new GlobeApiException(
-                            "Mystral couldn't safely store the new account link. Please try again.",
+                            Loc.Get("MystralCouldntSafelyStoreTheNew"),
                             innerException: ex);
                     }
 
@@ -368,7 +368,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                     {
                         MarkAcknowledgementPending(claim.Profile);
                         throw new GlobeUnavailableException(
-                            "Mystral couldn't finish linking right now. It will keep trying automatically.",
+                            Loc.Get("MystralCouldntFinishLinkingRightNow"),
                             ex);
                     }
 
@@ -386,7 +386,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                             string.Empty,
                             notifyRevoked: false);
                         throw new GlobeApiException(
-                            "Mystral couldn't finish linking your account. Please try again.",
+                            Loc.Get("MystralCouldntFinishLinkingYourAccount"),
                             innerException: ex);
                     }
                     catch (Exception ex) when (!IsServerUnavailable(ex)
@@ -397,7 +397,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                             string.Empty,
                             notifyRevoked: false);
                         throw new GlobeApiException(
-                            "Mystral couldn't finish linking your account. Please try again.",
+                            Loc.Get("MystralCouldntFinishLinkingYourAccount"),
                             innerException: ex);
                     }
 
@@ -416,7 +416,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
 
                         MarkAcknowledgementPending(claim.Profile);
                         throw new GlobeUnavailableException(
-                            "Mystral couldn't finish linking right now. It will keep trying automatically.");
+                            Loc.Get("MystralCouldntFinishLinkingRightNow"));
                     }
 
                     CompleteLinkAcknowledgement();
@@ -430,7 +430,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                 {
                     throw new GlobeLinkCancelledException(
                         string.IsNullOrWhiteSpace(claim.Message)
-                            ? "The globe account link was canceled."
+                            ? Loc.Get("TheGlobeAccountLinkWasCanceled")
                             : claim.Message);
                 }
 
@@ -438,7 +438,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                 {
                     throw new GlobeLinkExpiredException(
                         string.IsNullOrWhiteSpace(claim.Message)
-                            ? "The globe link request expired. Start again from Mystral."
+                            ? Loc.Get("TheGlobeLinkRequestExpiredStartAgain")
                             : claim.Message);
                 }
 
@@ -453,7 +453,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                     cancellationToken);
             }
 
-            throw new GlobeLinkExpiredException("The globe link request expired. Start again from Mystral.");
+            throw new GlobeLinkExpiredException(Loc.Get("TheGlobeLinkRequestExpiredStartAgain"));
         }
         catch (OperationCanceledException)
         {
@@ -484,7 +484,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             }
 
             throw new GlobeApiException(
-                "Mystral couldn't finish linking your account. Please try again.",
+                Loc.Get("MystralCouldntFinishLinkingYourAccount"),
                 innerException: ex);
         }
         catch (GlobeApiException ex) when (HasStoredToken && !IsServerUnavailable(ex))
@@ -494,7 +494,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                 string.Empty,
                 notifyRevoked: false);
             throw new GlobeApiException(
-                "Mystral couldn't finish linking your account. Please try again.",
+                Loc.Get("MystralCouldntFinishLinkingYourAccount"),
                 innerException: ex);
         }
         catch (Exception ex)
@@ -1415,7 +1415,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             RaiseLinkRevoked(new GlobeLinkRevokedEventArgs(
                 source,
                 string.IsNullOrWhiteSpace(message)
-                    ? "Your globe account is no longer linked."
+                    ? Loc.Get("YourGlobeAccountIsNoLongerLinked")
                     : message));
         }
 
@@ -1539,7 +1539,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         PublishState(new GlobeConnectionState(
             GlobeConnectionStatus.Offline,
             profile ?? _profileCache?.Profile,
-            ErrorMessage: "Mystral is finishing your globe account link and will keep trying automatically."));
+            ErrorMessage: Loc.Get("MystralIsFinishingYourGlobeAccountLink")));
     }
 
     private void CompleteLinkAcknowledgement()
@@ -1885,7 +1885,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         if (error is not null)
         {
             throw new GlobeApiException(
-                "Mystral couldn't finish unlinking your account. Please try again.",
+                Loc.Get("MystralCouldntFinishUnlinkingYourAccount"),
                 innerException: error);
         }
     }

@@ -371,10 +371,10 @@ public static class MediaSourceFilter
         var allowed = MediaSourceSettings.NormalizeAllowedApps(settings.AllowedApps);
         return allowed.Count switch
         {
-            0 => "Select an app in Settings to start listening",
-            1 => $"Start playback in {allowed[0].DisplayName}",
-            2 => $"Start playback in {allowed[0].DisplayName} or {allowed[1].DisplayName}",
-            _ => $"Start playback in one of {allowed.Count} selected apps"
+            0 => Loc.Get("SelectAnAppInSettingsToStart"),
+            1 => Loc.Get("StartPlaybackIn", allowed[0].DisplayName),
+            2 => Loc.Get("StartPlaybackInOr", allowed[0].DisplayName, allowed[1].DisplayName),
+            _ => Loc.Get("StartPlaybackInOneOfSelectedApps", allowed.Count)
         };
     }
 

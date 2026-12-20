@@ -1,13 +1,14 @@
 <Window x:Class="Mystral.Views.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:Mystral"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Mystral.Controls"
         xmlns:gif="https://github.com/XamlAnimatedGif/XamlAnimatedGif"
-        Title="Settings"
+        Title="{loc:Translate Settings}"
         Icon="pack://siteoforigin:,,,/Resources/settings.ico"
-        Width="520"
+        Width="600"
         Height="430"
-        MinWidth="520"
+        MinWidth="600"
         MinHeight="430"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
@@ -83,7 +84,7 @@
             </Style>
 
             <ContextMenu x:Key="HistoryItemContextMenu">
-                <MenuItem Header="Remove" Click="RemoveHistoryItem_Click">
+                <MenuItem Header="{loc:Translate Remove}" Click="RemoveHistoryItem_Click">
                     <MenuItem.Icon>
                         <Image Width="16"
                                Height="16"
@@ -94,7 +95,7 @@
             </ContextMenu>
 
             <ContextMenu x:Key="SourceAppItemContextMenu">
-                <MenuItem Header="Remove" Click="RemoveSourceAppItem_Click">
+                <MenuItem Header="{loc:Translate Remove}" Click="RemoveSourceAppItem_Click">
                     <MenuItem.Icon>
                         <Image Width="16"
                                Height="16"
@@ -109,7 +110,7 @@
 
     <Grid Margin="7">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="92" />
+            <ColumnDefinition Width="125" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
@@ -118,14 +119,15 @@
                  ItemContainerStyle="{StaticResource CategoryListBoxItemStyle}"
                  SelectionChanged="CategoriesListBox_SelectionChanged">
             <ListBoxItem x:Name="LastFmCategoryItem" Height="28" Content="Last.fm" />
-            <ListBoxItem x:Name="ScrobblingCategoryItem" Height="28" Content="Scrobbling" />
+            <ListBoxItem x:Name="ScrobblingCategoryItem" Height="28" Content="{loc:Translate Scrobbling}" />
             <ListBoxItem x:Name="DiscordCategoryItem" Height="28" Content="Discord" />
-            <ListBoxItem x:Name="SourcesCategoryItem" Height="28" Content="Sources" />
-            <ListBoxItem x:Name="BehaviorCategoryItem" Height="28" Content="Behavior" />
-            <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="Appearance" />
-            <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="Social" />
-            <ListBoxItem x:Name="CacheCategoryItem" Height="28" Content="Cache" />
-            <ListBoxItem x:Name="HistoryCategoryItem" Height="28" Content="History" />
+            <ListBoxItem x:Name="SourcesCategoryItem" Height="28" Content="{loc:Translate Sources}" />
+            <ListBoxItem x:Name="BehaviorCategoryItem" Height="28" Content="{loc:Translate Behavior}" />
+            <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="{loc:Translate Appearance}" />
+            <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="{loc:Translate Social}" />
+            <ListBoxItem x:Name="CacheCategoryItem" Height="28" Content="{loc:Translate Cache}" />
+            <ListBoxItem x:Name="DownloadsCategoryItem" Height="28" Content="{loc:Translate Downloads}" />
+            <ListBoxItem x:Name="HistoryCategoryItem" Height="28" Content="{loc:Translate History}" />
         </ListBox>
 
         <Grid Grid.Column="1"
@@ -147,7 +149,7 @@
                 <TextBlock x:Name="SettingsTitleText"
                            FontWeight="Bold"
                            Foreground="#111111"
-                           Text="Settings" />
+                           Text="{loc:Translate Settings}" />
             </StackPanel>
 
             <!-- The sections scroll when they're taller than the window. -->
@@ -162,21 +164,21 @@
                     <TextBlock Margin="0,5,0,12"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Configure credentials used by Last.fm-dependent options." />
+                               Text="{loc:Translate ConfigureCredentialsUsedByLastFmDependent}" />
 
                     <CheckBox x:Name="EnableLastFmCheckBox"
                               Margin="0,0,0,12"
-                              Content="Enable Last.fm integration"
+                              Content="{loc:Translate EnableLastFmIntegration}"
                               Click="SettingsControl_Changed" />
 
-                    <TextBlock Text="API key" IsEnabled="{Binding IsChecked, ElementName=EnableLastFmCheckBox}" />
+                    <TextBlock Text="{loc:Translate APIKey}" IsEnabled="{Binding IsChecked, ElementName=EnableLastFmCheckBox}" />
                     <TextBox x:Name="ApiKeyBox"
                              Margin="0,4,0,10"
                              Style="{StaticResource SettingTextBoxStyle}"
                              TextChanged="SettingsControl_Changed"
                              IsEnabled="{Binding IsChecked, ElementName=EnableLastFmCheckBox}" />
 
-                    <TextBlock Text="Username" IsEnabled="{Binding IsChecked, ElementName=EnableLastFmCheckBox}" />
+                    <TextBlock Text="{loc:Translate Username}" IsEnabled="{Binding IsChecked, ElementName=EnableLastFmCheckBox}" />
                     <TextBox x:Name="UsernameBox"
                              Margin="0,4,0,10"
                              Style="{StaticResource SettingTextBoxStyle}"
@@ -185,18 +187,18 @@
 
                     <CheckBox x:Name="ScrobbleCheckBox"
                               Margin="0,2,0,10"
-                              Content="Scrobble playback to Last.fm"
-                              ToolTip="Scrobbling signs requests against your account, so it also needs the API secret and password below."
+                              Content="{loc:Translate ScrobblePlaybackToLastFm}"
+                              ToolTip="{loc:Translate ScrobblingCredentialsHint}"
                               Click="SettingsControl_Changed"
                               IsEnabled="{Binding IsChecked, ElementName=EnableLastFmCheckBox}" />
 
-                    <TextBlock x:Name="ApiSecretLabel" Text="API secret (scrobbling only)" />
+                    <TextBlock x:Name="ApiSecretLabel" Text="{loc:Translate APISecretScrobblingOnly}" />
                     <TextBox x:Name="ApiSecretBox"
                              Margin="0,4,0,10"
                              Style="{StaticResource SettingTextBoxStyle}"
                              TextChanged="SettingsControl_Changed" />
 
-                    <TextBlock x:Name="PasswordLabel" Text="Password (scrobbling only)" />
+                    <TextBlock x:Name="PasswordLabel" Text="{loc:Translate PasswordScrobblingOnly}" />
                     <PasswordBox x:Name="PasswordBox"
                                  Margin="0,4,0,10"
                                  Style="{StaticResource SettingPasswordBoxStyle}"
@@ -223,33 +225,33 @@
                 <StackPanel x:Name="SourcesPanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold"
-                               Text="Listening source" />
+                               Text="{loc:Translate ListeningSource}" />
                     <TextBlock Margin="0,5,0,10"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Follow any active media app, or lock Mystral to specific apps." />
+                               Text="{loc:Translate FollowAnyActiveMediaAppOrLock}" />
 
                     <RadioButton x:Name="ListenToAllAppsRadio"
                                  GroupName="MediaSourceMode"
-                                 Content="All apps (default)"
+                                 Content="{loc:Translate AllAppsDefault}"
                                  Click="MediaSourceMode_Changed" />
                     <RadioButton x:Name="LockToSelectedAppsRadio"
                                  Margin="0,5,0,10"
                                  GroupName="MediaSourceMode"
-                                 Content="Only selected apps"
+                                 Content="{loc:Translate OnlySelectedApps}"
                                  Click="MediaSourceMode_Changed" />
 
                     <Grid Margin="0,0,0,6">
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Left">
                             <Button x:Name="RefreshSourcesButton"
-                                    Content="Refresh"
-                                    Width="64"
+                                    Content="{loc:Translate Refresh}"
+                                    MinWidth="72"
                                     Height="22"
                                     IsEnabled="{Binding IsChecked, ElementName=LockToSelectedAppsRadio}"
                                     Click="RefreshSourcesButton_Click" />
                             <Button x:Name="AddSourceAppButton"
-                                    Content="Add app..."
+                                    Content="{loc:Translate AddApp}"
                                     MinWidth="74"
                                     Height="22"
                                     Margin="6,0,0,0"
@@ -326,10 +328,9 @@
                                                VerticalAlignment="Center"
                                                Source="{Binding Icon}"
                                                RenderOptions.BitmapScalingMode="HighQuality" />
-                                        <TextBlock Grid.Column="2"
+                                        <controls:MarqueeText Grid.Column="2"
                                                    VerticalAlignment="Center"
                                                    Foreground="#111111"
-                                                   TextTrimming="CharacterEllipsis"
                                                    Text="{Binding DisplayName}" />
                                         <TextBlock Grid.Column="3"
                                                    Margin="8,0,2,0"
@@ -351,7 +352,7 @@
                                    Foreground="#777777"
                                    IsHitTestVisible="False"
                                    Visibility="Collapsed"
-                                   Text="No active media or audio apps found. Start playing something and click Refresh, or use Add app..." />
+                                   Text="{loc:Translate NoActiveMediaOrAudioAppsFound}" />
                     </Grid>
 
                     <Grid Margin="0,8,0,0">
@@ -374,70 +375,81 @@
 
                 <StackPanel x:Name="BehaviorPanel"
                              Visibility="Collapsed">
-                    <TextBlock FontWeight="Bold" Text="Behavior" />
+                    <TextBlock FontWeight="Bold" Text="{loc:Translate Behavior}" />
+                    <Label Target="{Binding ElementName=LanguageComboBox}" Padding="0" Margin="0,12,0,4"
+                           Content="{loc:Translate Language}" />
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox x:Name="LanguageComboBox" Width="200" Height="23"
+                                  DisplayMemberPath="Name" SelectedValuePath="Code"
+                                  SelectionChanged="SettingsControl_Changed" />
+                        <Button Margin="8,0,0,0" Padding="8,0" Content="{loc:Translate OpenTranslations}"
+                                Click="OpenTranslations_Click" />
+                    </StackPanel>
+                    <TextBlock Margin="0,4,0,0" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate LanguageRestart}" />
                     <CheckBox x:Name="CloseToTrayCheckBox"
                               Margin="0,12,0,0"
-                              Content="Show in tray when closing"
+                              Content="{loc:Translate ShowInTrayWhenClosing}"
                               Click="SettingsControl_Changed" />
                     <CheckBox x:Name="EnableNotificationsCheckBox"
                               Margin="0,8,0,0"
-                              Content="Enable notifications"
+                              Content="{loc:Translate EnableNotifications}"
                               Click="SettingsControl_Changed" />
                     <CheckBox x:Name="StartWithWindowsCheckBox"
                               Margin="0,8,0,0"
-                              Content="Start Mystral with Windows"
+                              Content="{loc:Translate StartMystralWithWindows}"
                               Click="SettingsControl_Changed" />
                     <CheckBox x:Name="StartWithWindowsInTrayCheckBox"
                               Margin="18,6,0,0"
-                              Content="Start in tray"
-                              ToolTip="Launch Mystral silently in the system tray when Windows starts."
+                              Content="{loc:Translate StartInTray}"
+                              ToolTip="{loc:Translate LaunchMystralSilentlyInTheSystemTray}"
                               IsEnabled="{Binding IsChecked, ElementName=StartWithWindowsCheckBox}"
                               Click="SettingsControl_Changed" />
                     <CheckBox x:Name="CheckForUpdatesOnStartupCheckBox"
                               Margin="0,8,0,0"
-                              Content="Check for updates on startup"
+                              Content="{loc:Translate CheckForUpdatesOnStartup}"
                               Click="SettingsControl_Changed" />
                     <CheckBox x:Name="PreferOnlineCoverArtCheckBox"
                               Margin="0,8,0,0"
-                              Content="Prefer online cover art"
-                              ToolTip="Show the album's cover from MusicBrainz or iTunes instead of the one the media app provides. Keeps the app's cover unless the same artist and album are found."
+                              Content="{loc:Translate PreferOnlineCoverArt}"
+                              ToolTip="{loc:Translate ShowTheAlbumSCoverFromMusicBrainz}"
                               Click="SettingsControl_Changed" />
 
                     <TextBlock Margin="0,16,0,0"
                                FontWeight="Bold"
-                               Text="Lyrics" />
+                               Text="{loc:Translate Lyrics}" />
                     <TextBlock Margin="0,7,0,4"
-                               Text="Lyrics provider" />
+                               Text="{loc:Translate LyricsProvider}" />
                     <ComboBox x:Name="PlayerLyricsProviderComboBox"
                               Width="245"
                               Height="23"
                               HorizontalAlignment="Left"
                               SelectionChanged="SettingsControl_Changed">
-                        <ComboBoxItem Content="Auto (default)" />
+                        <ComboBoxItem Content="{loc:Translate AutoDefault}" />
                         <ComboBoxItem Content="LyricsPlus (Apple Music)" />
                         <ComboBoxItem Content="LRCLIB" />
                     </ComboBox>
                     <TextBlock Margin="0,5,0,0"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Auto selects the best match—LyricsPlus (Apple Music) first for word-timed and multi-singer lyrics, falling back to LRCLIB." />
+                               Text="{loc:Translate AutoSelectsTheBestMatchLyricsPlusApple}" />
 
                     <TextBlock Margin="0,12,0,4"
-                               Text="Default lyric timing offset" />
+                               Text="{loc:Translate DefaultLyricTimingOffset}" />
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="DefaultLyricOffsetDecreaseButton"
                                 Width="24"
                                 Height="23"
                                 Margin="0,0,4,0"
                                 Content="−"
-                                ToolTip="Advance default lyrics by 0.25s"
+                                ToolTip="{loc:Translate AdvanceDefaultLyricsBy025s}"
                                 Click="DefaultLyricOffsetDecreaseButton_Click" />
                         <TextBox x:Name="DefaultLyricOffsetBox"
                                  Width="84"
                                  Height="23"
                                  HorizontalContentAlignment="Center"
                                  Style="{StaticResource SettingTextBoxStyle}"
-                                 ToolTip="Global default offset in seconds (e.g. -0.50s or +1.00s)"
+                                 ToolTip="{loc:Translate GlobalDefaultOffsetInSecondsEG}"
                                  TextChanged="DefaultLyricOffsetBox_TextChanged"
                                  LostFocus="DefaultLyricOffsetBox_LostFocus" />
                         <Button x:Name="DefaultLyricOffsetIncreaseButton"
@@ -445,37 +457,37 @@
                                 Height="23"
                                 Margin="4,0,0,0"
                                 Content="+"
-                                ToolTip="Delay default lyrics by 0.25s"
+                                ToolTip="{loc:Translate DelayDefaultLyricsBy025s}"
                                 Click="DefaultLyricOffsetIncreaseButton_Click" />
                         <Button x:Name="DefaultLyricOffsetResetButton"
                                 MinWidth="56"
                                 Height="23"
                                 Margin="8,0,0,0"
-                                Content="Reset"
+                                Content="{loc:Translate Reset}"
                                 Click="DefaultLyricOffsetResetButton_Click" />
                     </StackPanel>
                     <TextBlock Margin="0,5,0,0"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Applied to every song, plus any per-track hover adjustment. Positive delays lyrics; negative moves them earlier." />
+                               Text="{loc:Translate AppliedToEverySongPlusAnyPer}" />
 
                     <CheckBox x:Name="ShowLyricOffsetOverlayCheckBox"
                               Margin="0,10,0,0"
-                              Content="Show lyric timing offset on hover"
-                              ToolTip="Show a floating offset control when hovering synced lyrics and remember per-track timing offsets."
+                              Content="{loc:Translate ShowLyricTimingOffsetOnHover}"
+                              ToolTip="{loc:Translate ShowAFloatingOffsetControlWhenHovering}"
                               Click="SettingsControl_Changed" />
 
                     <TextBlock Margin="0,16,0,0"
                                FontWeight="Bold"
-                               Text="Burn lyrics" />
+                               Text="{loc:Translate BurnLyrics}" />
                     <TextBlock Margin="0,7,0,4"
-                               Text="Lyrics provider" />
+                               Text="{loc:Translate LyricsProvider}" />
                     <ComboBox x:Name="BurnLyricsProviderComboBox"
                               Width="245"
                               Height="23"
                               HorizontalAlignment="Left"
                               SelectionChanged="SettingsControl_Changed">
-                        <ComboBoxItem Content="Auto (MusicBrainz + best lyrics)" />
+                        <ComboBoxItem Content="{loc:Translate AutoMusicBrainzBestLyrics}" />
                         <ComboBoxItem Content="MusicBrainz + LyricsPlus (Apple Music)" />
                         <ComboBoxItem Content="MusicBrainz + LRCLIB" />
                         <ComboBoxItem Content="LyricsPlus (Apple Music)" />
@@ -484,141 +496,48 @@
                     <TextBlock Margin="0,6,0,0"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="MusicBrainz options look up official song details first before fetching lyrics. Direct options search using exactly what's typed in the burn editor." />
+                               Text="{loc:Translate MusicBrainzOptionsLookUpOfficialSongDetails}" />
                 </StackPanel>
 
                 <StackPanel x:Name="AppearancePanel"
                             Visibility="Collapsed">
-                    <TextBlock FontWeight="Bold"
-                               Text="Appearance" />
-                    <TextBlock Margin="0,5,0,12"
-                               Foreground="#555555"
-                               TextWrapping="Wrap"
-                               Text="Customize the player's color and glass transparency." />
-
-                    <TextBlock Text="Theme" />
-                    <ComboBox x:Name="PlayerThemeComboBox"
-                              Width="245"
-                              Height="23"
-                              Margin="0,4,0,0"
-                              HorizontalAlignment="Left"
-                              SelectionChanged="PlayerThemeComboBox_SelectionChanged">
-                        <ComboBoxItem Content="Automatic" />
-                        <ComboBoxItem Content="Custom color..." />
-                    </ComboBox>
-
-                    <StackPanel Margin="0,12,0,0"
-                                Orientation="Horizontal">
-                        <Border Width="24"
-                                Height="24"
-                                BorderBrush="#7F7F7F"
-                                BorderThickness="1"
-                                CornerRadius="2">
-                            <Border x:Name="PlayerThemeColorSwatch"
-                                    Margin="2"
-                                    Background="#4A5258"
-                                    CornerRadius="1" />
-                        </Border>
-                        <TextBlock x:Name="PlayerThemeColorText"
-                                   Width="112"
-                                   Margin="8,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="#333333"
-                                   Text="#4A5258" />
-                        <Button x:Name="ChoosePlayerThemeColorButton"
-                                Width="104"
-                                Height="23"
-                                Content="Choose color..."
-                                Click="ChoosePlayerThemeColorButton_Click" />
-                    </StackPanel>
+                    <controls:ThemeEditor x:Name="PlayerTheme" />
 
                     <CheckBox x:Name="TintPlaybackControlsCheckBox"
                               Margin="0,14,0,0"
-                              Content="Tint playback controls"
+                              Content="{loc:Translate TintPlaybackControls}"
                               Click="TintPlaybackControlsCheckBox_Click" />
                     <TextBlock Margin="0,4,0,0" Foreground="#555555" TextWrapping="Wrap"
-                               Text="Match the buttons and sliders to the artwork or custom theme color." />
-
-                    <Grid Width="245"
-                          Margin="0,18,0,0"
-                          HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Transparency" />
-                        <TextBlock x:Name="GlassTransparencyValueText"
-                                   Grid.Column="1"
-                                   Foreground="#333333"
-                                   Text="50%" />
-                    </Grid>
-                    <Slider x:Name="GlassTransparencySlider"
-                            Width="245"
-                            Margin="0,4,0,0"
-                            HorizontalAlignment="Left"
-                            Minimum="0"
-                            Maximum="100"
-                            SmallChange="1"
-                            LargeChange="10"
-                            TickFrequency="10"
-                            TickPlacement="BottomRight"
-                            IsSnapToTickEnabled="False"
-                            IsMoveToPointEnabled="True"
-                            Value="50"
-                            ValueChanged="GlassTransparencySlider_ValueChanged" />
-                    <Grid Width="245"
-                          Margin="0,2,0,0"
-                          HorizontalAlignment="Left">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
-                                   FontSize="11"
-                                   Foreground="#666666"
-                                   Text="Solid" />
-                        <TextBlock Grid.Column="1"
-                                   FontSize="11"
-                                   HorizontalAlignment="Center">
-                            <Hyperlink x:Name="ResetGlassTransparencyLink"
-                                       Click="ResetGlassTransparencyLink_Click">Default</Hyperlink>
-                        </TextBlock>
-                        <TextBlock Grid.Column="2"
-                                   HorizontalAlignment="Right"
-                                   FontSize="11"
-                                   Foreground="#666666"
-                                   Text="Transparent" />
-                    </Grid>
+                               Text="{loc:Translate MatchTheButtonsAndSlidersToThe}" />
 
                     <TextBlock Margin="0,18,0,0"
                                FontWeight="Bold"
-                               Text="Experimental" />
+                               Text="{loc:Translate Experimental}" />
                     <CheckBox x:Name="SideActionButtonsCheckBox"
                               Margin="0,8,0,0"
-                              Content="Side window controls"
+                              Content="{loc:Translate SideWindowControls}"
                               Click="SettingsControl_Changed" />
                     <TextBlock Margin="0,5,0,0"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Place the window buttons on either side of the media card in compact and lyrics views." />
+                               Text="{loc:Translate PlaceTheWindowButtonsOnEitherSide}" />
                 </StackPanel>
 
                 <StackPanel x:Name="SocialPanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold"
-                               Text="Link to globe" />
+                               Text="{loc:Translate LinkToGlobe}" />
                     <TextBlock Margin="0,5,0,10"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Link your globe account to share your burned CDs with the world." />
+                               Text="{loc:Translate LinkYourGlobeAccountToShareYour}" />
 
                     <Border Height="103"
                             BorderBrush="#A8A8A8"
                             BorderThickness="1"
                             Background="White"
                             Cursor="Hand"
-                            ToolTip="Visit chat.ponkis.xyz"
+                            ToolTip="{loc:Translate VisitChatPonkisXyz}"
                             MouseLeftButtonUp="SocialAd_MouseLeftButtonUp">
                         <Image Stretch="Uniform"
                                gif:AnimationBehavior.SourceUri="pack://siteoforigin:,,,/Resources/Images/ad.gif"
@@ -629,13 +548,13 @@
 
                     <CheckBox x:Name="AutomaticallyShareBurnsCheckBox"
                               Margin="0,8,0,0"
-                              Content="Automatically share burned CDs to globe"
+                              Content="{loc:Translate AutomaticallyShareBurnedCDsToGlobe}"
                               Click="SettingsControl_Changed" />
 
                     <CheckBox x:Name="SendPlaysToGlobeCheckBox"
                               Margin="0,6,0,0"
-                              Content="Send what I play to globe"
-                              ToolTip="Your plays go to your listening history on globe, with or without Last.fm."
+                              Content="{loc:Translate SendWhatIPlayToGlobe}"
+                              ToolTip="{loc:Translate YourPlaysGoToYourListeningHistory}"
                               Click="SendPlaysToGlobeCheckBox_Click" />
 
                     <Grid Height="112"
@@ -662,31 +581,28 @@
                                     <TextBlock FontSize="18"
                                                FontWeight="SemiBold"
                                                Foreground="#111111"
-                                               Text="Not signed in" />
+                                               Text="{loc:Translate NotSignedIn}" />
                                     <TextBlock Margin="0,1,0,0"
                                                Foreground="#666666"
-                                               Text="No account linked" />
+                                               Text="{loc:Translate NoAccountLinked}" />
                                     <TextBlock Margin="0,12,0,0">
-                                        <Hyperlink Click="LinkSocialAccount_Click">link your account</Hyperlink>
+                                        <Hyperlink Click="LinkSocialAccount_Click"><Run Text="{loc:Translate LinkYourAccount}" /></Hyperlink>
                                     </TextBlock>
                                 </StackPanel>
 
                                 <StackPanel x:Name="LinkedSocialProfilePanel"
                                             Visibility="Collapsed">
-                                    <TextBlock x:Name="SocialUsernameText"
-                                               Foreground="#666666"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="SocialDisplayNameText"
+                                    <controls:MarqueeText x:Name="SocialUsernameText"
+                                               Foreground="#666666" />
+                                    <controls:MarqueeText x:Name="SocialDisplayNameText"
                                                Margin="0,0,0,1"
                                                FontSize="20"
-                                               Foreground="#111111"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="SocialCdCountText"
-                                               Foreground="#666666"
-                                               TextTrimming="CharacterEllipsis" />
+                                               Foreground="#111111" />
+                                    <controls:MarqueeText x:Name="SocialCdCountText"
+                                               Foreground="#666666" />
                                     <TextBlock Margin="0,10,0,0">
                                         <Hyperlink x:Name="UnlinkSocialAccountLink"
-                                                   Click="UnlinkSocialAccount_Click">unlink your account</Hyperlink>
+                                                   Click="UnlinkSocialAccount_Click"><Run Text="{loc:Translate UnlinkYourAccount}" /></Hyperlink>
                                     </TextBlock>
                                 </StackPanel>
                             </Grid>
@@ -700,7 +616,7 @@
                                        HorizontalAlignment="Center"
                                        FontSize="18"
                                        Foreground="#777777"
-                                       Text="Signing in..." />
+                                       Text="{loc:Translate SigningIn}" />
                             <Canvas Width="48"
                                     Height="36"
                                     Margin="0,12,0,0"
@@ -720,24 +636,95 @@
                     </Grid>
                 </StackPanel>
 
+                <StackPanel x:Name="DownloadsPanel" Visibility="Collapsed">
+                    <CheckBox x:Name="EnableLookup" Click="SettingsControl_Changed" ToolTip="{loc:Translate LookupNotice}">
+                        <TextBlock Text="{loc:Translate EnableLookup}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <WrapPanel Margin="0,5,0,9">
+                        <TextBlock Text="{loc:Translate DownloadResults}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="ResultCount" Width="54" Margin="0,0,18,0" HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed" />
+                        <TextBlock Text="{loc:Translate Format}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="DownloadFormat" Width="132" HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed">
+                            <ComboBoxItem Content="MP3 · 320 kbps" />
+                            <ComboBoxItem Content="WAV · PCM 16-bit" />
+                        </ComboBox>
+                    </WrapPanel>
+                    <DockPanel>
+                        <TextBlock FontWeight="Bold" Text="{loc:Translate DownloadTools}" />
+                        <TextBlock HorizontalAlignment="Right">
+                            <Hyperlink Click="Terms_Click"><Run Text="{loc:Translate DownloadTerms}" /></Hyperlink>
+                        </TextBlock>
+                    </DockPanel>
+                    <CheckBox x:Name="AcceptDownloads" Margin="0,3,0,4" Click="AcceptDownloads_Click">
+                        <TextBlock Text="{loc:Translate AcceptDownloads}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <StackPanel IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="yt-dlp" Width="60" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
+                            <controls:MarqueeText x:Name="DownloaderBox" VerticalAlignment="Center" Foreground="#555555"
+                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="FFmpeg" Width="60" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
+                            <controls:MarqueeText x:Name="FFmpegBox" VerticalAlignment="Center" Foreground="#555555"
+                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,3">
+                            <TextBlock Text="Deno" Width="60" VerticalAlignment="Center" />
+                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
+                            <controls:MarqueeText x:Name="DenoBox" VerticalAlignment="Center" Foreground="#555555"
+                                                  ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        </DockPanel>
+                        <DockPanel>
+                            <Button x:Name="DetectTools" DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                    Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
+                            <Image x:Name="DetectIcon" Width="16" Height="16" Margin="0,0,6,0" />
+                            <controls:BusyWheelImage x:Name="DetectWheel" Width="16" Height="16" Margin="0,0,6,0" Visibility="Collapsed" />
+                            <controls:MarqueeText x:Name="DetectMessage" VerticalAlignment="Center" Foreground="DimGray" Text="FFmpeg, Deno" />
+                        </DockPanel>
+                    </StackPanel>
+                    <DockPanel Margin="0,7,0,1">
+                        <TextBlock Text="{loc:Translate DownloadFolder}" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
+                                Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
+                        <Button Height="23" MinWidth="72" Padding="8,0" HorizontalAlignment="Right"
+                                Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
+                    </DockPanel>
+                    <controls:MarqueeText x:Name="DownloadFolderBox" Foreground="#555555"
+                                          ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    <CheckBox x:Name="LibraryMode" Margin="0,4,0,4" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate DownloadLibrary}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <CheckBox x:Name="FetchDownloadData" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate AutoDownloadData}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <CheckBox x:Name="TurboMode" Margin="0,4,0,0" Click="SettingsControl_Changed" IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
+                        <TextBlock Text="{loc:Translate TurboMode}" TextWrapping="Wrap" />
+                    </CheckBox>
+                </StackPanel>
                 <StackPanel x:Name="HistoryPanel"
                             Visibility="Collapsed">
-                    <TextBlock FontWeight="Bold" Text="Playback History" />
+                    <TextBlock FontWeight="Bold" Text="{loc:Translate PlaybackHistory}" />
                     <TextBlock Margin="0,5,0,12"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="View locally cached scrobbles and download them for manual upload." />
+                               Text="{loc:Translate ViewLocallyCachedScrobblesAndDownloadThem}" />
 
                     <Grid Margin="0,0,0,8">
                         <Button x:Name="RefreshHistoryButton"
-                                Content="Refresh"
-                                Width="64"
+                                Content="{loc:Translate Refresh}"
+                                MinWidth="72"
                                 Height="22"
                                 HorizontalAlignment="Left"
                                 Click="RefreshHistoryButton_Click" />
                         <Button x:Name="ClearHistoryButton"
-                                Content="Clear History"
-                                Width="88"
+                                Content="{loc:Translate ClearHistory}"
+                                MinWidth="88"
                                 Height="22"
                                 HorizontalAlignment="Right"
                                 IsEnabled="False"
@@ -770,15 +757,15 @@
                                         </DataTemplate>
                                     </GridViewColumn.CellTemplate>
                                 </GridViewColumn>
-                                <GridViewColumn Header="Title" Width="135" DisplayMemberBinding="{Binding Title}" />
-                                <GridViewColumn Header="Artist" Width="110" DisplayMemberBinding="{Binding Artist}" />
-                                <GridViewColumn Header="Time" Width="125" DisplayMemberBinding="{Binding FormattedTime}" />
+                                <GridViewColumn Header="{loc:Translate Title}" Width="135" DisplayMemberBinding="{Binding Title}" />
+                                <GridViewColumn Header="{loc:Translate Artist}" Width="110" DisplayMemberBinding="{Binding Artist}" />
+                                <GridViewColumn Header="{loc:Translate Time}" Width="125" DisplayMemberBinding="{Binding FormattedTime}" />
                             </GridView>
                         </ListView.View>
                     </ListView>
 
                     <Button x:Name="ExportHistoryButton"
-                            Content="Export Full History (CSV)"
+                            Content="{loc:Translate ExportFullHistoryCSV}"
                             Margin="0,10,0,0"
                             HorizontalAlignment="Left"
                             MinWidth="150"
@@ -790,15 +777,15 @@
                 <StackPanel x:Name="CachePanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold"
-                               Text="Asset cache" />
+                               Text="{loc:Translate AssetCache}" />
                     <TextBlock Margin="0,5,0,10"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Store downloaded artwork, lyrics, and music details on disk so they load faster next time." />
+                               Text="{loc:Translate StoreDownloadedArtworkLyricsAndMusicDetails}" />
 
                     <CheckBox x:Name="EnableCacheCheckBox"
                               Margin="0,0,0,8"
-                              Content="Cache downloaded assets on disk"
+                              Content="{loc:Translate CacheDownloadedAssetsOnDisk}"
                               Click="CacheSetting_Changed" />
 
                     <StackPanel Orientation="Horizontal"
@@ -806,7 +793,7 @@
                                 VerticalAlignment="Center">
                         <TextBlock VerticalAlignment="Center"
                                    Margin="0,0,8,0"
-                                   Text="Storage limit"
+                                   Text="{loc:Translate StorageLimit}"
                                    IsEnabled="{Binding IsChecked, ElementName=EnableCacheCheckBox}" />
                         <ComboBox x:Name="CacheLimitComboBox"
                                   Width="160"
@@ -825,11 +812,10 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="CacheUsageText"
+                                <controls:MarqueeText x:Name="CacheUsageText"
                                            FontWeight="SemiBold"
                                            Foreground="#111111"
-                                           TextTrimming="CharacterEllipsis"
-                                           Text="Checking cache..." />
+                                           Text="{loc:Translate CheckingCache}" />
                                 <TextBlock x:Name="CacheTotalCountText"
                                            Grid.Column="1"
                                            Margin="8,0,0,0"
@@ -845,10 +831,9 @@
                                          Maximum="100"
                                          Value="0" />
 
-                            <TextBlock x:Name="CacheSessionSummaryText"
+                            <controls:MarqueeText x:Name="CacheSessionSummaryText"
                                        FontSize="11"
-                                       Foreground="#666666"
-                                       TextTrimming="CharacterEllipsis" />
+                                       Foreground="#666666" />
 
                             <Border Height="1"
                                     Margin="0,6,0,5"
@@ -870,10 +855,9 @@
                                                       Margin="0,0,6,0"
                                                       IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                       Click="CacheCategoryCheckBox_Click" />
-                                            <TextBlock Grid.Column="1"
+                                            <controls:MarqueeText Grid.Column="1"
                                                        VerticalAlignment="Center"
                                                        Foreground="#111111"
-                                                       TextTrimming="CharacterEllipsis"
                                                        Text="{Binding DisplayName}" />
                                             <TextBlock Grid.Column="2"
                                                        Margin="8,0,8,0"
@@ -897,19 +881,19 @@
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Left">
                             <Button x:Name="RefreshCacheButton"
-                                    Content="Refresh"
-                                    Width="64"
+                                    Content="{loc:Translate Refresh}"
+                                    MinWidth="72"
                                     Height="22"
                                     Click="RefreshCacheButton_Click" />
                             <Button x:Name="OpenCacheFolderButton"
-                                    Content="Open folder"
+                                    Content="{loc:Translate OpenFolder}"
                                     MinWidth="78"
                                     Height="22"
                                     Margin="6,0,0,0"
                                     Click="OpenCacheFolderButton_Click" />
                         </StackPanel>
                         <Button x:Name="ClearCacheButton"
-                                Content="Clear cache"
+                                Content="{loc:Translate ClearCache}"
                                 MinWidth="88"
                                 Height="22"
                                 HorizontalAlignment="Right"
@@ -938,11 +922,11 @@
                 <StackPanel x:Name="ScrobblingPanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold"
-                               Text="Scrobble to servers" />
+                               Text="{loc:Translate ScrobbleToServers}" />
                     <TextBlock Margin="0,5,0,10"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Send what you play to ListenBrainz or any compatible server. You can connect more than one server at the same time." />
+                               Text="{loc:Translate SendWhatYouPlayToListenBrainzOr}" />
 
                     <Grid x:Name="ScrobblingEmptyState"
                           Height="112">
@@ -965,12 +949,12 @@
                             <TextBlock FontSize="18"
                                        FontWeight="SemiBold"
                                        Foreground="#111111"
-                                       Text="Not connected" />
+                                       Text="{loc:Translate NotConnected}" />
                             <TextBlock x:Name="ScrobblingMessageText"
                                        Margin="0,1,0,0"
                                        Foreground="#666666"
                                        TextWrapping="Wrap"
-                                       Text="No server connected" />
+                                       Text="{loc:Translate NoServerConnected}" />
                         </StackPanel>
                     </Grid>
 
@@ -982,7 +966,7 @@
                             HorizontalAlignment="Left"
                             MinWidth="126"
                             Height="23"
-                            Content="Add another server"
+                            Content="{loc:Translate AddAnotherServer}"
                             Visibility="Collapsed"
                             Click="AddScrobblingServer_Click" />
 
@@ -994,7 +978,7 @@
                         <TextBlock HorizontalAlignment="Center"
                                    FontSize="16"
                                    Foreground="#777777"
-                                   Text="Connecting..." />
+                                   Text="{loc:Translate Connecting}" />
                         <Canvas Width="48"
                                 Height="36"
                                 Margin="0,10,0,0"
@@ -1014,13 +998,13 @@
 
                     <StackPanel x:Name="ScrobblingConnectForm"
                                 Margin="0,10,0,0">
-                        <TextBlock Text="Server address" />
+                        <TextBlock Text="{loc:Translate ServerAddress}" />
                         <TextBox x:Name="ScrobblingServerBox"
                                  Height="23"
                                  Margin="0,4,0,0"
                                  VerticalContentAlignment="Center" />
                         <TextBlock Margin="0,8,0,0"
-                                   Text="Token" />
+                                   Text="{loc:Translate Token}" />
                         <PasswordBox x:Name="ScrobblingTokenBox"
                                      Height="23"
                                      Margin="0,4,0,0"
@@ -1030,13 +1014,13 @@
                             <Button x:Name="ConnectScrobblingButton"
                                     MinWidth="90"
                                     Height="23"
-                                    Content="Connect"
+                                    Content="{loc:Translate Connect}"
                                     Click="ConnectScrobbling_Click" />
                             <Button x:Name="CancelAddScrobblingServerButton"
                                     Margin="8,0,0,0"
                                     MinWidth="74"
                                     Height="23"
-                                    Content="Cancel"
+                                    Content="{loc:Translate Cancel}"
                                     Visibility="Collapsed"
                                     Click="CancelAddScrobblingServer_Click" />
                         </StackPanel>
@@ -1046,18 +1030,18 @@
                 <StackPanel x:Name="DiscordPanel"
                             Visibility="Collapsed">
                     <TextBlock FontWeight="Bold"
-                               Text="Discord Rich Presence" />
+                               Text="{loc:Translate DiscordRichPresence}" />
                     <TextBlock Margin="0,5,0,12"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Broadcast what you're listening to on your Discord profile with online cover art, track details, and a live progress bar. Presence disappears automatically when paused." />
+                               Text="{loc:Translate DiscordPresenceDescription}" />
 
                     <CheckBox x:Name="EnableDiscordRichPresenceCheckBox"
                               Margin="0,0,0,12"
-                              Content="Enable Discord Rich Presence"
+                              Content="{loc:Translate EnableDiscordRichPresence}"
                               Click="SettingsControl_Changed" />
 
-                    <TextBlock Text="Discord Application ID"
+                    <TextBlock Text="{loc:Translate DiscordApplicationID}"
                                IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
                     <TextBox x:Name="DiscordApplicationIdBox"
                              Margin="0,4,0,6"
@@ -1068,10 +1052,10 @@
                                FontSize="11"
                                Foreground="#555555"
                                TextWrapping="Wrap">
-                        Create an app in the <Hyperlink Click="OpenDiscordDeveloperPortal_Click">Discord Developer Portal</Hyperlink> and paste its Application ID here. Whatever name you give that app in Discord is what appears as &quot;Listening to &lt;App Name&gt;&quot; on your profile.
+                        <Run Text="{loc:Translate DiscordPortalIntro}" /> <Hyperlink Click="OpenDiscordDeveloperPortal_Click"><Run Text="{loc:Translate DiscordDeveloperPortal}" /></Hyperlink> <Run Text="{loc:Translate DiscordPortalInstructions}" />
                     </TextBlock>
 
-                    <TextBlock Text="Member list status"
+                    <TextBlock Text="{loc:Translate MemberListStatus}"
                                IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
                     <ComboBox x:Name="DiscordStatusDisplayComboBox"
                               Width="245"
@@ -1080,26 +1064,26 @@
                               HorizontalAlignment="Left"
                               SelectionChanged="SettingsControl_Changed"
                               IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}">
-                        <ComboBoxItem Content="Artist (default)" />
-                        <ComboBoxItem Content="Song title" />
-                        <ComboBoxItem Content="App name" />
+                        <ComboBoxItem Content="{loc:Translate ArtistDefault}" />
+                        <ComboBoxItem Content="{loc:Translate SongTitle}" />
+                        <ComboBoxItem Content="{loc:Translate AppName}" />
                     </ComboBox>
                     <TextBlock Margin="0,0,0,12"
                                FontSize="11"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="Controls what Discord shows next to your name in server member lists." />
+                               Text="{loc:Translate ControlsWhatDiscordShowsNextToYour}" />
 
                     <CheckBox x:Name="DiscordTreatComposerAsArtistCheckBox"
                               Margin="0,0,0,4"
-                              Content="Treat composer as artist for classical music"
+                              Content="{loc:Translate UseClassicalComposer}"
                               Click="SettingsControl_Changed"
                               IsEnabled="{Binding IsChecked, ElementName=EnableDiscordRichPresenceCheckBox}" />
                     <TextBlock Margin="18,0,0,12"
                                FontSize="11"
                                Foreground="#555555"
                                TextWrapping="Wrap"
-                               Text="For classical pieces, looks up the composer on MusicBrainz and displays them instead of the performer on Discord." />
+                               Text="{loc:Translate ForClassicalPiecesLooksUpTheComposer}" />
 
                     <Grid Margin="0,4,0,0">
                         <Grid.ColumnDefinitions>
@@ -1133,12 +1117,12 @@
                             Height="23"
                             Margin="0,0,6,0"
                             Click="SaveButton_Click"
-                            Content="Save" />
+                            Content="{loc:Translate Save}" />
                     <Button x:Name="CloseButton"
                             MinWidth="72"
                             Height="23"
                             Click="CloseButton_Click"
-                            Content="Close" />
+                            Content="{loc:Translate Close}" />
                 </StackPanel>
             </Grid>
         </Grid>

@@ -329,6 +329,14 @@ public sealed class AppSettingsService
             settings.MediaSource.LockToSelectedApps = false;
         }
         settings.Cache ??= new AssetCacheSettings();
+        settings.Downloads ??= new DownloadSettings();
+        settings.Downloads = settings.Downloads with
+        {
+            UseLibrary = settings.Downloads.IsLibrary,
+            ResultCount = Math.Clamp(settings.Downloads.ResultCount, 1, 15)
+        };
+        if (!settings.Downloads.TermsAccepted)
+            settings.Downloads = settings.Downloads with { YtDlpPath = "", DenoPath = "", FFmpegPath = "", TurboMode = false };
         settings.Cache.MaxSizeMegabytes = AssetCacheSettings.NormalizeMaxSizeMegabytes(
             settings.Cache.MaxSizeMegabytes);
         settings.LastFm.ApiKey = settings.LastFm.ApiKey.Trim();

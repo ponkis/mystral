@@ -110,8 +110,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             var result = AppDialogWindow.ShowQuestion(
                 this,
-                "Unsaved changes",
-                "Save your CD metadata before closing?");
+                Loc.Get("UnsavedChanges"),
+                Loc.Get("SaveYourCDMetadataBeforeClosing"));
             if (result == MessageBoxResult.Cancel)
             {
                 CloseRequestCanceled?.Invoke(this, EventArgs.Empty);
@@ -170,8 +170,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Burn guide unavailable",
-                "Mystral couldn't open the Burn Mode help guide.");
+                Loc.Get("BurnGuideUnavailable"),
+                Loc.Get("MystralCouldntOpenTheBurnMode"));
         }
     }
 
@@ -323,11 +323,11 @@ public partial class BurningWindow : GlassToolWindow
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Save CD artwork guide",
+            Title = Loc.Get("SaveCDArtworkGuide"),
             AddExtension = true,
             DefaultExt = ".png",
             FileName = "cd-artwork-guide.png",
-            Filter = "PNG image|*.png"
+            Filter = Loc.Get("PngImage") + "|*.png"
         };
         if (dialog.ShowDialog(this) != true)
         {
@@ -344,13 +344,13 @@ public partial class BurningWindow : GlassToolWindow
             File.Copy(guidePath, dialog.FileName, overwrite: true);
             AppDialogWindow.ShowConfirmationWithIcon(
                 this,
-                "Guide saved",
-                "The CD artwork guide was saved. Align your artwork to its transparent area for a perfect disc print.",
+                Loc.Get("GuideSaved"),
+                Loc.Get("TheCDArtworkGuideWasSavedAlign"),
                 "Resources/save.ico");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            AppDialogWindow.ShowWarning(this, "Could not save the guide", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotSaveTheGuide"), ex.Message);
         }
     }
 
@@ -363,10 +363,10 @@ public partial class BurningWindow : GlassToolWindow
 
         var dialog = new OpenFileDialog
         {
-            Title = isDiscArtwork ? "Choose CD artwork" : "Choose cover artwork",
+            Title = isDiscArtwork ? Loc.Get("ChooseCDArtwork") : Loc.Get("ChooseCoverArtwork"),
             CheckFileExists = true,
             Multiselect = false,
-            Filter = "Image files|*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp|All files|*.*"
+            Filter = Loc.Get("ImageFiles") + "|*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp|" + Loc.Get("AllFiles") + "|*.*"
         };
         if (dialog.ShowDialog(this) != true)
         {
@@ -396,7 +396,7 @@ public partial class BurningWindow : GlassToolWindow
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            AppDialogWindow.ShowWarning(this, "Unsupported image", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("UnsupportedImage"), ex.Message);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -423,8 +423,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             var result = AppDialogWindow.ShowQuestion(
                 this,
-                "Unsaved changes",
-                "Save your CD metadata before replacing the song?");
+                Loc.Get("UnsavedChanges"),
+                Loc.Get("SaveYourCDMetadataBeforeReplacingThe"));
             if (result == MessageBoxResult.Cancel)
             {
                 return;
@@ -438,7 +438,7 @@ public partial class BurningWindow : GlassToolWindow
 
         var dialog = new OpenFileDialog
         {
-            Title = "Choose an audio file to burn to a CD",
+            Title = Loc.Get("ChooseAnAudioFileToBurnTo"),
             CheckFileExists = true,
             Multiselect = false,
             Filter = BurnDiscService.Filter
@@ -464,8 +464,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Unsupported audio file",
-                "The selected file is not a supported audio file.");
+                Loc.Get("UnsupportedAudioFile"),
+                Loc.Get("UnsupportedAudioFileMessage"));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -510,8 +510,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "More details needed",
-                "Enter a song title, or combine identifying details such as artist, album, and track number, before fetching song data and lyrics.");
+                Loc.Get("MoreDetailsNeeded"),
+                Loc.Get("EnterASongTitleOrCombineIdentifying"));
             TitleBox.Focus();
             return;
         }
@@ -522,9 +522,9 @@ public partial class BurningWindow : GlassToolWindow
         Lookup? lookup = null;
         var progressWindow = new OperationProgressWindow(
             this,
-            "Fetch song data",
-            "Fetching song data",
-            "Searching for a matching song…",
+            Loc.Get("FetchSongData"),
+            Loc.Get("FetchingSongData"),
+            Loc.Get("SearchingForAMatchingSong"),
             isIndeterminate: true,
             _operationCts.Cancel,
             iconPath: "Resources/search.ico",
@@ -532,7 +532,7 @@ public partial class BurningWindow : GlassToolWindow
         progressWindow.ContentRendered += async (_, _) =>
         {
             try { lookup = await LookupAsync(_draft, lookupQuery, cancellationToken); }
-            catch (Exception ex) { AppDialogWindow.ShowWarning(this, "Could not fetch song data", ex.Message); }
+            catch (Exception ex) { AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotFetchSongData"), ex.Message); }
             finally { progressWindow.CloseOperationWindow(); }
         };
 
@@ -578,30 +578,30 @@ public partial class BurningWindow : GlassToolWindow
                 : lyricsResult.TrackInfo.SourceName;
             var confirmationMessage = (metadataApplied, lyricsApplied) switch
             {
-                (true, true) => $"Song data was fetched from MusicBrainz and lyrics were fetched from {matchedLyricsSource}.",
+                (true, true) => Loc.Get("SongDataWasFetchedFromMusicBrainzAnd", matchedLyricsSource),
                 (true, false) when lyricsResult?.Status == LyricsStatus.Instrumental =>
-                    $"Song data was fetched from MusicBrainz. {matchedLyricsSource} marks this track as instrumental.",
-                (true, false) => $"Song data was fetched from MusicBrainz. {providerLabel} did not return lyrics.",
-                _ => $"Lyrics were fetched from {matchedLyricsSource}. MusicBrainz did not return a confident metadata match."
+                    Loc.Get("SongDataWasFetchedFromMusicBrainzMarks", matchedLyricsSource),
+                (true, false) => Loc.Get("SongDataWasFetchedFromMusicBrainzDid", providerLabel),
+                _ => Loc.Get("LyricsWereFetchedFromMusicBrainzDidNot", matchedLyricsSource)
             };
             if (lyricsResult?.Status == LyricsStatus.Instrumental)
             {
                 AppDialogWindow.ShowConfirmationWithIcon(
                     this,
-                    "Fetch complete",
+                    Loc.Get("FetchComplete"),
                     confirmationMessage,
                     "Resources/instrumental.ico");
             }
             else
             {
-                AppDialogWindow.ShowConfirmation(this, "Fetch complete", confirmationMessage);
+                AppDialogWindow.ShowConfirmation(this, Loc.Get("FetchComplete"), confirmationMessage);
             }
 
             if (metadataError is not null)
             {
                 AppDialogWindow.ShowWarning(
                     this,
-                    "MusicBrainz fetch incomplete",
+                    Loc.Get("MusicBrainzFetchIncomplete"),
                     metadataError.Message);
             }
 
@@ -609,7 +609,7 @@ public partial class BurningWindow : GlassToolWindow
             {
                 AppDialogWindow.ShowWarning(
                     this,
-                    "Could not fetch lyrics",
+                    Loc.Get("CouldNotFetchLyrics"),
                     lyricsError.Message);
             }
 
@@ -622,15 +622,15 @@ public partial class BurningWindow : GlassToolWindow
                 {
                     AppDialogWindow.ShowWarning(
                         this,
-                        "Cover art not downloaded",
-                        "The cover art couldn't be downloaded right now (a temporary Cover Art Archive issue). Try fetching again, or add cover art yourself from the Artwork tab.");
+                        Loc.Get("CoverArtNotDownloaded"),
+                        Loc.Get("TheCoverArtCouldntBeDownloaded"));
                 }
                 else
                 {
                     AppDialogWindow.ShowWarningWithIcon(
                         this,
-                        "Cover art not found",
-                        "Cover Art Archive has no cover art for this release. You can add cover art yourself from the Artwork tab.",
+                        Loc.Get("CoverArtNotFound"),
+                        Loc.Get("CoverArtArchiveHasNoCoverArt"),
                         "Resources/artwork.ico");
                 }
             }
@@ -641,15 +641,15 @@ public partial class BurningWindow : GlassToolWindow
                 {
                     AppDialogWindow.ShowWarning(
                         this,
-                        "CD artwork not downloaded",
-                        "The disc artwork couldn't be downloaded right now (a temporary Cover Art Archive issue). Try fetching again; it is optional.");
+                        Loc.Get("CDArtworkNotDownloaded"),
+                        Loc.Get("TheDiscArtworkCouldntBeDownloaded"));
                 }
                 else
                 {
                     AppDialogWindow.ShowWarningWithIcon(
                         this,
-                        "CD artwork not found",
-                        "MusicBrainz has no disc or medium artwork for this release. You can upload CD artwork yourself from the Artwork tab; it is optional.",
+                        Loc.Get("CDArtworkNotFound"),
+                        Loc.Get("MusicBrainzHasNoDiscOrMediumArtwork"),
                         "Resources/artwork.ico");
                 }
             }
@@ -688,21 +688,21 @@ public partial class BurningWindow : GlassToolWindow
         }
         catch (InvalidDataException ex)
         {
-            AppDialogWindow.ShowWarning(this, "Check the metadata", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("CheckTheMetadata"), ex.Message);
             return false;
         }
 
         var sourceExtension = Path.GetExtension(_draft.SourcePath);
         var dialog = new SaveFileDialog
         {
-            Title = "Save burned audio file",
+            Title = Loc.Get("SaveBurnedAudioFile"),
             AddExtension = true,
             OverwritePrompt = true,
             DefaultExt = sourceExtension,
             FileName = AudioTagService.CreateSuggestedOutputFileName(_draft),
             Filter = sourceExtension.Length == 0
-                ? "All files|*.*"
-                : $"Original audio format (*{sourceExtension})|*{sourceExtension}"
+                ? Loc.Get("AllFiles") + "|*.*"
+                : Loc.Get("OriginalFormat") + $" (*{sourceExtension})|*{sourceExtension}"
         };
         if (dialog.ShowDialog(this) != true)
         {
@@ -713,10 +713,10 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Keep the original format",
+                Loc.Get("KeepTheOriginalFormat"),
                 sourceExtension.Length == 0
-                    ? "Metadata burning does not transcode audio. Keep the original file name format."
-                    : $"Metadata burning does not transcode audio. Save the copy as a {sourceExtension} file.");
+                    ? Loc.Get("MetadataBurningDoesNotTranscodeAudioKeep")
+                    : Loc.Get("MetadataBurningDoesNotTranscodeAudioSave", sourceExtension));
             return false;
         }
 
@@ -727,8 +727,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Choose another location",
-                "Choose a different folder or file name so the original audio is preserved.");
+                Loc.Get("ChooseAnotherLocation"),
+                Loc.Get("ChooseADifferentFolderOrFileName"));
             return false;
         }
 
@@ -740,9 +740,9 @@ public partial class BurningWindow : GlassToolWindow
         var wasCanceled = false;
         var progressWindow = new OperationProgressWindow(
             this,
-            "Burning CD",
-            "Burning your CD",
-            "Copying the audio and writing its metadata…",
+            Loc.Get("BurningCD"),
+            Loc.Get("BurningYourCD"),
+            Loc.Get("CopyingTheAudioAndWritingItsMetadata"),
             isIndeterminate: false,
             _operationCts.Cancel);
         progressWindow.ContentRendered += async (_, _) =>
@@ -781,7 +781,7 @@ public partial class BurningWindow : GlassToolWindow
 
             if (operationError is not null)
             {
-                AppDialogWindow.ShowError(this, "Could not burn the CD", operationError.Message);
+                AppDialogWindow.ShowError(this, Loc.Get("CouldNotBurnTheCD"), operationError.Message);
                 return false;
             }
 
@@ -812,7 +812,7 @@ public partial class BurningWindow : GlassToolWindow
         GlobeBurnShareRequest shareRequest,
         bool showSuccess)
     {
-        var location = _savedFolder == null ? "" : $"\n\nSaved to {_savedFolder}";
+        var location = _savedFolder == null ? "" : Loc.Get("SavedTo", _savedFolder);
         var globeState = _globeConnectionService.State;
         var isLinked = globeState.IsLinked;
         var canShare = globeState.CanShare;
@@ -843,8 +843,8 @@ public partial class BurningWindow : GlassToolWindow
             {
                 ShowSharedToGlobeConfirmation(
                     autoShareResult,
-                    "Burn complete",
-                    "Successfully burned and shared to your globe profile!" + location);
+                    Loc.Get("BurnComplete"),
+                    Loc.Get("SuccessfullyBurnedAndSharedToYourGlobe") + location);
             }
             return;
         }
@@ -858,8 +858,8 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarning(
                 this,
-                "Burn complete — sharing unavailable",
-                "Your CD has been burned! globe is unavailable right now, so sharing is temporarily disabled." + location);
+                Loc.Get("BurnCompleteSharingUnavailable"),
+                Loc.Get("YourCDHasBeenBurnedGlobeIs") + location);
             return;
         }
 
@@ -867,9 +867,9 @@ public partial class BurningWindow : GlassToolWindow
         {
             var share = AppDialogWindow.ShowAction(
                 this,
-                "Burn complete",
-                "Your CD has been burned!" + location,
-                "Share to globe");
+                Loc.Get("BurnComplete"),
+                Loc.Get("YourCDHasBeenBurned") + location,
+                Loc.Get("ShareToGlobe"));
             if (share)
             {
                 var shareResult = ShowShareStatus(shareRequest);
@@ -877,8 +877,8 @@ public partial class BurningWindow : GlassToolWindow
                 {
                     ShowSharedToGlobeConfirmation(
                         shareResult,
-                        "Shared to globe",
-                        "Your burned CD was shared to your globe profile.");
+                        Loc.Get("SharedToGlobe"),
+                        Loc.Get("YourBurnedCDWasSharedToYour"));
                 }
             }
             return;
@@ -886,9 +886,9 @@ public partial class BurningWindow : GlassToolWindow
 
         var link = AppDialogWindow.ShowAction(
             this,
-            "Burn complete",
-            "Your CD has been burned!" + location,
-            "Link your account to share to the internet");
+            Loc.Get("BurnComplete"),
+            Loc.Get("YourCDHasBeenBurned") + location,
+            Loc.Get("LinkYourAccountToShareToThe"));
         if (link && Application.Current.MainWindow is MainWindow mainWindow)
         {
             mainWindow.ActivateFromExternalRequest(openSocialSettings: true);
@@ -922,7 +922,7 @@ public partial class BurningWindow : GlassToolWindow
             this,
             title,
             message,
-            "View your post on globe",
+            Loc.Get("ViewYourPostOnGlobe"),
             postUri,
             iconPath: "Resources/mail.ico");
     }
@@ -989,60 +989,7 @@ public partial class BurningWindow : GlassToolWindow
     }
 
     internal static (bool ShouldReplace, string Unsynchronized, string Synchronized)
-        CreateFetchedLyricsReplacement(LyricsResult? result)
-    {
-        if (result?.Status is not (
-                LyricsStatus.Synced
-                or LyricsStatus.Plain
-                or LyricsStatus.Instrumental
-                or LyricsStatus.NotFound))
-        {
-            return (false, string.Empty, string.Empty);
-        }
-
-        if (result.Status is LyricsStatus.Instrumental or LyricsStatus.NotFound)
-        {
-            return (true, string.Empty, string.Empty);
-        }
-
-        var unsynchronized = NormalizeLyricsText(result.PlainText);
-        if (string.IsNullOrWhiteSpace(unsynchronized) && result.PlainLines.Count > 0)
-        {
-            unsynchronized = NormalizeLyricsText(string.Join("\n", result.PlainLines));
-        }
-
-        if (string.IsNullOrWhiteSpace(unsynchronized))
-        {
-            unsynchronized = string.Empty;
-        }
-
-        var synchronized = string.Empty;
-        if (result.Status == LyricsStatus.Synced)
-        {
-            synchronized = NormalizeLyricsText(result.SyncedText);
-            if (string.IsNullOrWhiteSpace(synchronized))
-            {
-                synchronized = FormatLrc(result.SyncedLines);
-            }
-
-            if (string.IsNullOrWhiteSpace(synchronized))
-            {
-                synchronized = string.Empty;
-            }
-        }
-
-        return (true, unsynchronized, synchronized);
-    }
-
-    private static string FormatLrc(IEnumerable<LyricLine> lines)
-    {
-        return string.Join("\n", lines.Select(line =>
-        {
-            var totalMinutes = Math.Max(0, (int)Math.Floor(line.Time.TotalMinutes));
-            var seconds = Math.Max(0, line.Time.TotalSeconds - (totalMinutes * 60));
-            return $"[{totalMinutes:00}:{seconds.ToString("00.00", CultureInfo.InvariantCulture)}]{line.Text}";
-        }));
-    }
+        CreateFetchedLyricsReplacement(LyricsResult? result) => AudioTagService.CreateFetchedLyricsReplacement(result);
 
     internal static (bool UseMusicBrainzRefinement, PlayerLyricsProvider LyricsProvider, string ProviderLabel)
         ResolveBurnLyricsStrategy(BurnLyricsProvider burnLyricsProvider)
@@ -1066,7 +1013,7 @@ public partial class BurningWindow : GlassToolWindow
         var messages = new List<string>
         {
             metadataError is null
-                ? "MusicBrainz could not find a confident metadata match."
+                ? Loc.Get("MusicBrainzCouldNotFindAConfidentMetadata")
                 : $"MusicBrainz: {metadataError.Message}"
         };
 
@@ -1079,11 +1026,11 @@ public partial class BurningWindow : GlassToolWindow
             var sourceLabel = string.IsNullOrWhiteSpace(lyricsResult.TrackInfo?.SourceName)
                 ? providerLabel
                 : lyricsResult.TrackInfo.SourceName;
-            messages.Add($"{sourceLabel} marks this track as instrumental.");
+            messages.Add(Loc.Get("MarksThisTrackAsInstrumental", sourceLabel));
         }
         else
         {
-            messages.Add($"{providerLabel} did not find lyrics for this track.");
+            messages.Add(Loc.Get("DidNotFindLyricsForThisTrack", providerLabel));
         }
 
         var message = string.Join(Environment.NewLine, messages);
@@ -1091,7 +1038,7 @@ public partial class BurningWindow : GlassToolWindow
         {
             AppDialogWindow.ShowWarningWithIcon(
                 this,
-                "Song data and lyrics not found",
+                Loc.Get("SongDataAndLyricsNotFound"),
                 message,
                 "Resources/instrumental.ico");
             return;
@@ -1099,7 +1046,7 @@ public partial class BurningWindow : GlassToolWindow
 
         AppDialogWindow.ShowWarning(
             this,
-            "Song data and lyrics not found",
+            Loc.Get("SongDataAndLyricsNotFound"),
             message);
     }
 
@@ -1117,14 +1064,14 @@ public partial class BurningWindow : GlassToolWindow
             || cause is OperationCanceledException or TimeoutException)
         {
             return new TimeoutException(
-                $"The {serviceName} request timed out. Check your internet connection and try again.",
+                Loc.Get("TheRequestTimedOutCheckYourInternet", serviceName),
                 exception);
         }
 
         if (exception is HttpRequestException || cause is HttpRequestException or SocketException)
         {
             return new HttpRequestException(
-                $"{serviceName} couldn't be reached. Check your internet connection and try again.",
+                Loc.Get("CouldntBeReachedCheckYourInternet", serviceName),
                 exception);
         }
 
@@ -1197,10 +1144,10 @@ public partial class BurningWindow : GlassToolWindow
     private void UpdatePreviewText()
     {
         SetPreviewField(PreviewTitleText, EditingDisc
-            ? (AlbumBox.Text.Trim().Length == 0 ? "My CD" : AlbumBox.Text) : TitleBox.Text);
+            ? (AlbumBox.Text.Trim().Length == 0 ? Loc.Get("MyCD") : AlbumBox.Text) : TitleBox.Text);
         SetPreviewField(PreviewArtistText, ArtistBox.Text);
         SetPreviewField(PreviewAlbumText, EditingDisc
-            ? $"{_disc!.Tracks.Count} tracks   •   {FormatLength(_draft.Duration)}" : AlbumBox.Text);
+            ? Loc.Get("TracksAndDuration", _disc!.Tracks.Count, FormatLength(_draft.Duration)) : AlbumBox.Text);
     }
 
     private static void SetPreviewField(MarqueeText textBlock, string value)
@@ -1283,7 +1230,7 @@ public partial class BurningWindow : GlassToolWindow
 
     private void UpdateDirtyStatus()
     {
-        DirtyStatusText.Text = _hasUnsavedChanges ? "Unsaved changes" : string.Empty;
+        DirtyStatusText.Text = _hasUnsavedChanges ? Loc.Get("UnsavedChanges") : string.Empty;
         SaveButton.IsEnabled = (_disc != null || _draft.CoverArtworkWasCropped || _hasUnsavedChanges) && !_isBusy;
     }
 

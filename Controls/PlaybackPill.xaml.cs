@@ -24,12 +24,24 @@ public partial class PlaybackPill : UserControl
             GeometryCombineMode.Union, null);
     }
 
+    internal void ShowDownload(bool show)
+    {
+        DownloadButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ActionsColumn.Width = new GridLength(show ? 3 : 2, GridUnitType.Star);
+        InfoButton.Width = show ? 21 : 25;
+        foreach (var button in new[] { LyricsButton, InfoButton, StopButton, DownloadButton })
+        {
+            var image = (Image)button.Content;
+            image.Width = image.Height = show ? 21 : 25;
+        }
+    }
+
     internal void SetPlaybackState(MediaSnapshot snapshot)
     {
         PreviousButton.IsEnabled = snapshot.CanPrevious;
         NextButton.IsEnabled = snapshot.CanNext;
         PlayPauseButton.IsEnabled = snapshot.CanPlay || snapshot.CanPause;
-        PlayPauseButton.ToolTip = snapshot.IsPlaying ? "Pause" : "Play";
+        PlayPauseButton.ToolTip = snapshot.IsPlaying ? Loc.Get("Pause") : Loc.Get("Play");
         PlayPauseIcon.Source = (ImageSource)Resources[snapshot.IsPlaying ? "Pause" : "Play"];
         StopButton.IsEnabled = snapshot.CanStop;
     }
@@ -42,6 +54,6 @@ public partial class PlaybackPill : UserControl
             <= 66 => "Mid",
             _ => "High"
         }];
-        VolumeButton.ToolTip = muted ? "Unmute" : "Mute";
+        VolumeButton.ToolTip = muted ? Loc.Get("Unmute") : Loc.Get("Mute");
     }
 }

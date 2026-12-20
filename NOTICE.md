@@ -8,19 +8,18 @@ The MIT grant covers Mystral's own source code. It does **not** extend to third-
 
 ## Microsoft-owned assets (NOT covered by the MIT grant)
 
-Some bundled visual assets are, or appear to be derived from, Microsoft Windows user-interface artwork — most notably:
+Some bundled visual assets are, or appear to be derived from, Microsoft Windows user-interface artwork. Microsoft retains its rights in these images; Mystral grants no license to them. These include:
 
 - The Windows 7-style busy/loading animation frames (`Resources/Images/Windows 7 Busy_page_*.png`).
-- The playback PNG files under `Resources/Images/Playback/`, which come from Microsoft Windows Media Player.
+- The eight glass swatches under `Resources/Images/Theme/`, converted from bitmap resources to PNG.
+- The playback PNG files under `Resources/Images/Playback/`, which come from Microsoft Windows Media Player, including status animation strip 45221 (`download-status.png`).
 - Other Windows-style UI icons and imagery under `Resources/` that imitate or reproduce Microsoft Windows visual elements.
 
-These assets are the property of **Microsoft Corporation** (and/or its licensors). They are **not** licensed to you under the MIT License, and neither Microsoft's trademarks nor its product identities are licensed to you by this project.
-
-The Lyrics and More icons in `PlaybackGlyphs.xaml` are original Mystral vector graphics covered by the project's MIT License.
+The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystral vector graphics covered by the project's MIT License.
 
 ### ⚠️ Warning to redistributors
 
-If you fork, repackage, or redistribute Mystral (in source **or** executable form), **you are responsible** for ensuring you hold the rights to redistribute any Microsoft-owned or otherwise third-party assets it contains. When in doubt, **replace these assets with your own** before redistributing. Neither the MIT License nor the Mystral authors grant you any right to Microsoft's assets, trademarks, or branding.
+If you fork, repackage, or redistribute Mystral (in source **or** executable form), **you are responsible** for ensuring you hold the rights to redistribute any Microsoft-owned or otherwise third-party assets it contains. Check permissions before redistributing. When in doubt, **replace these assets with your own**. Neither the MIT License nor the Mystral authors grant you any right to Microsoft's assets, trademarks, or branding.
 
 ## Platform and third-party components
 
@@ -30,6 +29,8 @@ Mystral builds on and redistributes the following components under their own lic
 - **Windows SDK / WinRT APIs** (e.g. `Windows.Media.Control`, audio endpoint interop) — used under the terms that apply to the Windows platform SDK.
 - **z440.atl.core** (atldotnet) — audio metadata library, MIT License.
 - **XamlAnimatedGif** — GIF animation for WPF, Apache License 2.0.
+
+User-installed yt-dlp, FFmpeg and Deno executables are distributed separately under their respective licenses; Mystral does not bundle them.
 
 ## Trademarks
 

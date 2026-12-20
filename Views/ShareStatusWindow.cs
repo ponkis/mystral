@@ -21,7 +21,7 @@ internal sealed class ShareStatusWindow : Window
     internal ShareStatusWindow(Window owner, Func<CancellationToken, Task<GlobeBurnShareResult>> shareAsync)
     {
         _shareAsync = shareAsync;
-        Title = "Share to globe";
+        Title = Loc.Get("ShareToGlobe");
         Icon = IconImageSource.LoadBestFitFrame("Resources/globe.ico", 16);
         Width = 450;
         SizeToContent = SizeToContent.Height;
@@ -44,14 +44,14 @@ internal sealed class ShareStatusWindow : Window
         {
             FontSize = 19,
             Foreground = new SolidColorBrush(Color.FromRgb(53, 90, 136)),
-            Text = "Sharing your burned CD",
+            Text = Loc.Get("SharingYourBurnedCD"),
             TextWrapping = TextWrapping.Wrap
         };
         _detailText = new TextBlock
         {
             Margin = new Thickness(0, 4, 0, 0),
             Foreground = Brushes.DimGray,
-            Text = "Sending your CD over the internet...",
+            Text = Loc.Get("SendingYourCDOverTheInternet"),
             TextWrapping = TextWrapping.Wrap
         };
         _progressBar = new ProgressBar
@@ -63,14 +63,14 @@ internal sealed class ShareStatusWindow : Window
         };
         _retryButton = new Button
         {
-            Content = "Retry",
+            Content = Loc.Get("Retry"),
             Height = 23,
             MinWidth = 72,
             Visibility = Visibility.Collapsed
         };
         _closeButton = new Button
         {
-            Content = "Close",
+            Content = Loc.Get("Close"),
             Height = 23,
             MinWidth = 72,
             Margin = new Thickness(10, 0, 0, 0),
@@ -141,8 +141,8 @@ internal sealed class ShareStatusWindow : Window
         _isRunning = true;
         WasSuccessful = false;
         Result = null;
-        _headingText.Text = "Sharing your burned CD";
-        _detailText.Text = "Sending your CD over the internet...";
+        _headingText.Text = Loc.Get("SharingYourBurnedCD");
+        _detailText.Text = Loc.Get("SendingYourCDOverTheInternet");
         _progressBar.Visibility = Visibility.Visible;
         _progressBar.IsIndeterminate = true;
         _retryButton.Visibility = Visibility.Collapsed;
@@ -155,9 +155,9 @@ internal sealed class ShareStatusWindow : Window
         }
         catch (Exception ex)
         {
-            _headingText.Text = "Couldn't share to globe";
+            _headingText.Text = Loc.Get("CouldntShareToGlobe");
             _detailText.Text = string.IsNullOrWhiteSpace(ex.Message)
-                ? "globe did not accept the share. Please try again."
+                ? Loc.Get("GlobeDidNotAcceptTheSharePlease")
                 : ex.Message;
             _progressBar.Visibility = Visibility.Collapsed;
             _retryButton.Visibility = Visibility.Visible;

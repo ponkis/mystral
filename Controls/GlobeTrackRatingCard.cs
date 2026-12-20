@@ -121,7 +121,7 @@ public sealed class GlobeTrackRatingCard : Border
             FontSize = 11.5,
             Foreground = SecondaryTextBrush,
             TextWrapping = TextWrapping.Wrap,
-            Text = "No ratings yet"
+            Text = Loc.Get("NoRatingsYet")
         };
         leftPanel.Children.Add(_countText);
 
@@ -155,7 +155,7 @@ public sealed class GlobeTrackRatingCard : Border
             FontSize = 11,
             Visibility = Visibility.Collapsed
         };
-        var clearLink = new Hyperlink(new Run("Clear"))
+        var clearLink = new Hyperlink(new Run(Loc.Get("Clear")))
         {
             Foreground = LinkBrush,
             TextDecorations = null,
@@ -485,11 +485,11 @@ public sealed class GlobeTrackRatingCard : Border
                 barRow.FillBorder.Background = FallbackBlueBarBrush;
             }
 
-            var starWord = star == 1 ? "1 star" : $"{star} stars";
-            var ratingWord = bucketCount == 1 ? "1 rating" : $"{bucketCount.ToString("N0", CultureInfo.CurrentCulture)} ratings";
+            var starWord = star == 1 ? Loc.Get("Count1Star") : Loc.Get("Stars", star);
+            var ratingWord = bucketCount == 1 ? Loc.Get("Count1Rating") : Loc.Get("RatingCount", bucketCount);
             barRow.Root.ToolTip = _summary.Count > 0
                 ? $"{starWord}: {ratingWord} ({percent}%)"
-                : $"{starWord}: no ratings yet";
+                : Loc.Get("StarNoRatings", starWord);
 
             UpdateBarWidth(barRow, animate: animateBars && IsLoaded);
         }
@@ -503,7 +503,7 @@ public sealed class GlobeTrackRatingCard : Border
             _savingWheel.Visibility = LoadingVeilAssets.BusyWheelFrames.Count > 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-            _hintText.Text = "Saving rating...";
+            _hintText.Text = Loc.Get("SavingRating");
             _hintText.Foreground = SecondaryTextBrush;
             _clearLinkHost.Visibility = Visibility.Collapsed;
             return;
@@ -516,7 +516,7 @@ public sealed class GlobeTrackRatingCard : Border
         {
             _hintText.Text = !string.IsNullOrWhiteSpace(_restrictionMessage)
                 ? _restrictionMessage
-                : "Rating is unavailable right now.";
+                : Loc.Get("RatingIsUnavailableRightNow");
             _hintText.Foreground = MutedTextBrush;
             _clearLinkHost.Visibility = Visibility.Collapsed;
             return;
@@ -526,8 +526,8 @@ public sealed class GlobeTrackRatingCard : Border
         if (hovered > 0)
         {
             _hintText.Text = hovered == _summary.Mine
-                ? $"Click to remove your {hovered}-star rating"
-                : $"Click to rate {hovered} {(hovered == 1 ? "star" : "stars")}";
+                ? Loc.Get("ClickToRemoveYourStarRating", hovered)
+                : Loc.Get("ClickToRate", hovered == 1 ? Loc.Get("Count1Star") : Loc.Get("Stars", hovered));
             _hintText.Foreground = GoldAccentBrush;
             _clearLinkHost.Visibility = Visibility.Collapsed;
             return;
@@ -535,13 +535,13 @@ public sealed class GlobeTrackRatingCard : Border
 
         if (_summary.Mine > 0)
         {
-            _hintText.Text = $"You gave {_summary.Mine} {(_summary.Mine == 1 ? "star" : "stars")}";
+            _hintText.Text = Loc.Get("YouGave", _summary.Mine == 1 ? Loc.Get("Count1Star") : Loc.Get("Stars", _summary.Mine));
             _hintText.Foreground = GoldAccentBrush;
             _clearLinkHost.Visibility = Visibility.Visible;
             return;
         }
 
-        _hintText.Text = $"Click a star to rate this {_entityLabel} on globe";
+        _hintText.Text = Loc.Get("ClickAStarToRateThisOn", _entityLabel);
         _hintText.Foreground = MutedTextBrush;
         _clearLinkHost.Visibility = Visibility.Collapsed;
     }
@@ -578,12 +578,12 @@ public sealed class GlobeTrackRatingCard : Border
     {
         if (summary.Count <= 0)
         {
-            return "No ratings yet";
+            return Loc.Get("NoRatingsYet");
         }
 
         return summary.Count == 1
-            ? "1 rating on globe"
-            : $"{summary.Count.ToString("N0", CultureInfo.CurrentCulture)} ratings on globe";
+            ? Loc.Get("Count1RatingOnGlobe")
+            : Loc.Get("GlobeRatingCount", summary.Count);
     }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)

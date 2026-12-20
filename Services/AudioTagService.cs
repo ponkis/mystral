@@ -80,19 +80,19 @@ public sealed class AudioTagService
         var destination = Path.GetFullPath(destinationPath);
         if (string.Equals(sourcePath, destination, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException("Choose a different file so the original audio is preserved.");
+            throw new InvalidOperationException(Loc.Get("ChooseADifferentFileSoTheOriginal"));
         }
 
         var sourceExtension = Path.GetExtension(sourcePath);
         if (!string.Equals(sourceExtension, Path.GetExtension(destination), StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException($"The saved copy must keep the original {sourceExtension} format.");
+            throw new InvalidOperationException(Loc.Get("TheSavedCopyMustKeepTheOriginal", sourceExtension));
         }
 
         ValidateDraft(draft);
 
         var destinationDirectory = Path.GetDirectoryName(destination)
-            ?? throw new InvalidOperationException("The destination folder is invalid.");
+            ?? throw new InvalidOperationException(Loc.Get("TheDestinationFolderIsInvalid"));
         Directory.CreateDirectory(destinationDirectory);
         var temporaryPath = Path.Combine(
             destinationDirectory,
@@ -117,12 +117,12 @@ public sealed class AudioTagService
                     : MetaDataIOFactory.TagType.ANY;
                 if (!await track.SaveAsync(tagType, tagProgress))
                 {
-                    throw new IOException("The selected audio format could not save the requested metadata.");
+                    throw new IOException(Loc.Get("TheSelectedAudioFormatCouldNotSave"));
                 }
             }
             catch (Exception ex) when (IsAudioParsingFailure(ex))
             {
-                throw new InvalidDataException("The audio copy could not accept the requested metadata.", ex);
+                throw new InvalidDataException(Loc.Get("TheAudioCopyCouldNotAcceptThe"), ex);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -151,7 +151,7 @@ public sealed class AudioTagService
             cancellationToken.ThrowIfCancellationRequested();
             if (!File.Exists(path))
             {
-                throw new FileNotFoundException("The selected audio file no longer exists.", path);
+                throw new FileNotFoundException(Loc.Get("TheSelectedAudioFileNoLongerExists"), path);
             }
 
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferSize, FileOptions.SequentialScan))
@@ -159,7 +159,7 @@ public sealed class AudioTagService
                 var reader = AudioDataIOFactory.GetInstance().GetFromStream(stream);
                 if (reader.AudioFormat.DataFormat.ID == ATL.Format.UNKNOWN_FORMAT.ID)
                 {
-                    throw new InvalidDataException("The selected file does not have a recognized audio signature.");
+                    throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotHaveA"));
                 }
             }
 
@@ -167,7 +167,7 @@ public sealed class AudioTagService
             var track = new ATL.Track(path);
             if (track.TechnicalInformation.AudioDataSize <= 0 || track.DurationMs <= 0)
             {
-                throw new InvalidDataException("The selected file does not contain valid audio data.");
+                throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotContainValid"));
             }
 
             var cover = LoadEmbeddedArtwork(
@@ -215,7 +215,7 @@ public sealed class AudioTagService
         }
         catch (Exception ex) when (IsAudioParsingFailure(ex))
         {
-            throw new InvalidDataException("The selected file has a recognized audio header, but its audio structure is invalid.", ex);
+            throw new InvalidDataException(Loc.Get("TheSelectedFileHasARecognizedAudio"), ex);
         }
     }
 
@@ -446,6 +446,62 @@ public sealed class AudioTagService
         track.Lyrics = lyricsEntries;
     }
 
+    internal static (bool ShouldReplace, string Unsynchronized, string Synchronized)
+        CreateFetchedLyricsReplacement(LyricsResult? result)
+    {
+        if (result?.Status is not (
+                LyricsStatus.Synced
+                or LyricsStatus.Plain
+                or LyricsStatus.Instrumental
+                or LyricsStatus.NotFound))
+        {
+            return (false, string.Empty, string.Empty);
+        }
+
+        if (result.Status is LyricsStatus.Instrumental or LyricsStatus.NotFound)
+        {
+            return (true, string.Empty, string.Empty);
+        }
+
+        var unsynchronized = NormalizeLyricsText(result.PlainText);
+        if (string.IsNullOrWhiteSpace(unsynchronized) && result.PlainLines.Count > 0)
+        {
+            unsynchronized = NormalizeLyricsText(string.Join("\n", result.PlainLines));
+        }
+
+        if (string.IsNullOrWhiteSpace(unsynchronized))
+        {
+            unsynchronized = string.Empty;
+        }
+
+        var synchronized = string.Empty;
+        if (result.Status == LyricsStatus.Synced)
+        {
+            synchronized = NormalizeLyricsText(result.SyncedText);
+            if (string.IsNullOrWhiteSpace(synchronized))
+            {
+                synchronized = FormatLrc(result.SyncedLines);
+            }
+
+            if (string.IsNullOrWhiteSpace(synchronized))
+            {
+                synchronized = string.Empty;
+            }
+        }
+
+        return (true, unsynchronized, synchronized);
+    }
+
+    private static string FormatLrc(IEnumerable<LyricLine> lines)
+    {
+        return string.Join("\n", lines.Select(line =>
+        {
+            var totalMinutes = Math.Max(0, (int)Math.Floor(line.Time.TotalMinutes));
+            var seconds = Math.Max(0, line.Time.TotalSeconds - (totalMinutes * 60));
+            return $"[{totalMinutes:00}:{seconds.ToString("00.00", CultureInfo.InvariantCulture)}]{line.Text}";
+        }));
+    }
+
     private static string FormatSynchronizedLyrics(
         IEnumerable<ATL.LyricsInfo.LyricsPhrase> phrases)
     {
@@ -557,22 +613,22 @@ public sealed class AudioTagService
     {
         ArgumentNullException.ThrowIfNull(draft);
         if (draft.Rating is < 0 or > 5 || draft.AlbumRating is < 0 or > 5 || draft.ArtistRating is < 0 or > 5)
-            throw new InvalidDataException("Ratings must be between zero and five stars.");
-        ValidateFieldLength("Album artist", draft.AlbumArtist, BurnTrackDraft.MaxArtistLength);
-        ValidateFieldLength("Title", draft.Title, BurnTrackDraft.MaxTitleLength);
-        ValidateFieldLength("Artist", draft.Artist, BurnTrackDraft.MaxArtistLength);
-        ValidateFieldLength("Album", draft.Album, BurnTrackDraft.MaxAlbumLength);
-        ValidateFieldLength("Genre", draft.Genre, BurnTrackDraft.MaxGenreLength);
-        ValidateFieldLength("Year", draft.Year, BurnTrackDraft.MaxYearLength);
-        ValidateFieldLength("Track number", draft.TrackNumber, BurnTrackDraft.MaxTrackNumberLength);
-        ValidateFieldLength("Track count", draft.TrackTotal, BurnTrackDraft.MaxTrackTotalLength);
-        ValidateFieldLength("Unsynchronized lyrics", draft.UnsynchronizedLyrics, BurnTrackDraft.MaxLyricsLength);
-        ValidateFieldLength("Synchronized lyrics", draft.SynchronizedLyrics, BurnTrackDraft.MaxLyricsLength);
+            throw new InvalidDataException(Loc.Get("RatingsMustBeBetweenZeroAndFive"));
+        ValidateFieldLength(Loc.Get("AlbumArtist"), draft.AlbumArtist, BurnTrackDraft.MaxArtistLength);
+        ValidateFieldLength(Loc.Get("Title"), draft.Title, BurnTrackDraft.MaxTitleLength);
+        ValidateFieldLength(Loc.Get("Artist"), draft.Artist, BurnTrackDraft.MaxArtistLength);
+        ValidateFieldLength(Loc.Get("Album"), draft.Album, BurnTrackDraft.MaxAlbumLength);
+        ValidateFieldLength(Loc.Get("Genre"), draft.Genre, BurnTrackDraft.MaxGenreLength);
+        ValidateFieldLength(Loc.Get("Year"), draft.Year, BurnTrackDraft.MaxYearLength);
+        ValidateFieldLength(Loc.Get("TrackNumber"), draft.TrackNumber, BurnTrackDraft.MaxTrackNumberLength);
+        ValidateFieldLength(Loc.Get("TrackCount"), draft.TrackTotal, BurnTrackDraft.MaxTrackTotalLength);
+        ValidateFieldLength(Loc.Get("UnsynchronizedLyrics"), draft.UnsynchronizedLyrics, BurnTrackDraft.MaxLyricsLength);
+        ValidateFieldLength(Loc.Get("SynchronizedLyrics"), draft.SynchronizedLyrics, BurnTrackDraft.MaxLyricsLength);
         if (!string.IsNullOrWhiteSpace(draft.SynchronizedLyrics)
             && LrcParser.Parse(draft.SynchronizedLyrics).Count == 0)
         {
             throw new InvalidDataException(
-                "Synchronized lyrics must use LRC timestamps such as [00:12.34].");
+                Loc.Get("SynchronizedLyricsMustUseLRCTimestampsSuch"));
         }
         _ = ParseYear(draft.Year);
         var trackNumber = ParseTrackNumber(draft.TrackNumber);
@@ -583,7 +639,7 @@ public sealed class AudioTagService
     {
         if (value.Length > maximumLength)
         {
-            throw new InvalidDataException($"{fieldName} cannot be longer than {maximumLength} characters.");
+            throw new InvalidDataException(Loc.Get("CannotBeLongerThanCharacters", fieldName, maximumLength));
         }
     }
 
@@ -602,12 +658,12 @@ public sealed class AudioTagService
             return year;
         }
 
-        throw new InvalidDataException("Year must contain exactly four digits.");
+        throw new InvalidDataException(Loc.Get("YearMustContainExactlyFourDigits"));
     }
 
     private static int? ParseTrackNumber(string value)
     {
-        return ParseTrackValue(value, "Track number");
+        return ParseTrackValue(value, Loc.Get("TrackNumber"));
     }
 
     private static int? ParseTrackTotal(string value, string trackNumber)
@@ -617,11 +673,11 @@ public sealed class AudioTagService
 
     private static int? ParseTrackTotal(string value, int? trackNumber)
     {
-        var total = ParseTrackValue(value, "Track count");
+        var total = ParseTrackValue(value, Loc.Get("TrackCount"));
 
         if (trackNumber is { } number && total is { } count && number > count)
         {
-            throw new InvalidDataException("Track number cannot be greater than the track count.");
+            throw new InvalidDataException(Loc.Get("TrackNumberCannotBeGreaterThanThe"));
         }
 
         return total;
@@ -639,7 +695,7 @@ public sealed class AudioTagService
             || parsed is < 1 or > BurnTrackDraft.MaxTrackValue)
         {
             throw new InvalidDataException(
-                $"{fieldName} must be a whole number from 1 to {BurnTrackDraft.MaxTrackValue}.");
+                Loc.Get("MustBeAWholeNumberFrom1", fieldName, BurnTrackDraft.MaxTrackValue));
         }
 
         return parsed;

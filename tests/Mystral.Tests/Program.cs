@@ -22,6 +22,12 @@ internal static class Program
     {
         var tests = new (string Name, Action Test)[]
         {
+            ("language packs cover English, preserve arguments, and fall back safely", LanguageTests.CheckPacks),
+            ("YouTube results require a strong match and rank explicit versions", DownloadTests.Matches),
+            ("downloads preserve combined artist and album and reject unrelated releases", DownloadTests.Album),
+            ("downloads gate tools, restrict audio and preserve existing files", DownloadTests.Audio),
+            ("downloads keep lyrics on release misses and skip Turbo duplicates", DownloadTests.Fetch),
+            ("download windows and pill support lookup without a downloader", DownloadTests.Windows),
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
             ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),
             ("LRC parser and vocal resolver classify multi-singer alignment safely", LrcParserTests.ParseDetectsMultiSingerVocalAlignment),
@@ -70,6 +76,7 @@ internal static class Program
             ("globe API client includes device metadata on link claim, ack, and status requests", GlobeListeningTests.IncludesClientDeviceMetadataOnLinkRequests),
             ("models expose expected defaults and computed properties", ModelTests.DefaultsAndComputedPropertiesAreStable),
             ("artwork tint clamps colors and extracts usable dominant tints", ArtworkTintTests.ColorHelpersAreStable),
+            ("theme swatches, color mixer and transparency preserve the selected settings", GlassTransparencyTests.ThemeEditorSelections),
             ("glass transparency scales backing, scrims, overlays, and MusicInfoPanel brushes safely", GlassTransparencyTests.ScalesLayersAndUpdatesPanelBrushes),
             ("track-change artwork waits for a settled cover before replacing the outgoing one", ArtworkLoadingPolicyTests.WaitsForSettledCover),
             ("app volume matches every audio session of the media session's app", AppAudioSessionMatcherTests.MatchesSessionsOfTheSameApp),
@@ -159,6 +166,79 @@ internal static class Program
 
         Console.Error.WriteLine(string.Join(Environment.NewLine + Environment.NewLine, failures));
         return 1;
+    }
+}
+
+static class LanguageTests
+{
+    public static void CheckPacks()
+    {
+        using var temp = TempDir.Create();
+        var path = Path.Combine(temp.Path, "settings.json");
+        var credentials = new MemorySecureCredentialStore();
+        var service = new AppSettingsService(path, credentials);
+        Check.Equal("en", service.Settings.Language);
+        service.Save(service.Settings with { Language = "pt-BR" });
+        Check.Equal("pt-BR", new AppSettingsService(path, credentials).Settings.Language);
+
+        var folder = Path.Combine(AppContext.BaseDirectory, "Languages");
+        Dictionary<string, string> Read(string code)
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, code + ".json")));
+            return doc.RootElement.GetProperty("Strings").EnumerateObject()
+                .ToDictionary(p => p.Name, p => p.Value.GetString()!);
+        }
+
+        try
+        {
+            var english = Read("en");
+            foreach (var code in new[] { "en", "es", "fr", "pt-BR", "zh-Hans" })
+            {
+                Loc.Initialize(code);
+                Check.Equal(code, Loc.Resolve(code));
+                var strings = Read(code);
+                Check.Equal(english.Count, strings.Count);
+                foreach (var (key, original) in english)
+                {
+                    var value = strings[key];
+                    Check.True(!string.IsNullOrWhiteSpace(value) && Loc.HasMatchingPlaceholders(original, value),
+                        $"Invalid translation in {code} for {key}");
+                    Check.Equal(value, Loc.Get(key));
+                    System.Text.CompositeFormat.Parse(value);
+                }
+                var pill = new PlaybackPill();
+                Check.Equal(strings["Lyrics"], pill.LyricsButton.ToolTip);
+                pill.SetPlaybackState(MediaSnapshot.Empty with { IsPlaying = true });
+                Check.Equal(strings["Pause"], pill.PlayPauseButton.ToolTip);
+                Check.NotNull(pill.PlayPauseIcon.Source);
+            }
+
+            var custom = Path.Combine(temp.Path, "languages");
+            Directory.CreateDirectory(custom);
+            File.WriteAllText(Path.Combine(custom, "bad.json"), "{");
+            File.WriteAllText(Path.Combine(custom, "test.json"), """
+                {"Name":"Test","Strings":{"Save":"Keep","Close":" ","SeekPosition":"{9}","TrackPosition":"{1}/{0}"}}
+                """);
+            Loc.Initialize("TEST", custom);
+            Check.Equal("Keep", Loc.Get("Save"));
+            Check.Equal("Close", Loc.Get("Close"));
+            Check.Equal("Seek: 0:32", Loc.Get("SeekPosition", "0:32"));
+            Check.Equal("8/3", Loc.Get("TrackPosition", 3, 8));
+            Check.Equal("en", Loc.Resolve("bad"));
+            File.WriteAllText(Path.Combine(custom, "es.json"), """
+                {"Name":"Español","Strings":{"Save":"Aplicar","SeekPosition":"{0:bad}"}}
+                """);
+            Loc.Initialize("es", folder, custom);
+            Check.Equal("Aplicar", Loc.Get("Save"));
+            Check.Equal(Read("es")["Close"], Loc.Get("Close"));
+            Check.Equal(Read("es")["SeekPosition"], Loc.Get("SeekPosition"));
+            Loc.Initialize("missing", Path.Combine(temp.Path, "missing"));
+            Check.Equal("Save", Loc.Get("Save"));
+        }
+        finally
+        {
+            Loc.Initialize("en");
+        }
     }
 }
 
@@ -753,6 +833,7 @@ static class AppSettingsServiceTests
             Appearance = new AppearanceSettings
             {
                 PlayerThemeColor = "  #a1b2c3  ",
+                EnableTransparency = false,
                 GlassTransparency = 78,
                 TintPlaybackControls = true,
                 CompactSideActionButtons = true
@@ -794,6 +875,8 @@ static class AppSettingsServiceTests
         Check.Equal(BurnLyricsProvider.Lrclib, reloaded.Settings.Behavior.BurnLyricsProvider);
         Check.Equal("#A1B2C3", reloaded.Settings.Appearance.PlayerThemeColor);
         Check.Equal(78, reloaded.Settings.Appearance.GlassTransparency);
+        Check.False(reloaded.Settings.Appearance.EnableTransparency);
+        Check.Equal(0, reloaded.Settings.Appearance.EffectiveGlassTransparency);
         Check.True(reloaded.Settings.Appearance.TintPlaybackControls);
         Check.True(reloaded.Settings.Appearance.CompactSideActionButtons);
         Check.False(reloaded.Settings.Social.IsAccountLinked);
@@ -879,6 +962,8 @@ static class AppSettingsServiceTests
         Check.Equal(
             AppearanceSettings.DefaultGlassTransparency,
             missingTransparency.Settings.Appearance.GlassTransparency);
+        Check.True(missingTransparency.Settings.Appearance.EnableTransparency);
+        Check.Equal(50, missingTransparency.Settings.Appearance.EffectiveGlassTransparency);
 
         var legacyPath = Path.Combine(temp.Path, "legacy-settings.json");
         var legacyStore = new MemorySecureCredentialStore();
@@ -5387,6 +5472,66 @@ static class ArtworkTintTests
 
 static class GlassTransparencyTests
 {
+    public static void ThemeEditorSelections()
+    {
+        var editor = new ThemeEditor();
+        var previews = new List<Color?>();
+        editor.ThemeChanged += previews.Add;
+        editor.LoadSettings(new AppearanceSettings { GlassTransparency = 73, EnableTransparency = false });
+        editor.Mixer.IsExpanded = true;
+        editor.Measure(new System.Windows.Size(420, double.PositiveInfinity));
+        editor.Arrange(new System.Windows.Rect(editor.DesiredSize));
+        Check.Equal(0, previews.Count);
+        Check.Equal(string.Empty, editor.PlayerThemeColor);
+        Check.False(editor.Transparency.IsEnabled);
+        Check.Equal(73, editor.GlassTransparency);
+        var glass = -1;
+        editor.GlassChanged += value => glass = value;
+        editor.EnableTransparency.IsChecked = true;
+        editor.EnableTransparency.RaiseEvent(new System.Windows.RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check.True(editor.Transparency.IsEnabled);
+        Check.Equal(73, glass);
+        editor.EnableTransparency.IsChecked = false;
+        editor.EnableTransparency.RaiseEvent(new System.Windows.RoutedEventArgs(Wpf.Button.ClickEvent));
+        Check.Equal(0, glass);
+        Check.Equal(73, editor.GlassTransparency);
+
+        var tiles = editor.Palette.Children.OfType<Wpf.RadioButton>().ToArray();
+        Check.Equal(10, tiles.Length);
+        foreach (var tile in tiles[1..^1])
+        {
+            tile.IsChecked = true;
+            var hex = editor.PlayerThemeColor;
+            Check.Equal((string)tile.Tag, hex);
+            Check.Equal(previews[^1], (Color?)((SolidColorBrush)editor.ColorSample.Background).Color);
+            editor.LoadSettings(new AppearanceSettings { PlayerThemeColor = hex });
+            Check.True(tile.IsChecked == true);
+        }
+
+        editor.Hue.Value = 0;
+        editor.Saturation.Value = 100;
+        editor.Brightness.Value = 100;
+        Check.Equal("#FF0000", editor.PlayerThemeColor);
+        Check.True(editor.Custom.IsChecked == true);
+        editor.Hue.Value = 120;
+        Check.Equal("#00FF00", editor.PlayerThemeColor);
+        editor.Saturation.Value = 0;
+        Check.Equal("#FFFFFF", editor.PlayerThemeColor);
+        editor.Brightness.Value = 0;
+        Check.Equal("#000000", editor.PlayerThemeColor);
+        editor.Hue.Value = 240;
+        editor.Saturation.Value = 100;
+        editor.Brightness.Value = 100;
+        Check.Equal("#0000FF", editor.PlayerThemeColor);
+        Check.Equal(Colors.Blue, ((SolidColorBrush)editor.ColorSample.Background).Color);
+        editor.Automatic.IsChecked = true;
+        Check.True(previews[^1] == null);
+        Check.Equal(string.Empty, editor.PlayerThemeColor);
+        editor.LoadSettings(new AppearanceSettings { PlayerThemeColor = "#987ABC" });
+        Check.True(editor.Custom.IsChecked == true);
+        Check.Equal("#987ABC", editor.PlayerThemeColor);
+    }
+
     public static void ScalesLayersAndUpdatesPanelBrushes()
     {
         // Default (50%) preserves every existing alpha and opacity exactly.
@@ -8465,8 +8610,8 @@ static class AudioTagServiceTests
         var album = (System.Windows.Controls.TextBox)window.FindName("AlbumBox");
         album.Text = "September";
         Check.True(tracks.All(t => t.Album == "September"));
-        Check.Equal("September", ((Wpf.TextBlock)window.FindName("DiscName")).Text);
-        Check.Equal("Eileen", ((Wpf.TextBlock)window.FindName("DiscArtist")).Text);
+        Check.Equal("September", ((MarqueeText)window.FindName("DiscName")).Text);
+        Check.Equal("Eileen", ((MarqueeText)window.FindName("DiscArtist")).Text);
         list.SelectedIndex = 1;
         var title = (System.Windows.Controls.TextBox)window.FindName("TitleBox");
         title.Text = "New title";

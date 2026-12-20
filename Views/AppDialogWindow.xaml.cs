@@ -44,6 +44,31 @@ public partial class AppDialogWindow : Window
         return ShowDialog(owner, title, message, FromSystemIcon(System.Drawing.SystemIcons.Information), ContinueButtons(), "confirmation.wav");
     }
 
+    internal static bool ShowDownloadTerms(Window owner, bool requestAcceptance)
+    {
+        var dialog = new AppDialogWindow(Loc.Get("DownloadTerms"), FromSystemIcon(System.Drawing.SystemIcons.Information),
+            requestAcceptance
+                ? [new DialogButtonSpec(Loc.Get("Accept"), MessageBoxResult.Yes, false, false),
+                   new DialogButtonSpec(Loc.Get("Cancel"), MessageBoxResult.Cancel, true, true)]
+                : ContinueButtons());
+        var text = dialog.DialogDescriptionText.Inlines;
+        text.Add(new Run(Loc.Get("LookupNotice") + "\n\n" + Loc.Get("DownloadNotice") + "\n\n"));
+        foreach (var (caption, url) in new[]
+        {
+            ("YouTube", "https://www.youtube.com/static?template=terms"),
+            ("yt-dlp", "https://github.com/yt-dlp/yt-dlp#license"),
+            ("17 USC §§ 106–107", "https://www.copyright.gov/title17/92chap1.html"),
+            ("§ 1201", "https://www.copyright.gov/title17/92chap12.html")
+        })
+        {
+            var link = new Hyperlink(new Run(caption)) { NavigateUri = new Uri(url) };
+            link.RequestNavigate += dialog.Hyperlink_RequestNavigate;
+            text.Add(link);
+            text.Add(new Run("   "));
+        }
+        return ShowDialog(owner, dialog) == MessageBoxResult.Yes;
+    }
+
     internal static MessageBoxResult ShowConfirmationWithLink(
         Window owner,
         string title,
@@ -158,14 +183,14 @@ public partial class AppDialogWindow : Window
     {
         AppDialogWindow? dialog = null;
         dialog = new AppDialogWindow(
-            $"About {AppMetadata.Name}",
+            Loc.Get("AboutApp", AppMetadata.Name),
             IconImageSource.LoadBestFitFrame("Resources/ico.ico", 32),
             checkForUpdates is null
                 ? OkButtons()
                 :
                 [
-                    new DialogButtonSpec("Check for updates", MessageBoxResult.None, IsDefault: false, IsCancel: false, ClickAsync: button => checkForUpdates(dialog!, button)),
-                    new DialogButtonSpec("OK", MessageBoxResult.OK, IsDefault: true, IsCancel: true)
+                    new DialogButtonSpec(Loc.Get("CheckForUpdates"), MessageBoxResult.None, IsDefault: false, IsCancel: false, ClickAsync: button => checkForUpdates(dialog!, button)),
+                    new DialogButtonSpec(Loc.Get("OK"), MessageBoxResult.OK, IsDefault: true, IsCancel: true)
                 ]);
 
         dialog.Width = 430;
@@ -176,7 +201,7 @@ public partial class AppDialogWindow : Window
         dialog.AboutDialogContent.Visibility = Visibility.Visible;
         dialog.AboutLogoImage.Source = IconImageSource.LoadBestFrame("Resources/ico.ico");
         dialog.AboutAppNameText.Text = AppMetadata.Name;
-        dialog.AboutVersionText.Text = $"version {AppMetadata.Version}";
+        dialog.AboutVersionText.Text = Loc.Get("AppVersion", AppMetadata.Version);
         dialog.AboutCopyrightText.Text = $"Copyright © {DateTime.Now.Year} ponkis.";
 
         return ShowDialog(owner, dialog);
@@ -190,9 +215,9 @@ public partial class AppDialogWindow : Window
             message,
             FromSystemIcon(System.Drawing.SystemIcons.Question),
             [
-                new DialogButtonSpec("Yes", MessageBoxResult.Yes, IsDefault: true, IsCancel: false),
-                new DialogButtonSpec("No", MessageBoxResult.No, IsDefault: false, IsCancel: false),
-                new DialogButtonSpec("Cancel", MessageBoxResult.Cancel, IsDefault: false, IsCancel: true)
+                new DialogButtonSpec(Loc.Get("Yes"), MessageBoxResult.Yes, IsDefault: true, IsCancel: false),
+                new DialogButtonSpec(Loc.Get("No"), MessageBoxResult.No, IsDefault: false, IsCancel: false),
+                new DialogButtonSpec(Loc.Get("Cancel"), MessageBoxResult.Cancel, IsDefault: false, IsCancel: true)
             ],
             "confirmation.wav");
     }
@@ -205,8 +230,8 @@ public partial class AppDialogWindow : Window
             message,
             FromSystemIcon(System.Drawing.SystemIcons.Warning),
             [
-                new DialogButtonSpec("Retry", MessageBoxResult.Yes, IsDefault: true, IsCancel: false),
-                new DialogButtonSpec("Cancel", MessageBoxResult.Cancel, IsDefault: false, IsCancel: true)
+                new DialogButtonSpec(Loc.Get("Retry"), MessageBoxResult.Yes, IsDefault: true, IsCancel: false),
+                new DialogButtonSpec(Loc.Get("Cancel"), MessageBoxResult.Cancel, IsDefault: false, IsCancel: true)
             ],
             "warning.wav");
     }
@@ -277,7 +302,7 @@ public partial class AppDialogWindow : Window
         }
         catch (Exception ex)
         {
-            ShowWarning(this, "Could not open link", ex.Message);
+            ShowWarning(this, Loc.Get("CouldNotOpenLink"), ex.Message);
         }
         finally
         {
@@ -293,11 +318,11 @@ public partial class AppDialogWindow : Window
             UseShellExecute = true
         }) is null)
         {
-            throw new InvalidOperationException("Windows did not open the link.");
+            throw new InvalidOperationException(Loc.Get("WindowsDidNotOpenTheLink"));
         }
     }
 
-    private static void PlayDialogSound(string? fileName)
+    internal static void PlayDialogSound(string? fileName)
     {
         if (string.IsNullOrWhiteSpace(fileName))
         {
@@ -319,12 +344,12 @@ public partial class AppDialogWindow : Window
 
     private static IReadOnlyList<DialogButtonSpec> ContinueButtons()
     {
-        return [new DialogButtonSpec("Continue", MessageBoxResult.OK, IsDefault: true, IsCancel: true)];
+        return [new DialogButtonSpec(Loc.Get("Continue"), MessageBoxResult.OK, IsDefault: true, IsCancel: true)];
     }
 
     private static IReadOnlyList<DialogButtonSpec> OkButtons()
     {
-        return [new DialogButtonSpec("OK", MessageBoxResult.OK, IsDefault: true, IsCancel: true)];
+        return [new DialogButtonSpec(Loc.Get("OK"), MessageBoxResult.OK, IsDefault: true, IsCancel: true)];
     }
 
     private void ConfigureButtons(IReadOnlyList<DialogButtonSpec> buttons)

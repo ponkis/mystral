@@ -1,0 +1,242 @@
+<UserControl x:Class="Mystral.Controls.ThemeEditor"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:Mystral">
+    <UserControl.Resources>
+        <Style x:Key="MixerSlider" TargetType="Slider">
+            <Setter Property="Maximum" Value="100" />
+            <Setter Property="SmallChange" Value="1" />
+            <Setter Property="LargeChange" Value="10" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="26" Background="Transparent">
+                            <Border Margin="4,0" Height="13" CornerRadius="2"
+                                    BorderBrush="#829099" BorderThickness="1"
+                                    Background="{TemplateBinding Background}">
+                                <Border BorderThickness="1" CornerRadius="1" BorderBrush="#60FFFFFF" />
+                            </Border>
+                            <Track x:Name="PART_Track" Height="20">
+                                <Track.Thumb>
+                                    <Thumb Width="10">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="Rim" CornerRadius="2" BorderThickness="1" BorderBrush="#576168">
+                                                    <Border BorderBrush="White" BorderThickness="1" CornerRadius="1">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                                                <GradientStop Color="#FDFDFD" Offset="0" />
+                                                                <GradientStop Color="#E9EDF0" Offset="0.5" />
+                                                                <GradientStop Color="#C7D0D6" Offset="0.51" />
+                                                                <GradientStop Color="#E2E6E9" Offset="1" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Rim" Property="BorderBrush" Value="#0079C1" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Rim" Property="BorderBrush" Value="#004D87" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <DockPanel Margin="0,0,0,4">
+            <TextBlock Foreground="#003399" FontSize="14" Margin="0,0,9,0" Text="{loc:Translate Theme}" />
+            <Border Height="1" Background="#C0C9D2" />
+        </DockPanel>
+        <UniformGrid x:Name="Palette" Columns="5" RadioButton.Checked="Swatch_Checked">
+            <UniformGrid.Resources>
+                <Style TargetType="RadioButton">
+                    <Setter Property="Cursor" Value="Hand" />
+                    <Setter Property="Margin" Value="1" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="RadioButton">
+                                <Border x:Name="Tile" CornerRadius="3" Background="Transparent"
+                                        BorderThickness="1" BorderBrush="Transparent">
+                                    <Border x:Name="Inset" BorderThickness="1" BorderBrush="Transparent"
+                                            CornerRadius="2" Padding="0,2,0,4">
+                                        <StackPanel>
+                                            <Grid Width="58" Height="58">
+                                                <Border x:Name="Image" Background="{TemplateBinding Background}"
+                                                        RenderOptions.BitmapScalingMode="HighQuality" />
+                                                <Border x:Name="Glass" Visibility="Collapsed" Margin="4,2,4,6"
+                                                        CornerRadius="7" BorderThickness="1.5"
+                                                        Background="{TemplateBinding Background}">
+                                                    <Border.Effect>
+                                                        <DropShadowEffect BlurRadius="3" ShadowDepth="1.5" Direction="305"
+                                                                          Color="#426F79" Opacity="0.55" />
+                                                    </Border.Effect>
+                                                    <Border.BorderBrush>
+                                                        <LinearGradientBrush StartPoint="0.1,0" EndPoint="0.85,1">
+                                                            <GradientStop Offset="0" Color="#C5C3C1" />
+                                                            <GradientStop Offset="0.15" Color="#FFFFFF" />
+                                                            <GradientStop Offset="0.34" Color="#A8A5AC" />
+                                                            <GradientStop Offset="0.50" Color="#FEFFFF" />
+                                                            <GradientStop Offset="0.68" Color="#87C7D3" />
+                                                            <GradientStop Offset="0.85" Color="#C1E8EE" />
+                                                            <GradientStop Offset="1" Color="#429BA9" />
+                                                        </LinearGradientBrush>
+                                                    </Border.BorderBrush>
+                                                    <Border BorderBrush="#CAFFFFFF" BorderThickness="1" CornerRadius="6">
+                                                        <Grid>
+                                                            <Border CornerRadius="4">
+                                                                <Border.Background>
+                                                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                        <GradientStop Offset="0" Color="#BCFFFFFF" />
+                                                                        <GradientStop Offset="0.6" Color="#00FFFFFF" />
+                                                                        <GradientStop Offset="0.94" Color="#52FFFFFF" />
+                                                                        <GradientStop Offset="1" Color="#AFFFFFFF" />
+                                                                    </LinearGradientBrush>
+                                                                </Border.Background>
+                                                            </Border>
+                                                            <Path Fill="#66FFFFFF" Stretch="Fill"
+                                                                  Data="M0,38 L0,5 Q0,0 5,0 L35,0 Q40,0 40,4 Q13,9 0,38 Z" />
+                                                        </Grid>
+                                                    </Border>
+                                                </Border>
+                                            </Grid>
+                                            <TextBlock Text="{TemplateBinding Content}" FontSize="12"
+                                                       TextAlignment="Center" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="Tag" Value="{x:Null}">
+                                        <Setter TargetName="Image" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Glass" Property="Visibility" Value="Visible" />
+                                    </Trigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Tile" Property="Background" Value="#EBF6FE" />
+                                        <Setter TargetName="Tile" Property="BorderBrush" Value="#B8D6FB" />
+                                    </Trigger>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="Inset" Property="BorderBrush" Value="#E6FFFFFF" />
+                                        <Setter TargetName="Tile" Property="BorderBrush" Value="#7DA2CE" />
+                                        <Setter TargetName="Tile" Property="Background">
+                                            <Setter.Value>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#EAF6FF" Offset="0" />
+                                                    <GradientStop Color="#C1E4FC" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </UniformGrid.Resources>
+            <RadioButton x:Name="Automatic" Content="{loc:Translate Automatic}"
+                         ToolTip="{loc:Translate FollowArtwork}">
+                <RadioButton.Background>
+                    <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
+                        <GradientStop Offset="0" Color="#4255C2" />
+                        <GradientStop Offset="0.24" Color="#13A6EC" />
+                        <GradientStop Offset="0.48" Color="#60C874" />
+                        <GradientStop Offset="0.7" Color="#FFBF36" />
+                        <GradientStop Offset="1" Color="#EC4A65" />
+                    </LinearGradientBrush>
+                </RadioButton.Background>
+            </RadioButton>
+            <RadioButton x:Name="Custom" Content="{loc:Translate Custom}" Click="Custom_Click" />
+        </UniformGrid>
+
+        <DockPanel Margin="1,10,1,4">
+            <CheckBox x:Name="EnableTransparency" Content="{loc:Translate EnableTransparency}"
+                      Click="TransparencyChanged" />
+            <TextBlock HorizontalAlignment="Right" IsEnabled="{Binding IsChecked, ElementName=EnableTransparency}">
+                <Hyperlink x:Name="ResetTransparency" Click="ResetTransparency_Click"><Run Text="{loc:Translate Default}" /></Hyperlink>
+            </TextBlock>
+        </DockPanel>
+        <DockPanel x:Name="TransparencyRow" Margin="1,0" IsEnabled="{Binding IsChecked, ElementName=EnableTransparency}">
+            <DockPanel.Style>
+                <Style TargetType="DockPanel">
+                    <Style.Triggers>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </DockPanel.Style>
+            <TextBlock VerticalAlignment="Center" Foreground="#555555" Text="{loc:Translate Solid}" />
+            <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Width="40" TextAlignment="Right"
+                       Text="{Binding Value, ElementName=Transparency, StringFormat={}{0:0}%}" />
+            <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#555555" Text="{loc:Translate Transparent}" />
+            <Slider x:Name="Transparency" Margin="8,0" Maximum="100" LargeChange="10" SmallChange="1"
+                    AutomationProperties.Name="{loc:Translate Transparency}"
+                    IsMoveToPointEnabled="True" IsSnapToTickEnabled="True" TickFrequency="1"
+                    ValueChanged="TransparencyChanged" />
+        </DockPanel>
+
+        <Expander x:Name="Mixer" Margin="0,9,0,0" Expanded="Mixer_Expanded">
+            <Expander.Header>
+                <TextBlock>
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="{loc:Translate ShowColorMixer}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsExpanded, ElementName=Mixer}" Value="True">
+                                    <Setter Property="Text" Value="{loc:Translate HideColorMixer}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Expander.Header>
+            <Grid Margin="4,5,1,4" x:Name="MixerContents">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Margin="0,0,12,0" VerticalAlignment="Center" Text="{loc:Translate Hue}" />
+                <Slider Grid.Column="1" x:Name="Hue" Maximum="360" Style="{StaticResource MixerSlider}"
+                        AutomationProperties.Name="{loc:Translate Hue}" ValueChanged="MixColor">
+                    <Slider.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Offset="0" Color="Red" />
+                            <GradientStop Offset="0.16667" Color="Yellow" />
+                            <GradientStop Offset="0.33333" Color="Lime" />
+                            <GradientStop Offset="0.5" Color="Cyan" />
+                            <GradientStop Offset="0.66667" Color="Blue" />
+                            <GradientStop Offset="0.83333" Color="Magenta" />
+                            <GradientStop Offset="1" Color="Red" />
+                        </LinearGradientBrush>
+                    </Slider.Background>
+                </Slider>
+                <TextBlock Grid.Row="1" Margin="0,0,12,0" VerticalAlignment="Center" Text="{loc:Translate Saturation}" />
+                <Slider Grid.Row="1" Grid.Column="1" x:Name="Saturation" Style="{StaticResource MixerSlider}"
+                        AutomationProperties.Name="{loc:Translate Saturation}" ValueChanged="MixColor" />
+                <TextBlock Grid.Row="2" Margin="0,0,12,0" VerticalAlignment="Center" Text="{loc:Translate Brightness}" />
+                <Slider Grid.Row="2" Grid.Column="1" x:Name="Brightness" Style="{StaticResource MixerSlider}"
+                        AutomationProperties.Name="{loc:Translate Brightness}" ValueChanged="MixColor" />
+                <Border Grid.Column="2" Grid.RowSpan="3" Margin="10,0,0,0" Width="42" Height="42"
+                        BorderBrush="#858F96" BorderThickness="1" Padding="2" Background="White" CornerRadius="3">
+                    <Border x:Name="ColorSample" CornerRadius="1" />
+                </Border>
+            </Grid>
+        </Expander>
+    </StackPanel>
+</UserControl>

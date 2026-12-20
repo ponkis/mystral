@@ -140,7 +140,7 @@ public partial class BurningWindow
         catch (Exception ex)
         {
             LoadOptions();
-            AppDialogWindow.ShowWarning(this, "Could not save burn settings", ex.Message);
+            AppDialogWindow.ShowWarning(this, Loc.Get("CouldNotSaveBurnSettings"), ex.Message);
         }
         UpdateArtworkAccess();
     }
@@ -154,8 +154,8 @@ public partial class BurningWindow
         var overwrite = automatic && SettingsService.Settings.Behavior.OverwriteBurnData;
         if (!automatic)
         {
-            var choice = AppDialogWindow.ShowQuestion(this, "Fetch all tracks",
-                "Replace existing information with online matches?\n\nChoose No to fill only missing information.");
+            var choice = AppDialogWindow.ShowQuestion(this, Loc.Get("FetchAllTracks"),
+                Loc.Get("ReplaceExistingInformationWithOnlineMatchesChoose"));
             if (choice == MessageBoxResult.Cancel) return;
             overwrite = choice == MessageBoxResult.Yes;
         }
@@ -165,7 +165,7 @@ public partial class BurningWindow
             .Where(item => MusicBrainzService.HasSufficientLookupCriteria(item.Query)).ToList();
         if (candidates.Count == 0)
         {
-            if (!automatic) AppDialogWindow.ShowWarning(this, "More details needed", "Enter a title or identifying album and track details first.");
+            if (!automatic) AppDialogWindow.ShowWarning(this, Loc.Get("MoreDetailsNeeded"), Loc.Get("EnterATitleOrIdentifyingAlbumAnd"));
             return;
         }
 
@@ -174,13 +174,13 @@ public partial class BurningWindow
         var needDisc = overwrite || _disc?.Details.DiscArtwork == null;
         var matched = 0;
         var errors = 0;
-        var completed = RunDiscOperation("Fetching media information", "Looking up tracks and ratings…", async (window, token) =>
+        var completed = RunDiscOperation(Loc.Get("FetchingMediaInformation"), Loc.Get("LookingUpTracksAndRatings"), async (window, token) =>
         {
             for (var i = 0; i < candidates.Count; i++)
             {
                 var (track, query) = candidates[i];
                 token.ThrowIfCancellationRequested();
-                window.SetProgress((double)i / candidates.Count, $"Track {i + 1} of {candidates.Count}   {track.Title}");
+                window.SetProgress((double)i / candidates.Count, Loc.Get("TrackProgress", i + 1, candidates.Count, track.Title));
                 var lookup = await LookupAsync(track, query, token);
                 token.ThrowIfCancellationRequested();
                 if (lookup.MetadataError != null || lookup.LyricsError != null) errors++;
@@ -217,10 +217,10 @@ public partial class BurningWindow
         LoadDraftIntoEditor(_draft);
         await RefreshArtworkUiAsync();
         if (completed && (!automatic || errors > 0))
-            AppDialogWindow.ShowConfirmation(this, "Fetch complete",
-                $"Found information for {matched} of {candidates.Count} tracks."
-                + (tracks.Count > candidates.Count ? " Add more details to search for the remaining songs." : "")
-                + (errors > 0 ? " Some information could not be downloaded. Try again later." : ""));
+            AppDialogWindow.ShowConfirmation(this, Loc.Get("FetchComplete"),
+                Loc.Get("FoundInformationForOfTracks", matched, candidates.Count)
+                + (tracks.Count > candidates.Count ? Loc.Get("AddMoreTrackDetails") : "")
+                + (errors > 0 ? Loc.Get("PartialDownload") : ""));
     }
 
     internal static void MergeLookup(BurnTrackDraft t, MusicBrainzTrackData? data, LyricsResult? lyrics,
@@ -254,15 +254,15 @@ public partial class BurningWindow
         SyncDraftFromForm();
         var ratings = new Dictionary<(GlobeMusicEntityType, string, string), int>();
         var before = _draft.Copy();
-        var completed = RunDiscOperation("Getting ratings", "Checking your ratings on globe…",
+        var completed = RunDiscOperation(Loc.Get("GettingRatings"), Loc.Get("CheckingYourRatingsOnGlobe"),
             (_, token) => ReadRatingsAsync(_draft, true, ratings, token));
         if (EditingDisc) _disc!.ApplyChanges(before);
         LoadDraftIntoEditor(_draft);
         await RefreshArtworkUiAsync();
         if (completed && !ratings.Values.Any(n => n > 0))
-            AppDialogWindow.ShowWarning(this, "Ratings", ratings.Count == 0
-                ? "Could not retrieve ratings. Check the artist and your connection."
-                : "No personal ratings were found for these details.");
+            AppDialogWindow.ShowWarning(this, Loc.Get("Ratings"), ratings.Count == 0
+                ? Loc.Get("CouldNotRetrieveRatingsCheckTheArtist")
+                : Loc.Get("NoPersonalRatingsWereFoundForThese"));
     }
 
     private async Task ReadRatingsAsync(BurnTrackDraft track, bool overwrite,

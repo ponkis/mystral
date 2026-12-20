@@ -116,39 +116,39 @@ public partial class MusicInfoPanel
         var summary = _trackSummary;
         var lastFm = _trackLastFm;
 
-        AddSection(TrackDetailsPanel, "Track");
+        AddSection(TrackDetailsPanel, Loc.Get("Track"));
         AddLinkedDetail(
             TrackDetailsPanel,
-            "Title",
+            Loc.Get("Title"),
             info.Title,
             MusicBrainzService.BuildRecordingUrl(info.RecordingId),
-            "Open track on MusicBrainz",
+            Loc.Get("OpenTrackOnMusicBrainz"),
             prominent: true);
-        AddArtistCreditsDetail(TrackDetailsPanel, "Artist", info.ArtistCredits, info.Artist, prominent: true);
+        AddArtistCreditsDetail(TrackDetailsPanel, Loc.Get("Artist"), info.ArtistCredits, info.Artist, prominent: true);
         AddLinkedDetail(
             TrackDetailsPanel,
-            "Album",
+            Loc.Get("Album"),
             info.Album,
             MusicBrainzService.BuildReleaseUrl(info.ReleaseId),
-            "Open album on MusicBrainz",
+            Loc.Get("OpenAlbumOnMusicBrainz"),
             prominent: true);
-        AddDetail(TrackDetailsPanel, "First released", info.FirstReleaseDate);
-        AddDetail(TrackDetailsPanel, "Track", FormatTrackNumber(info.TrackNumber, info.TrackTotal));
-        AddDetail(TrackDetailsPanel, "Length", FormatDuration(info.Duration));
-        AddDetail(TrackDetailsPanel, "Version", info.Disambiguation);
+        AddDetail(TrackDetailsPanel, Loc.Get("FirstReleased"), info.FirstReleaseDate);
+        AddDetail(TrackDetailsPanel, Loc.Get("Track"), FormatTrackNumber(info.TrackNumber, info.TrackTotal));
+        AddDetail(TrackDetailsPanel, Loc.Get("Length"), FormatDuration(info.Duration));
+        AddDetail(TrackDetailsPanel, Loc.Get("Version"), info.Disambiguation);
 
         var primaryWork = details?.Works.FirstOrDefault();
         if (primaryWork is { Languages.Count: > 0 })
         {
             AddDetail(
                 TrackDetailsPanel,
-                "Language",
+                Loc.Get("Language"),
                 JoinValues(primaryWork.Languages.Select(FormatIsoLanguage)));
         }
 
         if (details?.Rating is { } trackRating)
         {
-            AddDetail(TrackDetailsPanel, "Rating", FormatRating(trackRating));
+            AddDetail(TrackDetailsPanel, Loc.Get("Rating"), FormatRating(trackRating));
         }
 
         // Dynamic globe track-rating & community slot (updated in place without rebuilding the page).
@@ -170,7 +170,7 @@ public partial class MusicInfoPanel
         var allCredits = CombineTrackCredits(details);
         if (allCredits.Count > 0)
         {
-            AddSection(TrackDetailsPanel, "Credits");
+            AddSection(TrackDetailsPanel, Loc.Get("Credits"));
             AddCreditsRows(TrackDetailsPanel, allCredits);
         }
 
@@ -182,7 +182,7 @@ public partial class MusicInfoPanel
             .ToArray();
         if (otherReleases.Length > 0)
         {
-            AddSection(TrackDetailsPanel, "Also appears on");
+            AddSection(TrackDetailsPanel, Loc.Get("AlsoAppearsOn"));
             foreach (var release in otherReleases)
             {
                 AddReleaseReferenceRow(TrackDetailsPanel, release);
@@ -193,14 +193,14 @@ public partial class MusicInfoPanel
         var combinedTags = MergeDistinctStrings(info.Genres, lastFm?.Tags);
         if (combinedTags.Count > 0)
         {
-            AddSection(TrackDetailsPanel, "Genres & tags");
+            AddSection(TrackDetailsPanel, Loc.Get("GenresTags"));
             AddTagChips(TrackDetailsPanel, combinedTags);
         }
 
         // Optional Last.fm stats
         if (lastFm is not null && (lastFm.Listeners > 0 || lastFm.PlayCount > 0 || lastFm.UserPlayCount is > 0))
         {
-            AddSection(TrackDetailsPanel, "Listening stats");
+            AddSection(TrackDetailsPanel, Loc.Get("ListeningStats"));
             AddStatsStrip(TrackDetailsPanel, lastFm.Listeners, lastFm.PlayCount, lastFm.UserPlayCount);
         }
 
@@ -209,7 +209,7 @@ public partial class MusicInfoPanel
         var iswcs = primaryWork?.Iswcs.Take(2).ToArray() ?? [];
         if (isrcs.Length > 0 || iswcs.Length > 0)
         {
-            AddSection(TrackDetailsPanel, "Identifiers");
+            AddSection(TrackDetailsPanel, Loc.Get("Identifiers"));
             AddDetail(TrackDetailsPanel, "ISRC", JoinValues(isrcs));
             AddDetail(TrackDetailsPanel, "ISWC", JoinValues(iswcs));
         }
@@ -218,7 +218,7 @@ public partial class MusicInfoPanel
         var links = BuildTrackLinks(info, details, summary, lastFm);
         if (links.Count > 0)
         {
-            AddSection(TrackDetailsPanel, "Links");
+            AddSection(TrackDetailsPanel, Loc.Get("Links"));
             AddExternalLinkButtons(TrackDetailsPanel, links);
         }
 
@@ -233,13 +233,13 @@ public partial class MusicInfoPanel
         _artistSummaryCache.TryGetValue(info.ArtistId, out var summary);
         _artistLastFmCache.TryGetValue(info.ArtistId, out var lastFm);
 
-        AddSection(ArtistDetailsPanel, "Artist");
+        AddSection(ArtistDetailsPanel, Loc.Get("Artist"));
         AddLinkedDetail(
             ArtistDetailsPanel,
-            "Name",
+            Loc.Get("Name"),
             info.Name,
             MusicBrainzService.BuildArtistUrl(info.ArtistId),
-            "Open artist on MusicBrainz",
+            Loc.Get("OpenArtistOnMusicBrainz"),
             prominent: true);
 
         if (!string.IsNullOrWhiteSpace(fullCredit)
@@ -247,25 +247,25 @@ public partial class MusicInfoPanel
         {
             AddArtistCreditsDetail(
                 ArtistDetailsPanel,
-                "Track credit",
+                Loc.Get("TrackCredit"),
                 _trackInfo?.ArtistCredits ?? [],
                 fullCredit,
                 prominent: false);
         }
 
-        AddDetail(ArtistDetailsPanel, "Profile", FormatArtistKind(info));
-        AddDetail(ArtistDetailsPanel, "Known for", info.Disambiguation);
-        AddDetail(ArtistDetailsPanel, "Origin", FormatArtistOrigin(info));
-        AddCountryDetail(ArtistDetailsPanel, "Country", info.Country);
+        AddDetail(ArtistDetailsPanel, Loc.Get("Profile"), FormatArtistKind(info));
+        AddDetail(ArtistDetailsPanel, Loc.Get("KnownFor"), info.Disambiguation);
+        AddDetail(ArtistDetailsPanel, Loc.Get("Origin"), FormatArtistOrigin(info));
+        AddCountryDetail(ArtistDetailsPanel, Loc.Get("Country"), info.Country);
         AddDetail(
             ArtistDetailsPanel,
-            string.Equals(info.Type, "Person", StringComparison.OrdinalIgnoreCase) ? "Life span" : "Active",
+            string.Equals(info.Type, "Person", StringComparison.OrdinalIgnoreCase) ? Loc.Get("LifeSpan") : Loc.Get("Active"),
             FormatLifeSpan(info));
         if (info.Rating is { } rating)
         {
-            AddDetail(ArtistDetailsPanel, "Rating", FormatRating(rating));
+            AddDetail(ArtistDetailsPanel, Loc.Get("Rating"), FormatRating(rating));
         }
-        AddDetail(ArtistDetailsPanel, "Aliases", JoinValues(info.Aliases.Take(6)));
+        AddDetail(ArtistDetailsPanel, Loc.Get("Aliases"), JoinValues(info.Aliases.Take(6)));
 
         // Dynamic globe artist-rating & community slot (updated in place without rebuilding the page).
         _globeArtistPage.Slot = new StackPanel();
@@ -288,7 +288,7 @@ public partial class MusicInfoPanel
         {
             AddSection(
                 ArtistDetailsPanel,
-                galleryPhotos.Count > 1 ? $"Photos ({galleryPhotos.Count})" : "Photo");
+                galleryPhotos.Count > 1 ? Loc.Get("Photos", galleryPhotos.Count) : Loc.Get("Photo"));
             AddArtistPhotoGallery(ArtistDetailsPanel, info.Name, galleryPhotos);
         }
 
@@ -306,19 +306,19 @@ public partial class MusicInfoPanel
 
         if (members.Length > 0)
         {
-            AddSection(ArtistDetailsPanel, "Members");
+            AddSection(ArtistDetailsPanel, Loc.Get("Members"));
             AddArtistRelationRows(ArtistDetailsPanel, members);
         }
 
         if (memberOf.Length > 0)
         {
-            AddSection(ArtistDetailsPanel, "Member of");
+            AddSection(ArtistDetailsPanel, Loc.Get("MemberOf"));
             AddArtistRelationRows(ArtistDetailsPanel, memberOf);
         }
 
         if (collaborations.Length > 0)
         {
-            AddSection(ArtistDetailsPanel, "Related projects");
+            AddSection(ArtistDetailsPanel, Loc.Get("RelatedProjects"));
             AddArtistRelationRows(ArtistDetailsPanel, collaborations);
         }
 
@@ -333,7 +333,7 @@ public partial class MusicInfoPanel
         // Similar artists (optional Last.fm)
         if (lastFm is { SimilarArtists.Count: > 0 })
         {
-            AddSection(ArtistDetailsPanel, "Similar artists");
+            AddSection(ArtistDetailsPanel, Loc.Get("SimilarArtists"));
             AddExternalLinkButtons(
                 ArtistDetailsPanel,
                 lastFm.SimilarArtists
@@ -346,14 +346,14 @@ public partial class MusicInfoPanel
         var combinedTags = MergeDistinctStrings(info.Genres, lastFm?.Tags);
         if (combinedTags.Count > 0)
         {
-            AddSection(ArtistDetailsPanel, "Genres & tags");
+            AddSection(ArtistDetailsPanel, Loc.Get("GenresTags"));
             AddTagChips(ArtistDetailsPanel, combinedTags);
         }
 
         // Optional Last.fm stats
         if (lastFm is not null && (lastFm.Listeners > 0 || lastFm.PlayCount > 0 || lastFm.UserPlayCount is > 0))
         {
-            AddSection(ArtistDetailsPanel, "Listening stats");
+            AddSection(ArtistDetailsPanel, Loc.Get("ListeningStats"));
             AddStatsStrip(ArtistDetailsPanel, lastFm.Listeners, lastFm.PlayCount, lastFm.UserPlayCount);
         }
 
@@ -361,7 +361,7 @@ public partial class MusicInfoPanel
         var links = BuildArtistLinks(info, summary, lastFm);
         if (links.Count > 0)
         {
-            AddSection(ArtistDetailsPanel, "Links");
+            AddSection(ArtistDetailsPanel, Loc.Get("Links"));
             AddExternalLinkButtons(ArtistDetailsPanel, links);
         }
 
@@ -376,31 +376,31 @@ public partial class MusicInfoPanel
         _albumTrackBatchGeneration++;
         AlbumDetailsPanel.Children.Clear();
 
-        AddSection(AlbumDetailsPanel, "Album");
+        AddSection(AlbumDetailsPanel, Loc.Get("Album"));
         AddLinkedDetail(
             AlbumDetailsPanel,
-            "Title",
+            Loc.Get("Title"),
             info.Title,
             MusicBrainzService.BuildReleaseUrl(info.ReleaseId),
-            "Open album on MusicBrainz",
+            Loc.Get("OpenAlbumOnMusicBrainz"),
             prominent: true);
         AddArtistCreditsDetail(
             AlbumDetailsPanel,
-            "Artist",
+            Loc.Get("Artist"),
             info.ArtistCredits ?? _trackInfo?.ArtistCredits ?? [],
             info.Artist,
             prominent: true);
-        AddDetail(AlbumDetailsPanel, "Type", FormatReleaseType(info.PrimaryType, info.SecondaryTypes));
-        AddDetail(AlbumDetailsPanel, "First released", info.FirstReleaseDate);
+        AddDetail(AlbumDetailsPanel, Loc.Get("Type"), FormatReleaseType(info.PrimaryType, info.SecondaryTypes));
+        AddDetail(AlbumDetailsPanel, Loc.Get("FirstReleased"), info.FirstReleaseDate);
         if (!string.IsNullOrWhiteSpace(info.ReleaseDate)
             && !string.Equals(info.ReleaseDate, info.FirstReleaseDate, StringComparison.OrdinalIgnoreCase))
         {
-            AddDetail(AlbumDetailsPanel, "Edition date", info.ReleaseDate);
+            AddDetail(AlbumDetailsPanel, Loc.Get("EditionDate"), info.ReleaseDate);
         }
 
-        AddCountryDetail(AlbumDetailsPanel, "Country", info.Country);
-        AddDetail(AlbumDetailsPanel, "Length", FormatAlbumTrackSummary(info));
-        AddDetail(AlbumDetailsPanel, "Edition", info.Disambiguation);
+        AddCountryDetail(AlbumDetailsPanel, Loc.Get("Country"), info.Country);
+        AddDetail(AlbumDetailsPanel, Loc.Get("Length"), FormatAlbumTrackSummary(info));
+        AddDetail(AlbumDetailsPanel, Loc.Get("Edition"), info.Disambiguation);
 
         // Dynamic globe album-rating & community slot (updated in place without rebuilding the page).
         _globeAlbumPage.Slot = new StackPanel();
@@ -419,16 +419,16 @@ public partial class MusicInfoPanel
             || !string.IsNullOrWhiteSpace(info.Barcode);
         if (hasReleaseDetails)
         {
-            AddSection(AlbumDetailsPanel, "Release details");
+            AddSection(AlbumDetailsPanel, Loc.Get("ReleaseDetails"));
             if (info.Labels.Count > 0)
             {
-                AddLabelsDetail(AlbumDetailsPanel, "Label", info.Labels);
+                AddLabelsDetail(AlbumDetailsPanel, Loc.Get("Label"), info.Labels);
             }
 
-            AddDetail(AlbumDetailsPanel, "Format", JoinValues(info.Formats));
-            AddDetail(AlbumDetailsPanel, "Packaging", info.Packaging);
-            AddDetail(AlbumDetailsPanel, "Status", info.Status);
-            AddDetail(AlbumDetailsPanel, "Barcode", info.Barcode);
+            AddDetail(AlbumDetailsPanel, Loc.Get("Format"), JoinValues(info.Formats));
+            AddDetail(AlbumDetailsPanel, Loc.Get("Packaging"), info.Packaging);
+            AddDetail(AlbumDetailsPanel, Loc.Get("Status"), info.Status);
+            AddDetail(AlbumDetailsPanel, Loc.Get("Barcode"), info.Barcode);
         }
 
         // Dynamic enrichment slot for Genres & tags + optional Last.fm stats.
@@ -439,7 +439,7 @@ public partial class MusicInfoPanel
         // and append any remaining tracks on large releases in background batches.
         if (info.Tracks.Count > 0)
         {
-            AddSection(AlbumDetailsPanel, "Track list");
+            AddSection(AlbumDetailsPanel, Loc.Get("TrackList"));
             var trackListHost = new StackPanel();
             AlbumDetailsPanel.Children.Add(trackListHost);
 
@@ -526,13 +526,13 @@ public partial class MusicInfoPanel
         var combinedTags = MergeDistinctStrings(info.Genres, lastFm?.Tags);
         if (combinedTags.Count > 0)
         {
-            AddSection(_albumEnrichmentMidSlot, "Genres & tags");
+            AddSection(_albumEnrichmentMidSlot, Loc.Get("GenresTags"));
             AddTagChips(_albumEnrichmentMidSlot, combinedTags);
         }
 
         if (lastFm is not null && (lastFm.Listeners > 0 || lastFm.PlayCount > 0 || lastFm.UserPlayCount is > 0))
         {
-            AddSection(_albumEnrichmentMidSlot, "Listening stats");
+            AddSection(_albumEnrichmentMidSlot, Loc.Get("ListeningStats"));
             AddStatsStrip(_albumEnrichmentMidSlot, lastFm.Listeners, lastFm.PlayCount, lastFm.UserPlayCount);
         }
 
@@ -540,7 +540,7 @@ public partial class MusicInfoPanel
         var links = BuildAlbumLinks(info, summary, lastFm);
         if (links.Count > 0)
         {
-            AddSection(_albumEnrichmentBottomSlot, "Links");
+            AddSection(_albumEnrichmentBottomSlot, Loc.Get("Links"));
             AddExternalLinkButtons(_albumEnrichmentBottomSlot, links);
         }
     }
@@ -630,8 +630,8 @@ public partial class MusicInfoPanel
                 Cursor = Cursors.Hand,
                 Child = imageGrid,
                 ToolTip = string.IsNullOrWhiteSpace(photo.Attribution)
-                    ? "Open larger preview"
-                    : $"{photo.Attribution}\nClick to open larger preview"
+                    ? Loc.Get("OpenLargerPreview")
+                    : Loc.Get("ClickToOpenLargerPreview", photo.Attribution)
             };
             tile.SizeChanged += (_, _) =>
             {
@@ -753,7 +753,7 @@ public partial class MusicInfoPanel
                 block.Inlines.Add(CreateInlineHyperlink(
                     credit.Name,
                     uri.AbsoluteUri,
-                    $"Open {credit.Name} on MusicBrainz",
+                    Loc.Get("OpenOnMusicBrainz", credit.Name),
                     prominent));
             }
             else
@@ -798,7 +798,7 @@ public partial class MusicInfoPanel
                     block.Inlines.Add(CreateInlineHyperlink(
                         item.Name,
                         uri.AbsoluteUri,
-                        $"Open {item.Name} on MusicBrainz",
+                        Loc.Get("OpenOnMusicBrainz", item.Name),
                         prominent: false));
                 }
                 else
@@ -837,7 +837,7 @@ public partial class MusicInfoPanel
         if (!string.IsNullOrWhiteSpace(summary?.Extract))
         {
             body = summary.Extract;
-            sourceLabel = $"Read more on {summary.SourceName}";
+            sourceLabel = Loc.Get("ReadMoreOn", summary.SourceName);
             sourceUrl = summary.PageUrl;
         }
         else if (!string.IsNullOrWhiteSpace(annotation))
@@ -849,14 +849,14 @@ public partial class MusicInfoPanel
             body = lastFmSummary.Trim();
             if (!string.IsNullOrWhiteSpace(lastFmUrl))
             {
-                sourceLabel = "Read more on Last.fm";
+                sourceLabel = Loc.Get("ReadMoreOnLastFm");
                 sourceUrl = lastFmUrl;
             }
         }
         else if (!string.IsNullOrWhiteSpace(summary?.Description))
         {
             body = summary.Description;
-            sourceLabel = $"View on {summary.SourceName}";
+            sourceLabel = Loc.Get("ViewOn", summary.SourceName);
             sourceUrl = summary.PageUrl;
         }
 
@@ -865,7 +865,7 @@ public partial class MusicInfoPanel
             return;
         }
 
-        AddSection(panel, "About");
+        AddSection(panel, Loc.Get("About"));
         var segments = MusicInfoLinks.ParseDescriptionSegments(body, knownEntities);
         var textBlock = new TextBlock
         {
@@ -936,7 +936,7 @@ public partial class MusicInfoPanel
                     block.Inlines.Add(CreateInlineHyperlink(
                         entry.ArtistName,
                         uri.AbsoluteUri,
-                        $"Open {entry.ArtistName} on MusicBrainz",
+                        Loc.Get("OpenOnMusicBrainz", entry.ArtistName),
                         prominent: false));
                 }
                 else
@@ -982,7 +982,7 @@ public partial class MusicInfoPanel
                 nameBlock.Inlines.Add(CreateInlineHyperlink(
                     relation.Name,
                     uri.AbsoluteUri,
-                    $"Open {relation.Name} on MusicBrainz",
+                    Loc.Get("OpenOnMusicBrainz", relation.Name),
                     prominent: false));
             }
             else
@@ -1038,22 +1038,13 @@ public partial class MusicInfoPanel
         {
             Foreground = PrimaryTextBrush,
             FontSize = 12.5,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
         var url = MusicBrainzService.BuildReleaseGroupUrl(releaseGroup.ReleaseGroupId);
-        if (MusicInfoLinks.TryNormalizeExternalUri(url, out var uri))
-        {
-            titleBlock.Inlines.Add(CreateInlineHyperlink(
-                releaseGroup.Title,
-                uri.AbsoluteUri,
-                $"Open {releaseGroup.Title} on MusicBrainz",
-                prominent: false));
-        }
-        else
-        {
-            titleBlock.Inlines.Add(new Run(releaseGroup.Title));
-        }
+        var link = MusicInfoLinks.TryNormalizeExternalUri(url, out var uri)
+            ? CreateInlineHyperlink(releaseGroup.Title, uri.AbsoluteUri, Loc.Get("OpenOnMusicBrainz", releaseGroup.Title), prominent: false)
+            : null;
+        MarqueeText.SetInline(titleBlock, releaseGroup.Title, link);
 
         Grid.SetColumn(titleBlock, 1);
         row.Children.Add(titleBlock);
@@ -1103,22 +1094,13 @@ public partial class MusicInfoPanel
         {
             Foreground = PrimaryTextBrush,
             FontSize = 12.5,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center
         };
         var url = MusicBrainzService.BuildReleaseUrl(release.ReleaseId);
-        if (MusicInfoLinks.TryNormalizeExternalUri(url, out var uri))
-        {
-            titleBlock.Inlines.Add(CreateInlineHyperlink(
-                release.Title,
-                uri.AbsoluteUri,
-                $"Open {release.Title} on MusicBrainz",
-                prominent: false));
-        }
-        else
-        {
-            titleBlock.Inlines.Add(new Run(release.Title));
-        }
+        var link = MusicInfoLinks.TryNormalizeExternalUri(url, out var uri)
+            ? CreateInlineHyperlink(release.Title, uri.AbsoluteUri, Loc.Get("OpenOnMusicBrainz", release.Title), prominent: false)
+            : null;
+        MarqueeText.SetInline(titleBlock, release.Title, link);
 
         Grid.SetColumn(titleBlock, 1);
         row.Children.Add(titleBlock);
@@ -1179,17 +1161,17 @@ public partial class MusicInfoPanel
         var items = new List<(string Label, string Value)>();
         if (listeners > 0)
         {
-            items.Add(("Listeners", FormatCompactNumber(listeners)));
+            items.Add((Loc.Get("Listeners"), FormatCompactNumber(listeners)));
         }
 
         if (playCount > 0)
         {
-            items.Add(("Scrobbles", FormatCompactNumber(playCount)));
+            items.Add((Loc.Get("Scrobbles"), FormatCompactNumber(playCount)));
         }
 
         if (userPlayCount is > 0)
         {
-            items.Add(("Your plays", userPlayCount.Value.ToString("N0", CultureInfo.CurrentCulture)));
+            items.Add((Loc.Get("YourPlays"), userPlayCount.Value.ToString("N0", CultureInfo.CurrentCulture)));
         }
 
         if (items.Count == 0)
@@ -1311,7 +1293,7 @@ public partial class MusicInfoPanel
             entities.Add(new MusicInfoLinkedEntity(
                 info.Album,
                 MusicBrainzService.BuildReleaseUrl(info.ReleaseId),
-                $"Open {info.Album} on MusicBrainz"));
+                Loc.Get("OpenOnMusicBrainz", info.Album)));
         }
 
         foreach (var credit in info.ArtistCredits)
@@ -1321,7 +1303,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     credit.Name,
                     MusicBrainzService.BuildArtistUrl(credit.ArtistId),
-                    $"Open {credit.Name} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", credit.Name)));
             }
         }
 
@@ -1330,7 +1312,7 @@ public partial class MusicInfoPanel
             entities.Add(new MusicInfoLinkedEntity(
                 info.Title,
                 MusicBrainzService.BuildRecordingUrl(info.RecordingId),
-                $"Open {info.Title} on MusicBrainz"));
+                Loc.Get("OpenOnMusicBrainz", info.Title)));
         }
 
         foreach (var release in (details?.Releases ?? info.Releases ?? []).Take(6))
@@ -1340,7 +1322,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     release.Title,
                     MusicBrainzService.BuildReleaseUrl(release.ReleaseId),
-                    $"Open {release.Title} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", release.Title)));
             }
         }
 
@@ -1358,7 +1340,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     _trackInfo.Album,
                     MusicBrainzService.BuildReleaseUrl(_trackInfo.ReleaseId),
-                    $"Open {_trackInfo.Album} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", _trackInfo.Album)));
             }
 
             if (!string.IsNullOrWhiteSpace(_trackInfo.Title) && !string.IsNullOrWhiteSpace(_trackInfo.RecordingId))
@@ -1366,7 +1348,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     _trackInfo.Title,
                     MusicBrainzService.BuildRecordingUrl(_trackInfo.RecordingId),
-                    $"Open {_trackInfo.Title} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", _trackInfo.Title)));
             }
         }
 
@@ -1377,7 +1359,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     releaseGroup.Title,
                     MusicBrainzService.BuildReleaseGroupUrl(releaseGroup.ReleaseGroupId),
-                    $"Open {releaseGroup.Title} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", releaseGroup.Title)));
             }
         }
 
@@ -1388,7 +1370,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     relation.Name,
                     MusicBrainzService.BuildArtistUrl(relation.ArtistId),
-                    $"Open {relation.Name} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", relation.Name)));
             }
         }
 
@@ -1397,7 +1379,7 @@ public partial class MusicInfoPanel
             entities.Add(new MusicInfoLinkedEntity(
                 info.Name,
                 MusicBrainzService.BuildArtistUrl(info.ArtistId),
-                $"Open {info.Name} on MusicBrainz"));
+                Loc.Get("OpenOnMusicBrainz", info.Name)));
         }
 
         return entities;
@@ -1411,7 +1393,7 @@ public partial class MusicInfoPanel
             entities.Add(new MusicInfoLinkedEntity(
                 info.Title,
                 MusicBrainzService.BuildReleaseUrl(info.ReleaseId),
-                $"Open {info.Title} on MusicBrainz"));
+                Loc.Get("OpenOnMusicBrainz", info.Title)));
         }
 
         foreach (var credit in info.ArtistCredits ?? [])
@@ -1421,7 +1403,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     credit.Name,
                     MusicBrainzService.BuildArtistUrl(credit.ArtistId),
-                    $"Open {credit.Name} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", credit.Name)));
             }
         }
 
@@ -1432,7 +1414,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     label.Name,
                     MusicBrainzService.BuildLabelUrl(label.LabelId),
-                    $"Open {label.Name} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", label.Name)));
             }
         }
 
@@ -1443,7 +1425,7 @@ public partial class MusicInfoPanel
                 entities.Add(new MusicInfoLinkedEntity(
                     track.Title,
                     MusicBrainzService.BuildRecordingUrl(track.RecordingId),
-                    $"Open {track.Title} on MusicBrainz"));
+                    Loc.Get("OpenOnMusicBrainz", track.Title)));
             }
         }
 
@@ -1490,13 +1472,13 @@ public partial class MusicInfoPanel
         AddUniqueLink(links, "MusicBrainz", MusicBrainzService.BuildRecordingUrl(info.RecordingId), "Reference");
         if (!string.IsNullOrWhiteSpace(info.ReleaseId))
         {
-            AddUniqueLink(links, "Album page", MusicBrainzService.BuildReleaseUrl(info.ReleaseId), "Reference");
+            AddUniqueLink(links, Loc.Get("AlbumPage"), MusicBrainzService.BuildReleaseUrl(info.ReleaseId), "Reference");
         }
 
         var workId = details?.Works.FirstOrDefault()?.WorkId;
         if (!string.IsNullOrWhiteSpace(workId))
         {
-            AddUniqueLink(links, "Composition", MusicBrainzService.BuildWorkUrl(workId), "Reference");
+            AddUniqueLink(links, Loc.Get("Composition"), MusicBrainzService.BuildWorkUrl(workId), "Reference");
         }
 
         if (summary is { SourceName: "Wikipedia" })
@@ -1554,7 +1536,7 @@ public partial class MusicInfoPanel
         AddUniqueLink(links, "MusicBrainz", MusicBrainzService.BuildReleaseUrl(info.ReleaseId), "Reference");
         if (!string.IsNullOrWhiteSpace(info.ReleaseGroupId))
         {
-            AddUniqueLink(links, "All editions", MusicBrainzService.BuildReleaseGroupUrl(info.ReleaseGroupId), "Reference");
+            AddUniqueLink(links, Loc.Get("AllEditions"), MusicBrainzService.BuildReleaseGroupUrl(info.ReleaseGroupId), "Reference");
         }
 
         if (summary is { SourceName: "Wikipedia" })
@@ -1672,13 +1654,13 @@ public partial class MusicInfoPanel
         {
             if (info.Ended)
             {
-                return $"{begin} – ended";
+                return Loc.Get("Ended", begin);
             }
 
-            return isPerson ? $"Born {begin}" : $"{begin} – present";
+            return isPerson ? Loc.Get("Born", begin) : Loc.Get("Present", begin);
         }
 
-        return isPerson ? $"Died {end}" : $"Until {end}";
+        return isPerson ? Loc.Get("Died", end) : Loc.Get("Until", end);
     }
 
     private static string FormatRelationSpan(MusicBrainzArtistRelation relation)
@@ -1692,15 +1674,15 @@ public partial class MusicInfoPanel
 
         if (begin.Length > 0)
         {
-            return relation.Ended ? $"{begin}–former" : $"{begin}–present";
+            return relation.Ended ? Loc.Get("FormerSince", begin) : Loc.Get("MemberSince", begin);
         }
 
         if (end.Length > 0)
         {
-            return $"until {end}";
+            return Loc.Get("MemberUntil", end);
         }
 
-        return relation.Ended ? "former" : string.Empty;
+        return relation.Ended ? Loc.Get("FormerMember") : string.Empty;
     }
 
     private static string FormatReleaseType(string primaryType, IReadOnlyList<string> secondaryTypes)
@@ -1728,7 +1710,7 @@ public partial class MusicInfoPanel
         var count = info.TrackTotal > 0 ? info.TrackTotal : info.Tracks.Count;
         if (count > 0)
         {
-            parts.Add(count == 1 ? "1 track" : $"{count} tracks");
+            parts.Add(count == 1 ? Loc.Get("Count1Track") : Loc.Get("Tracks", count));
         }
 
         var totalDuration = TimeSpan.Zero;
@@ -1752,8 +1734,8 @@ public partial class MusicInfoPanel
     {
         var score = rating.Value.ToString("0.0", CultureInfo.CurrentCulture);
         var votes = rating.VotesCount == 1
-            ? "1 rating"
-            : $"{rating.VotesCount.ToString("N0", CultureInfo.CurrentCulture)} ratings";
+            ? Loc.Get("Count1Rating")
+            : Loc.Get("RatingCount", rating.VotesCount);
         return $"{score} / 5 ({votes})";
     }
 
@@ -1784,25 +1766,25 @@ public partial class MusicInfoPanel
     {
         return code.Trim().ToLowerInvariant() switch
         {
-            "eng" => "English",
-            "spa" => "Spanish",
-            "fra" or "fre" => "French",
-            "deu" or "ger" => "German",
-            "ita" => "Italian",
-            "por" => "Portuguese",
-            "jpn" => "Japanese",
-            "kor" => "Korean",
-            "zho" or "chi" or "cmn" => "Chinese",
-            "rus" => "Russian",
-            "nld" or "dut" => "Dutch",
-            "swe" => "Swedish",
-            "nor" => "Norwegian",
-            "fin" => "Finnish",
-            "pol" => "Polish",
-            "ara" => "Arabic",
-            "hin" => "Hindi",
-            "zxx" => "Instrumental",
-            "mul" => "Multiple languages",
+            "eng" => Loc.Get("English"),
+            "spa" => Loc.Get("Spanish"),
+            "fra" or "fre" => Loc.Get("French"),
+            "deu" or "ger" => Loc.Get("German"),
+            "ita" => Loc.Get("Italian"),
+            "por" => Loc.Get("Portuguese"),
+            "jpn" => Loc.Get("Japanese"),
+            "kor" => Loc.Get("Korean"),
+            "zho" or "chi" or "cmn" => Loc.Get("Chinese"),
+            "rus" => Loc.Get("Russian"),
+            "nld" or "dut" => Loc.Get("Dutch"),
+            "swe" => Loc.Get("Swedish"),
+            "nor" => Loc.Get("Norwegian"),
+            "fin" => Loc.Get("Finnish"),
+            "pol" => Loc.Get("Polish"),
+            "ara" => Loc.Get("Arabic"),
+            "hin" => Loc.Get("Hindi"),
+            "zxx" => Loc.Get("Instrumental"),
+            "mul" => Loc.Get("MultipleLanguages"),
             var other => other.ToUpperInvariant()
         };
     }

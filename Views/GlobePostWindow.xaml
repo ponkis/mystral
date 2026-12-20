@@ -1,7 +1,9 @@
 <Window x:Class="Mystral.Views.GlobePostWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:Mystral"
+        xmlns:controls="clr-namespace:Mystral.Controls"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Post to globe"
+        Title="{loc:Translate PostToGlobe}"
         Width="460"
         SizeToContent="Height"
         ResizeMode="NoResize"
@@ -56,13 +58,12 @@
                                 VerticalAlignment="Center">
                         <TextBlock FontSize="19"
                                    Foreground="#284F82"
-                                   Text="Post to globe"
+                                   Text="{loc:Translate PostToGlobe}"
                                    TextWrapping="Wrap" />
-                        <TextBlock x:Name="AccountText"
+                        <controls:MarqueeText x:Name="AccountText"
                                    Margin="0,1,0,0"
                                    FontSize="12"
-                                   Foreground="#52606D"
-                                   TextTrimming="CharacterEllipsis" />
+                                   Foreground="#52606D" />
                     </StackPanel>
                 </Grid>
 
@@ -103,22 +104,19 @@
                         <StackPanel Grid.Column="1"
                                     Margin="10,0,0,0"
                                     VerticalAlignment="Center">
-                            <TextBlock x:Name="TrackTitleText"
+                            <controls:MarqueeText x:Name="TrackTitleText"
                                        FontSize="13"
                                        FontWeight="SemiBold"
-                                       Foreground="#1C2630"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="TrackArtistText"
+                                       Foreground="#1C2630" />
+                            <controls:MarqueeText x:Name="TrackArtistText"
                                        Margin="0,2,0,0"
                                        FontSize="12"
-                                       Foreground="#4A5866"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="TrackAlbumText"
+                                       Foreground="#4A5866" />
+                            <controls:MarqueeText x:Name="TrackAlbumText"
                                        Margin="0,1,0,0"
                                        FontSize="11"
                                        FontStyle="Italic"
-                                       Foreground="#607080"
-                                       TextTrimming="CharacterEllipsis" />
+                                       Foreground="#607080" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -144,7 +142,7 @@
                                FontSize="12"
                                Foreground="#888888"
                                IsHitTestVisible="False"
-                               Text="Write something about this track (optional)..."
+                               Text="{loc:Translate WriteSomethingAboutThisTrackOptional}"
                                TextWrapping="Wrap" />
                 </Grid>
 
@@ -219,7 +217,7 @@
                     <TextBlock VerticalAlignment="Center"
                                Margin="0,0,6,0"
                                Foreground="#333333"
-                               Text="Privacy:" />
+                               Text="{loc:Translate Privacy}" />
                     <ComboBox x:Name="VisibilityComboBox"
                               Width="120"
                               Height="23"
@@ -231,14 +229,14 @@
                             Orientation="Horizontal"
                             HorizontalAlignment="Right">
                     <Button x:Name="PostButton"
-                            Content="Post"
+                            Content="{loc:Translate Post}"
                             Foreground="Black"
                             Height="23"
                             MinWidth="75"
                             Padding="12,0"
                             Click="PostButton_Click" />
                     <Button x:Name="CancelButton"
-                            Content="Cancel"
+                            Content="{loc:Translate Cancel}"
                             Foreground="Black"
                             Height="23"
                             MinWidth="75"

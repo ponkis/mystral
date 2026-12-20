@@ -26,7 +26,7 @@ public sealed record DiscordPresenceState(
     public static DiscordPresenceState Disabled { get; } = new(
         DiscordPresenceConnectionStatus.Disabled,
         string.Empty,
-        "Discord Rich Presence is off.",
+        Loc.Get("DiscordRichPresenceIsOff"),
         IsActivityActive: false);
 }
 

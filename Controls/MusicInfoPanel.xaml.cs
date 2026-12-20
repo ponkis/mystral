@@ -321,9 +321,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         var snapshot = _snapshot;
         if (!snapshot.HasSession || string.IsNullOrWhiteSpace(snapshot.Title))
         {
-            SetTrackStatus("Play a track to see its information.", isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
-            SetArtistStatus("Play a track to see artist information.", isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
-            SetAlbumStatus("Play a track to see album information.", isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
+            SetTrackStatus(Loc.Get("PlayATrackToSeeItsInformation"), isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
+            SetArtistStatus(Loc.Get("PlayATrackToSeeArtistInformation"), isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
+            SetAlbumStatus(Loc.Get("PlayATrackToSeeAlbumInformation"), isLoading: false, canRetry: false, statusIcon: LoadingStatusIcon.None);
             return;
         }
 
@@ -357,13 +357,13 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _trackRetryNotBefore = DateTimeOffset.MinValue;
         _trackLookupInFlightKey = key;
 
-        SetTrackStatus("Finding track information...", isLoading: true, canRetry: false);
+        SetTrackStatus(Loc.Get("FindingTrackInformation"), isLoading: true, canRetry: false);
         SetArtistStatus(
-            "Finding the matching artist...",
+            Loc.Get("FindingTheMatchingArtist"),
             isLoading: true,
             canRetry: false);
         SetAlbumStatus(
-            "Finding the matching album...",
+            Loc.Get("FindingTheMatchingAlbum"),
             isLoading: true,
             canRetry: false);
         try
@@ -389,7 +389,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 else
                 {
                     SetTrackStatus(
-                        "No music information was found for this track.",
+                        Loc.Get("NoMusicInformationWasFoundForThis"),
                         isLoading: false,
                         canRetry: true);
                 }
@@ -400,7 +400,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 }
                 else
                 {
-                    SetArtistStatus("No artist information is available for this track.", isLoading: false, canRetry: false);
+                    SetArtistStatus(Loc.Get("NoArtistInformationIsAvailableForThis"), isLoading: false, canRetry: false);
                 }
 
                 if (CanUseGlobeAlbumFallback(snapshot))
@@ -409,7 +409,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 }
                 else
                 {
-                    SetAlbumStatus("No album information is available for this track.", isLoading: false, canRetry: false);
+                    SetAlbumStatus(Loc.Get("NoAlbumInformationIsAvailableForThis"), isLoading: false, canRetry: false);
                 }
 
                 return;
@@ -424,8 +424,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             SetTrackReady();
             ConfigureArtistSelector(info.ArtistCredits);
             UpdateHeaderForSelectedPage();
-            SetArtistStatus("Loading artist information...", isLoading: true, canRetry: false);
-            SetAlbumStatus("Loading album information...", isLoading: true, canRetry: false);
+            SetArtistStatus(Loc.Get("LoadingArtistInformation"), isLoading: true, canRetry: false);
+            SetAlbumStatus(Loc.Get("LoadingAlbumInformation"), isLoading: true, canRetry: false);
             await EnsureSelectedPageLoadedAsync();
             _ = LoadTrackEnrichmentAsync(info, generation);
             _ = LoadGlobeMusicInfoAsync(_globeTrackPage, info.Artist, info.Title, generation);
@@ -471,7 +471,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
             else
             {
-                SetArtistStatus("Artist information could not be loaded.", isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
+                SetArtistStatus(Loc.Get("ArtistInformationCouldNotBeLoaded"), isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
             }
 
             if (CanUseGlobeAlbumFallback(snapshot))
@@ -480,7 +480,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
             else
             {
-                SetAlbumStatus("Album information could not be loaded.", isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
+                SetAlbumStatus(Loc.Get("AlbumInformationCouldNotBeLoaded"), isLoading: false, canRetry: failure.CanRetry, statusIcon: failure.StatusIcon);
             }
         }
         finally
@@ -549,7 +549,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (credit is null || string.IsNullOrWhiteSpace(credit.ArtistId))
         {
             SetArtistStatus(
-                "Artist details are not available for this recording.",
+                Loc.Get("ArtistDetailsAreNotAvailableForThis"),
                 isLoading: false,
                 canRetry: false);
             UpdateHeroForSelectedPage();
@@ -611,7 +611,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistLookupErrors.Remove(artistId);
         _artistLookupInFlightId = artistId;
 
-        SetArtistStatus("Loading artist information...", isLoading: true, canRetry: false);
+        SetArtistStatus(Loc.Get("LoadingArtistInformation"), isLoading: true, canRetry: false);
         try
         {
             var info = await musicBrainzService.FetchArtistInfoAsync(artistId, cancellation.Token);
@@ -864,7 +864,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             }
 
             SetAlbumStatus(
-                "Album details are not available for this recording.",
+                Loc.Get("AlbumDetailsAreNotAvailableForThis"),
                 isLoading: false,
                 canRetry: false);
             return;
@@ -917,7 +917,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _albumLookupFailure = null;
         _albumLookupInFlightId = releaseId;
 
-        SetAlbumStatus("Loading album information...", isLoading: true, canRetry: false);
+        SetAlbumStatus(Loc.Get("LoadingAlbumInformation"), isLoading: true, canRetry: false);
         try
         {
             var info = await musicBrainzService.FetchAlbumInfoAsync(
@@ -1586,7 +1586,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     {
         if (string.Equals(countryCode, "XE", StringComparison.OrdinalIgnoreCase))
         {
-            return "Europe";
+            return Loc.Get("Europe");
         }
 
         try
@@ -1670,7 +1670,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (MusicInfoLinks.TryNormalizeExternalUri(trackRecordingUrl, out var trackUri))
         {
             titleBlock.Cursor = Cursors.Hand;
-            titleBlock.ToolTip = $"Open {track.Title} on MusicBrainz";
+            titleBlock.ToolTip = Loc.Get("OpenOnMusicBrainz", track.Title);
             titleBlock.MouseEnter += (_, _) => titleBlock.Foreground = LinkBrush;
             titleBlock.MouseLeave += (_, _) => titleBlock.Foreground = TrackTitleBrush;
             titleBlock.MouseLeftButtonDown += (_, e) => e.Handled = true;
@@ -1717,7 +1717,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     {
         var title = !string.IsNullOrWhiteSpace(track.MediumTitle)
             ? track.MediumTitle
-            : track.MediumPosition > 0 ? $"Disc {track.MediumPosition}" : "Disc";
+            : track.MediumPosition > 0 ? Loc.Get("DiscNumber", track.MediumPosition) : Loc.Get("Disc");
         if (!string.IsNullOrWhiteSpace(track.MediumFormat)
             && !string.Equals(title, track.MediumFormat, StringComparison.OrdinalIgnoreCase))
         {
@@ -1789,9 +1789,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         ArtistSelector.ItemsSource = null;
         ArtistSelectorPanel.Visibility = Visibility.Collapsed;
         _isUpdatingArtistSelector = false;
-        SetTrackStatus("Finding track information...", isLoading: true, canRetry: false);
-        SetArtistStatus("Finding the matching artist...", isLoading: true, canRetry: false);
-        SetAlbumStatus("Finding the matching album...", isLoading: true, canRetry: false);
+        SetTrackStatus(Loc.Get("FindingTrackInformation"), isLoading: true, canRetry: false);
+        SetArtistStatus(Loc.Get("FindingTheMatchingArtist"), isLoading: true, canRetry: false);
+        SetAlbumStatus(Loc.Get("FindingTheMatchingAlbum"), isLoading: true, canRetry: false);
         UpdateHeroForSelectedPage();
     }
 
@@ -1911,7 +1911,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     {
         HeaderTitleText.Text = snapshot.HasSession && !string.IsNullOrWhiteSpace(snapshot.Title)
             ? snapshot.Title.Trim()
-            : "No active track";
+            : Loc.Get("NoActiveTrack");
         HeaderArtistText.Text = snapshot.Artist.Trim();
     }
 
@@ -1936,14 +1936,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
                 return;
             }
 
-            HeaderTitleText.Text = FirstNonEmpty(selectedCredit?.Name, _snapshot.Artist, "Artist");
+            HeaderTitleText.Text = FirstNonEmpty(selectedCredit?.Name, _snapshot.Artist, Loc.Get("Artist"));
             HeaderArtistText.Text = string.Empty;
             return;
         }
 
         if (InfoTabs.SelectedItem == AlbumTab)
         {
-            HeaderTitleText.Text = FirstNonEmpty(_albumInfo?.Title, _trackInfo?.Album, _snapshot.Album, "Album");
+            HeaderTitleText.Text = FirstNonEmpty(_albumInfo?.Title, _trackInfo?.Album, _snapshot.Album, Loc.Get("Album"));
             HeaderArtistText.Text = FirstNonEmpty(_snapshot.Title, _trackInfo?.Title);
             return;
         }
@@ -2107,7 +2107,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             photo.Attribution.Trim(),
             photo.LicenseName.Trim(),
             photo.SourcePageUrl.Trim(),
-            "Click to view larger"
+            Loc.Get("ClickToViewLarger")
         }.Where(value => value.Length > 0);
         var tooltip = string.Join(Environment.NewLine, lines);
         return tooltip.Length > 0 ? tooltip : null;
@@ -2116,7 +2116,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private void UpdateArtistIdentity(string? artistName)
     {
         artistName = artistName?.Trim() ?? string.Empty;
-        ArtistIdentityNameText.Text = artistName.Length > 0 ? artistName : "Artist";
+        ArtistIdentityNameText.Text = artistName.Length > 0 ? artistName : Loc.Get("Artist");
         var words = artistName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         ArtistInitialsText.Text = words.Length switch
         {
@@ -2423,7 +2423,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             return string.Empty;
         }
 
-        return string.IsNullOrWhiteSpace(total) ? number.Trim() : $"{number.Trim()} of {total.Trim()}";
+        return string.IsNullOrWhiteSpace(total) ? number.Trim() : Loc.Get("TrackPosition", number.Trim(), total.Trim());
     }
 
     private static string FormatDuration(TimeSpan duration)
@@ -2488,7 +2488,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             || cause is OperationCanceledException or TimeoutException)
         {
             return new MusicInfoLookupFailure(
-                "These details took too long to load. Try again.",
+                Loc.Get("TheseDetailsTookTooLongToLoad"),
                 CanRetry: true,
                 IsTransient: true,
                 StatusIcon: statusIcon);
@@ -2497,7 +2497,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (exception is IOException || cause is IOException)
         {
             return new MusicInfoLookupFailure(
-                "These details aren't available right now. Try again.",
+                Loc.Get("TheseDetailsArentAvailableRightNow"),
                 CanRetry: true,
                 IsTransient: true,
                 StatusIcon: statusIcon);
@@ -2508,14 +2508,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             if (!isEntityLookup)
             {
                 return new MusicInfoLookupFailure(
-                    "These details aren't available right now. Try again.",
+                    Loc.Get("TheseDetailsArentAvailableRightNow"),
                     CanRetry: true,
                     IsTransient: true,
                     StatusIcon: statusIcon);
             }
 
             return new MusicInfoLookupFailure(
-                "These details are no longer available.",
+                Loc.Get("TheseDetailsAreNoLongerAvailable"),
                 CanRetry: false,
                 IsTransient: false,
                 StatusIcon: statusIcon);
@@ -2525,7 +2525,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             && MusicBrainzService.IsTransientMusicBrainzStatus(statusCode))
         {
             return new MusicInfoLookupFailure(
-                "These details aren't available right now. Try again.",
+                Loc.Get("TheseDetailsArentAvailableRightNow"),
                 CanRetry: true,
                 IsTransient: true,
                 StatusIcon: statusIcon);
@@ -2534,7 +2534,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (requestFailure?.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             return new MusicInfoLookupFailure(
-                "These details aren't available right now. Try again.",
+                Loc.Get("TheseDetailsArentAvailableRightNow"),
                 CanRetry: true,
                 IsTransient: true,
                 StatusIcon: statusIcon);
@@ -2543,7 +2543,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (requestFailure is { StatusCode: null })
         {
             return new MusicInfoLookupFailure(
-                "These details aren't available right now. Try again.",
+                Loc.Get("TheseDetailsArentAvailableRightNow"),
                 CanRetry: true,
                 IsTransient: true,
                 StatusIcon: statusIcon);
@@ -2552,7 +2552,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (requestFailure?.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError)
         {
             return new MusicInfoLookupFailure(
-                "These details couldn't be loaded.",
+                Loc.Get("TheseDetailsCouldntBeLoaded"),
                 CanRetry: false,
                 IsTransient: false,
                 StatusIcon: statusIcon);
@@ -2561,14 +2561,14 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         if (exception is InvalidDataException || cause is InvalidDataException)
         {
             return new MusicInfoLookupFailure(
-                "These details couldn't be read. Try again.",
+                Loc.Get("TheseDetailsCouldntBeReadTry"),
                 CanRetry: true,
                 IsTransient: true,
                 StatusIcon: statusIcon);
         }
 
         return new MusicInfoLookupFailure(
-            "These details couldn't be loaded. Try again.",
+            Loc.Get("TheseDetailsCouldntBeLoadedTry"),
             CanRetry: true,
             IsTransient: false,
             StatusIcon: statusIcon);

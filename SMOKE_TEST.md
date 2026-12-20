@@ -47,6 +47,11 @@ For a packaged development build:
 - Click and drag progress and volume bars from both the track and thumb.
 - Confirm each tooltip remains centered over its slider handle before, during,
   and after dragging, including after switching player layouts.
+- Hover over truncated track text and confirm it scrolls after a delay, returns
+  to the ellipsis on pointer leave, and does not interfere with dragging the window.
+- Switch tracks across albums and confirm the outgoing cover remains visible
+  while the incoming cover loads; same-album changes should not show a loading
+  wheel. Confirm tracks without artwork use the bundled no-artwork image.
 - Seek forward and backward and confirm stale Windows timeline updates do not
   snap the selected time back.
 - Switch tracks quickly and confirm metadata and artwork never settle on values

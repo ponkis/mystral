@@ -72,10 +72,10 @@ public sealed record LyricsResult(
     string? PlainText = null,
     LoadingStatusIcon StatusIcon = LoadingStatusIcon.None)
 {
-    public static LyricsResult Empty { get; } = new(LyricsStatus.Empty, [], [], "Lyrics will appear when a track is playing");
-    public static LyricsResult Loading { get; } = new(LyricsStatus.Loading, [], [], "Looking for lyrics");
-    public static LyricsResult Instrumental { get; } = new(LyricsStatus.Instrumental, [], [], "Instrumental track");
-    public static LyricsResult NotFound { get; } = new(LyricsStatus.NotFound, [], [], "No lyrics found", StatusIcon: LoadingStatusIcon.Warning);
+    public static LyricsResult Empty { get; } = new(LyricsStatus.Empty, [], [], Loc.Get("LyricsWillAppearWhenATrackIs"));
+    public static LyricsResult Loading { get; } = new(LyricsStatus.Loading, [], [], Loc.Get("LookingForLyrics"));
+    public static LyricsResult Instrumental { get; } = new(LyricsStatus.Instrumental, [], [], Loc.Get("InstrumentalTrack"));
+    public static LyricsResult NotFound { get; } = new(LyricsStatus.NotFound, [], [], Loc.Get("NoLyricsFound"), StatusIcon: LoadingStatusIcon.Warning);
 
     public LoadingStatusIcon EffectiveStatusIcon =>
         StatusIcon != LoadingStatusIcon.None
@@ -101,7 +101,7 @@ public sealed record LyricsResult(
             LyricsStatus.Synced,
             lines,
             [],
-            "Synced lyrics",
+            Loc.Get("SyncedLyrics"),
             trackInfo,
             SyncedText: sourceText,
             PlainText: plainText);
@@ -116,19 +116,19 @@ public sealed record LyricsResult(
             LyricsStatus.Plain,
             [],
             lines,
-            "Unsynced lyrics",
+            Loc.Get("UnsyncedLyrics"),
             trackInfo,
             PlainText: sourceText);
     }
 
     public static LyricsResult InstrumentalWithInfo(LyricsTrackInfo? trackInfo)
     {
-        return new LyricsResult(LyricsStatus.Instrumental, [], [], "Instrumental track", trackInfo);
+        return new LyricsResult(LyricsStatus.Instrumental, [], [], Loc.Get("InstrumentalTrack"), trackInfo);
     }
 
-    public static LyricsResult TimedOut(string message = "Lyrics timed out")
+    public static LyricsResult TimedOut(string? message = null)
     {
-        return new LyricsResult(LyricsStatus.Error, [], [], message, StatusIcon: LoadingStatusIcon.Warning);
+        return new LyricsResult(LyricsStatus.Error, [], [], message ?? Loc.Get("LyricsTimedOut"), StatusIcon: LoadingStatusIcon.Warning);
     }
 
     public static LyricsResult Error(string message, LoadingStatusIcon statusIcon = LoadingStatusIcon.Error)

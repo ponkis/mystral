@@ -46,20 +46,20 @@ public static partial class LastFmMetadataCleaner
 
         if (string.IsNullOrWhiteSpace(query.TrackName) || string.IsNullOrWhiteSpace(query.ArtistName))
         {
-            reason = "missing artist or title";
+            reason = Loc.Get("MissingArtistOrTitle");
             return false;
         }
 
         if (snapshot.Duration > TimeSpan.Zero && snapshot.Duration < TimeSpan.FromSeconds(30))
         {
-            reason = "too short";
+            reason = Loc.Get("TooShort");
             return false;
         }
 
         var loweredTitle = query.TrackName.Trim().ToLowerInvariant();
         if (NonSongTitles.Any(nonSong => loweredTitle.Equals(nonSong, StringComparison.OrdinalIgnoreCase)))
         {
-            reason = "not a song";
+            reason = Loc.Get("NotASong");
             return false;
         }
 

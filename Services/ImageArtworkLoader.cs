@@ -20,7 +20,7 @@ public sealed class ImageArtworkLoader
         ArgumentNullException.ThrowIfNull(data);
         if (data.Length == 0)
         {
-            throw new InvalidDataException("The selected image is empty.");
+            throw new InvalidDataException(Loc.Get("TheSelectedImageIsEmpty"));
         }
 
         return Task.Run(() => Load(data, cancellationToken), cancellationToken);
@@ -103,7 +103,7 @@ public sealed class ImageArtworkLoader
                 || decoder.Frames[0].PixelWidth <= 0
                 || decoder.Frames[0].PixelHeight <= 0)
             {
-                throw new InvalidDataException("The selected file does not contain a valid image.");
+                throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotContainA"));
             }
 
             BitmapSource preview = decoder.Frames[0];
@@ -123,7 +123,7 @@ public sealed class ImageArtworkLoader
                                    or ArgumentException
                                    or IOException)
         {
-            throw new InvalidDataException("The selected file is not a supported image.", ex);
+            throw new InvalidDataException(Loc.Get("UnsupportedImageMessage"), ex);
         }
     }
 }

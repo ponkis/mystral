@@ -64,7 +64,7 @@ public sealed class WmpStarRating : Border
                 SnapsToDevicePixels = true,
                 Child = image
             };
-            AutomationProperties.SetName(button, $"Rate {starNumber} {(starNumber == 1 ? "star" : "stars")}");
+            AutomationProperties.SetName(button, starNumber == 1 ? Loc.Get("RateOne") : Loc.Get("RateStars", starNumber));
 
             button.MouseEnter += (_, _) => OnStarMouseEnter(starNumber);
             button.MouseLeftButtonDown += (_, e) => OnStarMouseLeftButtonDown(starNumber, e);
@@ -337,8 +337,8 @@ public sealed class WmpStarRating : Border
             if (canClick)
             {
                 var tooltip = starNumber == UserRating
-                    ? $"Remove your {starNumber}-star rating"
-                    : $"Rate {starNumber} {(starNumber == 1 ? "star" : "stars")}";
+                    ? Loc.Get("RemoveYourStarRating", starNumber)
+                    : starNumber == 1 ? Loc.Get("RateOne") : Loc.Get("RateStars", starNumber);
                 _starButtons[i].ToolTip = tooltip;
                 AutomationProperties.SetName(_starButtons[i], tooltip);
             }
@@ -349,10 +349,10 @@ public sealed class WmpStarRating : Border
         }
 
         var groupLabel = UserRating > 0
-            ? $"Track rating: {_average:0.0} of 5 stars, you gave {UserRating}"
+            ? Loc.Get("TrackRatingOf5StarsYouGave", _average, UserRating)
             : _average > 0
-                ? $"Track rating: {_average:0.0} of 5 stars"
-                : "Track rating: no ratings yet";
+                ? Loc.Get("TrackRatingOf5Stars", _average)
+                : Loc.Get("TrackRatingNoRatingsYet");
         AutomationProperties.SetName(this, groupLabel);
     }
 

@@ -1,5 +1,6 @@
 <views:GlassToolWindow x:Class="Mystral.Views.BurningWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:loc="clr-namespace:Mystral"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:Mystral.Controls"
         xmlns:models="clr-namespace:Mystral.Models"
@@ -209,7 +210,7 @@
                                 HorizontalAlignment="Left"
                                 Style="{StaticResource ChromeButtonStyle}"
                                 Click="CloseButton_Click"
-                                ToolTip="Close">
+                                ToolTip="{loc:Translate Close}">
                             <Path Width="11"
                                   Height="11"
                                   Stretch="Uniform"
@@ -294,7 +295,7 @@
                                 BorderThickness="1" BorderBrush="#A1B6CB" Background="White">
                             <DockPanel>
                                 <Button x:Name="DiscButton" DockPanel.Dock="Top" Click="DiscButton_Click"
-                                        AutomationProperties.Name="Edit CD" ToolTip="Edit shared CD details and artwork"
+                                        AutomationProperties.Name="{loc:Translate EditCD}" ToolTip="{loc:Translate EditSharedCDDetailsAndArtwork}"
                                         HorizontalContentAlignment="Stretch" Cursor="Hand">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
@@ -318,17 +319,16 @@
                                         <StackPanel VerticalAlignment="Center">
                                             <DockPanel>
                                                 <TextBlock x:Name="EditCdLabel" DockPanel.Dock="Right" VerticalAlignment="Center"
-                                                           Foreground="#07589C" Text="Edit CD" Margin="8,0,0,0" />
-                                                <TextBlock x:Name="DiscName" FontWeight="SemiBold" FontSize="15" Foreground="#124A80"
-                                                           TextTrimming="CharacterEllipsis" />
+                                                           Foreground="#07589C" Text="{loc:Translate EditCD}" Margin="8,0,0,0" />
+                                                <controls:MarqueeText x:Name="DiscName" FontWeight="SemiBold" FontSize="15" Foreground="#124A80" />
                                             </DockPanel>
-                                            <TextBlock x:Name="DiscArtist" Foreground="#172F45" TextTrimming="CharacterEllipsis" />
-                                            <TextBlock x:Name="DiscSummary" Foreground="#476583" TextTrimming="CharacterEllipsis"
+                                            <controls:MarqueeText x:Name="DiscArtist" Foreground="#172F45" />
+                                            <controls:MarqueeText x:Name="DiscSummary" Foreground="#476583"
                                                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
-                                <DataGrid x:Name="TrackList" AutomationProperties.Name="CD tracks" AutoGenerateColumns="False"
+                                <DataGrid x:Name="TrackList" AutomationProperties.Name="{loc:Translate CDTracks}" AutoGenerateColumns="False"
                                           IsReadOnly="True" IsSynchronizedWithCurrentItem="False" HeadersVisibility="Column"
                                           SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="TrackList_SelectionChanged"
                                           Sorting="TrackList_Sorting" CanUserResizeRows="False" CanUserReorderColumns="True"
@@ -336,13 +336,12 @@
                                           ColumnHeaderHeight="26" GridLinesVisibility="Vertical" VerticalGridLinesBrush="#DFEAF5">
                                     <DataGrid.Resources>
                                         <ContextMenu x:Key="TrackHeaderMenu" Opened="TrackHeaderMenu_Opened" />
-                                        <Style x:Key="TrackText" TargetType="TextBlock">
+                                        <Style x:Key="TrackText" TargetType="controls:MarqueeText">
                                             <Setter Property="Margin" Value="6,0" />
                                             <Setter Property="VerticalAlignment" Value="Center" />
-                                            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                                             <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
                                         </Style>
-                                        <Style x:Key="TrackValue" TargetType="TextBlock" BasedOn="{StaticResource TrackText}">
+                                        <Style x:Key="TrackValue" TargetType="controls:MarqueeText" BasedOn="{StaticResource TrackText}">
                                             <Setter Property="TextAlignment" Value="Right" />
                                         </Style>
                                     </DataGrid.Resources>
@@ -379,32 +378,32 @@
                                         </Style>
                                     </DataGrid.CellStyle>
                                     <DataGrid.Columns>
-                                        <DataGridTextColumn x:Name="NumberColumn" Header="#" Width="40" MinWidth="36"
+                                        <controls:MarqueeTextColumn x:Name="NumberColumn" Header="#" Width="40" MinWidth="36"
                                                             Binding="{Binding Number}" ElementStyle="{StaticResource TrackValue}" />
-                                        <DataGridTemplateColumn x:Name="TitleColumn" Header="Title" SortMemberPath="Title" Width="2*" MinWidth="120">
+                                        <DataGridTemplateColumn x:Name="TitleColumn" Header="{loc:Translate Title}" SortMemberPath="Title" Width="2*" MinWidth="120">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <DockPanel ToolTip="{Binding Track.SourcePath}" Margin="5,0">
                                                         <Image Source="{Binding Cover}" Width="18" Height="18" Margin="0,0,5,0"
                                                                Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                        <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                        <controls:MarqueeText Text="{Binding Title}" VerticalAlignment="Center" />
                                                     </DockPanel>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="Artist" Width="*" MinWidth="85" Binding="{Binding Track.Artist}"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate Artist}" Width="*" MinWidth="85" Binding="{Binding Track.Artist}"
                                                             ElementStyle="{StaticResource TrackText}" />
-                                        <DataGridTextColumn Header="Album" Width="*" MinWidth="85" Binding="{Binding Track.Album}"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate Album}" Width="*" MinWidth="85" Binding="{Binding Track.Album}"
                                                             ElementStyle="{StaticResource TrackText}" />
-                                        <DataGridTextColumn Header="Album artist" Width="125" Visibility="Collapsed"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate AlbumArtist}" Width="125" Visibility="Collapsed"
                                                             Binding="{Binding Track.AlbumArtist}" ElementStyle="{StaticResource TrackText}" />
-                                        <DataGridTextColumn Header="Genre" Width="100" Visibility="Collapsed"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate Genre}" Width="100" Visibility="Collapsed"
                                                             Binding="{Binding Track.Genre}" ElementStyle="{StaticResource TrackText}" />
-                                        <DataGridTextColumn Header="Release year" Width="96" Visibility="Collapsed"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate ReleaseYear}" Width="96" Visibility="Collapsed"
                                                             Binding="{Binding Track.Year}" ElementStyle="{StaticResource TrackValue}" />
-                                        <DataGridTextColumn Header="Length" Width="66" Binding="{Binding Length}" SortMemberPath="Track.Duration"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate Length}" Width="66" Binding="{Binding Length}" SortMemberPath="Track.Duration"
                                                             ElementStyle="{StaticResource TrackValue}" />
-                                        <DataGridTemplateColumn Header="Rating" SortMemberPath="Rating" Width="110" MinWidth="106">
+                                        <DataGridTemplateColumn Header="{loc:Translate Rating}" SortMemberPath="Rating" Width="110" MinWidth="106">
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <controls:WmpStarRating HorizontalAlignment="Center" StarScale="1"
@@ -412,7 +411,7 @@
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>
-                                        <DataGridTextColumn Header="File name" Width="160" Visibility="Collapsed"
+                                        <controls:MarqueeTextColumn Header="{loc:Translate FileName}" Width="160" Visibility="Collapsed"
                                                             Binding="{Binding FileName}" ElementStyle="{StaticResource TrackText}" />
                                     </DataGrid.Columns>
                                 </DataGrid>
@@ -420,15 +419,15 @@
                         </Border>
                         <GridSplitter x:Name="PaneSplitter" Grid.Column="1" Width="10" Margin="0,12,0,8"
                                       Background="Transparent"
-                                      Cursor="SizeWE" ToolTip="Resize track list"
+                                      Cursor="SizeWE" ToolTip="{loc:Translate ResizeTrackList}"
                                       Visibility="Collapsed" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                       ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
-                                      AutomationProperties.Name="Resize track list" />
+                                      AutomationProperties.Name="{loc:Translate ResizeTrackList}" />
 
                     <TabControl x:Name="EditorTabs"
                                 Grid.Column="2"
                                 Margin="14,12,14,8">
-                        <TabItem Header="Details">
+                        <TabItem Header="{loc:Translate Details}">
                             <Border Padding="20,16">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -444,15 +443,15 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock x:Name="TitleLabel" Grid.Row="0" Style="{StaticResource EditorLabelStyle}" Text="Title" />
+                                    <TextBlock x:Name="TitleLabel" Grid.Row="0" Style="{StaticResource EditorLabelStyle}" Text="{loc:Translate Title}" />
                                     <TextBox x:Name="TitleBox" Grid.Row="0" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxTitleLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
-                                    <TextBlock x:Name="ArtistLabel" Grid.Row="1" Style="{StaticResource EditorLabelStyle}" Text="Artist" />
+                                    <TextBlock x:Name="ArtistLabel" Grid.Row="1" Style="{StaticResource EditorLabelStyle}" Text="{loc:Translate Artist}" />
                                     <TextBox x:Name="ArtistBox" Grid.Row="1" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxArtistLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
-                                    <TextBlock Grid.Row="2" Style="{StaticResource EditorLabelStyle}" Text="Album" />
+                                    <TextBlock Grid.Row="2" Style="{StaticResource EditorLabelStyle}" Text="{loc:Translate Album}" />
                                     <TextBox x:Name="AlbumBox" Grid.Row="2" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxAlbumLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
-                                    <TextBlock Grid.Row="3" Style="{StaticResource EditorLabelStyle}" Text="Genre" />
+                                    <TextBlock Grid.Row="3" Style="{StaticResource EditorLabelStyle}" Text="{loc:Translate Genre}" />
                                     <TextBox x:Name="GenreBox" Grid.Row="3" Grid.Column="1" MaxLength="{x:Static models:BurnTrackDraft.MaxGenreLength}" Margin="0,0,0,8" Style="{StaticResource EditorTextBoxStyle}" TextChanged="MetadataBox_TextChanged" />
-                                    <TextBlock Grid.Row="4" Style="{StaticResource EditorLabelStyle}" Text="Year" />
+                                    <TextBlock Grid.Row="4" Style="{StaticResource EditorLabelStyle}" Text="{loc:Translate Year}" />
                                     <TextBox x:Name="YearBox"
                                              Grid.Row="4"
                                              Grid.Column="1"
@@ -464,13 +463,13 @@
                                              TextChanged="MetadataBox_TextChanged"
                                              PreviewTextInput="NumericTextBox_PreviewTextInput"
                                              DataObject.Pasting="NumericTextBox_Pasting"
-                                             ToolTip="Four-digit year" />
-                                    <TextBlock x:Name="TrackLabel" Grid.Row="5" Margin="0,0,12,0" Style="{StaticResource EditorLabelStyle}" Text="Track" />
+                                             ToolTip="{loc:Translate FourDigitYear}" />
+                                    <TextBlock x:Name="TrackLabel" Grid.Row="5" Margin="0,0,12,0" Style="{StaticResource EditorLabelStyle}" Text="{loc:Translate Track}" />
                                     <StackPanel x:Name="TrackNumbers" Grid.Row="5"
                                                 Grid.Column="1"
                                                 Orientation="Horizontal">
                                         <ComboBox x:Name="TrackPosition" Width="64" Height="29" Visibility="Collapsed"
-                                                  AutomationProperties.Name="CD track number" ToolTip="Change playback order"
+                                                  AutomationProperties.Name="{loc:Translate CDTrackNumber}" ToolTip="{loc:Translate ChangePlaybackOrder}"
                                                   SelectionChanged="TrackPosition_SelectionChanged">
                                             <ComboBox.ItemsPanel>
                                                 <ItemsPanelTemplate>
@@ -489,7 +488,7 @@
                                         <TextBlock Margin="9,0"
                                                    VerticalAlignment="Center"
                                                    Foreground="#687077"
-                                                   Text="of" />
+                                                   Text="{loc:Translate Of}" />
                                         <TextBox x:Name="TrackTotalBox"
                                                  Width="64"
                                                  MaxLength="{x:Static models:BurnTrackDraft.MaxTrackTotalLength}"
@@ -501,16 +500,16 @@
                                     </StackPanel>
                                     <TextBlock x:Name="DiscTip" Visibility="Collapsed" Grid.Row="5" Grid.Column="1" Margin="0,8,0,0"
                                                TextWrapping="Wrap" Foreground="#395F81"
-                                               Text="Changes here apply to all tracks. Each song keeps its own artist. Select a track to customize it."/>
+                                               Text="{loc:Translate ChangesHereApplyToAllTracksEach}"/>
                                 </Grid>
                             </Border>
                         </TabItem>
 
-                        <TabItem x:Name="ArtworkTab" Header="Artwork" ToolTipService.ShowOnDisabled="True">
+                        <TabItem x:Name="ArtworkTab" Header="{loc:Translate Artwork}" ToolTipService.ShowOnDisabled="True">
                             <DockPanel Margin="18,6">
                                 <CheckBox x:Name="SharedArtwork" DockPanel.Dock="Top" Visibility="Collapsed" Margin="0,0,0,4"
-                                          Content="Use the CD cover and disc artwork" Click="SharedArtwork_Click"
-                                          ToolTip="Clear to restore this track’s original artwork. Uploading an image also makes this track independent."/>
+                                          Content="{loc:Translate UseTheCDCoverAndDiscArtwork}" Click="SharedArtwork_Click"
+                                          ToolTip="{loc:Translate ClearToRestoreThisTrackSOriginal}"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -522,13 +521,13 @@
                                             Grid.Column="0"
                                             Height="210"
                                             Tag="Cover"
-                                            ToolTip="Upload cover artwork"
+                                            ToolTip="{loc:Translate UploadCoverArtwork}"
                                             Style="{StaticResource UploadTileStyle}"
                                             ContextMenuOpening="ArtworkButton_ContextMenuOpening"
                                             Click="CoverUploadButton_Click">
                                         <Button.ContextMenu>
                                             <ContextMenu>
-                                                <MenuItem Header="Delete artwork" Click="DeleteCoverArtwork_Click">
+                                                <MenuItem Header="{loc:Translate DeleteArtwork}" Click="DeleteCoverArtwork_Click">
                                                     <MenuItem.Icon>
                                                         <Image Width="16"
                                                                Height="16"
@@ -562,13 +561,13 @@
                                                        FontSize="13"
                                                        FontWeight="SemiBold"
                                                        Foreground="#253139"
-                                                       Text="Cover artwork" />
+                                                       Text="{loc:Translate CoverArtwork}" />
                                             <TextBlock Grid.Row="2"
                                                        Margin="0,3,0,0"
                                                        HorizontalAlignment="Center"
                                                        FontSize="11"
                                                        Foreground="#647078"
-                                                       Text="Click to upload an image" />
+                                                       Text="{loc:Translate ClickToUploadAnImage}" />
                                         </Grid>
                                     </Button>
 
@@ -577,7 +576,7 @@
                                             Height="210"
                                             Tag="Disc"
                                             Cursor="Hand"
-                                            ToolTip="Upload CD artwork"
+                                            ToolTip="{loc:Translate UploadCDArtwork}"
                                             ContextMenuOpening="ArtworkButton_ContextMenuOpening"
                                             PreviewMouseLeftButtonDown="DiscUploadTile_PreviewMouseLeftButtonDown"
                                             PreviewMouseLeftButtonUp="DiscUploadTile_PreviewMouseLeftButtonUp"
@@ -597,7 +596,7 @@
                                         </Border.Style>
                                         <Border.ContextMenu>
                                             <ContextMenu>
-                                                <MenuItem Header="Delete artwork" Click="DeleteDiscArtwork_Click">
+                                                <MenuItem Header="{loc:Translate DeleteArtwork}" Click="DeleteDiscArtwork_Click">
                                                     <MenuItem.Icon>
                                                         <Image Width="16"
                                                                Height="16"
@@ -605,7 +604,7 @@
                                                                RenderOptions.BitmapScalingMode="HighQuality" />
                                                     </MenuItem.Icon>
                                                 </MenuItem>
-                                                <MenuItem Header="Save artwork guide..." Click="SaveDiscArtworkGuide_Click">
+                                                <MenuItem Header="{loc:Translate SaveArtworkGuide}" Click="SaveDiscArtworkGuide_Click">
                                                     <MenuItem.Icon>
                                                         <Image Width="16"
                                                                Height="16"
@@ -623,7 +622,7 @@
                                                     <RowDefinition Height="Auto" />
                                                 </Grid.RowDefinitions>
                                                 <controls:CdArtworkPreview x:Name="DiscArtworkPreview"
-                                                                           ToolTip="Upload CD artwork"
+                                                                           ToolTip="{loc:Translate UploadCDArtwork}"
                                                                            UploadArtworkRequested="DiscArtworkPreview_UploadArtworkRequested" />
                                                 <TextBlock Grid.Row="1"
                                                            Margin="0,9,0,0"
@@ -631,13 +630,13 @@
                                                            FontSize="13"
                                                            FontWeight="SemiBold"
                                                            Foreground="#253139"
-                                                           Text="CD artwork" />
+                                                           Text="{loc:Translate CDArtwork}" />
                                                 <TextBlock Grid.Row="2"
                                                            Margin="0,3,0,0"
                                                            HorizontalAlignment="Center"
                                                            FontSize="11"
                                                            Foreground="#647078"
-                                                           Text="Click to upload an image" />
+                                                           Text="{loc:Translate ClickToUploadAnImage}" />
                                             </Grid>
                                         </Grid>
                                     </Border>
@@ -645,7 +644,7 @@
                             </DockPanel>
                         </TabItem>
 
-                        <TabItem x:Name="LyricsTab" Header="Lyrics">
+                        <TabItem x:Name="LyricsTab" Header="{loc:Translate Lyrics}">
                             <Grid Margin="14,10,14,12">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -655,10 +654,10 @@
                                 <TextBlock Margin="2,0,2,8"
                                            Foreground="#5B646A"
                                            TextWrapping="Wrap"
-                                           Text="Add plain lyrics or timestamped LRC lyrics. Timestamped text is saved as native SYLT when the audio tag supports it, or as LRC otherwise." />
+                                           Text="{loc:Translate AddPlainLyricsOrTimestampedLRCLyrics}" />
 
                                 <TabControl Grid.Row="1">
-                                    <TabItem Header="Unsynced (USLT)">
+                                    <TabItem Header="{loc:Translate UnsyncedUSLT}">
                                         <TextBox x:Name="UnsynchronizedLyricsBox"
                                                  MaxLength="{x:Static models:BurnTrackDraft.MaxLyricsLength}"
                                                  Margin="7"
@@ -668,9 +667,9 @@
                                                  VerticalScrollBarVisibility="Auto"
                                                  HorizontalScrollBarVisibility="Disabled"
                                                  TextChanged="LyricsBox_TextChanged"
-                                                 ToolTip="Plain, untimed lyrics" />
+                                                 ToolTip="{loc:Translate PlainUntimedLyrics}" />
                                     </TabItem>
-                                    <TabItem Header="Synced (SYLT / LRC)">
+                                    <TabItem Header="{loc:Translate SyncedSYLTLRC}">
                                         <Grid Margin="7">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
@@ -678,7 +677,7 @@
                                             </Grid.RowDefinitions>
                                             <TextBlock Margin="1,0,0,5"
                                                        Foreground="#69737A"
-                                                       Text="Use LRC timestamps, for example: [00:12.34]First line" />
+                                                       Text="{loc:Translate UseLRCTimestampsForExample0012}" />
                                             <TextBox x:Name="SynchronizedLyricsBox"
                                                      Grid.Row="1"
                                                      MaxLength="{x:Static models:BurnTrackDraft.MaxLyricsLength}"
@@ -689,48 +688,48 @@
                                                      VerticalScrollBarVisibility="Auto"
                                                      HorizontalScrollBarVisibility="Auto"
                                                      TextChanged="LyricsBox_TextChanged"
-                                                     ToolTip="Timestamped lyrics in LRC format" />
+                                                     ToolTip="{loc:Translate TimestampedLyricsInLRCFormat}" />
                                         </Grid>
                                     </TabItem>
                                 </TabControl>
                             </Grid>
                         </TabItem>
-                        <TabItem Header="Ratings">
+                        <TabItem Header="{loc:Translate Ratings}">
                             <StackPanel Margin="22,15">
-                                <TextBlock Foreground="#204F78" FontSize="14" Text="My ratings" Margin="0,0,0,9"/>
+                                <TextBlock Foreground="#204F78" FontSize="14" Text="{loc:Translate MyRatings}" Margin="0,0,0,9"/>
                                 <StackPanel x:Name="TrackRatingRow" Orientation="Horizontal" Margin="0,0,0,9">
-                                    <TextBlock Width="94" VerticalAlignment="Center" Text="Track"/>
+                                    <TextBlock Width="94" VerticalAlignment="Center" Text="{loc:Translate Track}"/>
                                     <controls:WmpStarRating x:Name="TrackStars"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
-                                    <TextBlock Width="94" VerticalAlignment="Center" Text="Artist"/>
+                                    <TextBlock Width="94" VerticalAlignment="Center" Text="{loc:Translate Artist}"/>
                                     <controls:WmpStarRating x:Name="ArtistStars"/>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
-                                    <TextBlock Width="94" VerticalAlignment="Center" Text="Album"/>
+                                    <TextBlock Width="94" VerticalAlignment="Center" Text="{loc:Translate Album}"/>
                                     <controls:WmpStarRating x:Name="AlbumStars"/>
                                 </StackPanel>
-                                <TextBlock TextWrapping="Wrap" Foreground="#526679" Text="Click the current star to clear a rating. Changes are saved to your copies only."/>
-                                <Button x:Name="ImportRatings" Content="Get my ratings from globe" Margin="0,12,0,0" Padding="10,3"
+                                <TextBlock TextWrapping="Wrap" Foreground="#526679" Text="{loc:Translate ClickTheCurrentStarToClearA}"/>
+                                <Button x:Name="ImportRatings" Content="{loc:Translate GetMyRatingsFromGlobe}" Margin="0,12,0,0" Padding="10,3"
                                         HorizontalAlignment="Left" Click="ImportRatings_Click"/>
                             </StackPanel>
                         </TabItem>
-                        <TabItem Header="Options">
+                        <TabItem Header="{loc:Translate Options}">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel Margin="18,16">
                                     <CheckBox x:Name="IndividualArtwork" Visibility="Collapsed" Margin="4,0,0,12"
-                                              Content="Allow individual track artwork" Click="FetchOptions_Click" />
-                                    <GroupBox Header="Automatic media information updates for files" Padding="8,9">
+                                              Content="{loc:Translate AllowIndividualTrackArtwork}" Click="FetchOptions_Click" />
+                                    <GroupBox Header="{loc:Translate AutomaticMediaInformationUpdatesForFiles}" Padding="8,9">
                                         <StackPanel>
-                                            <CheckBox x:Name="AutoFetch" Content="Retrieve additional information from the Internet" Click="FetchOptions_Click"/>
+                                            <CheckBox x:Name="AutoFetch" Content="{loc:Translate RetrieveAdditionalInformationFromTheInternet}" Click="FetchOptions_Click"/>
                                             <StackPanel Margin="24,4,0,0" IsEnabled="{Binding IsChecked, ElementName=AutoFetch}">
-                                                <RadioButton x:Name="MissingOnly" Margin="0,6" Content="Only add missing information" Click="FetchOptions_Click"/>
-                                                <RadioButton x:Name="Overwrite" Content="Overwrite all media information" Click="FetchOptions_Click"/>
+                                                <RadioButton x:Name="MissingOnly" Margin="0,6" Content="{loc:Translate OnlyAddMissingInformation}" Click="FetchOptions_Click"/>
+                                                <RadioButton x:Name="Overwrite" Content="{loc:Translate OverwriteAllMediaInformation}" Click="FetchOptions_Click"/>
                                             </StackPanel>
                                         </StackPanel>
                                     </GroupBox>
                                     <TextBlock Margin="4,12" TextWrapping="Wrap" Foreground="#526679"
-                                               Text="This setting applies the next time you open or replace a song. Mystral looks up identifiable tracks, including your ratings when linked. Review changes before saving."/>
+                                               Text="{loc:Translate ThisSettingAppliesTheNextTimeYou}"/>
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>
@@ -754,21 +753,20 @@
                                         Height="23"
                                         Margin="0,0,6,0"
                                         Click="ReplaceSongButton_Click"
-                                        Content="Replace song" />
+                                        Content="{loc:Translate ReplaceSong}" />
                                 <Button x:Name="FetchButton"
                                         MinWidth="118"
                                         Height="23"
                                         Click="FetchButton_Click"
-                                        Content="Fetch song data" />
+                                        Content="{loc:Translate FetchSongData}" />
                             </StackPanel>
 
-                            <TextBlock x:Name="DirtyStatusText"
+                            <controls:MarqueeText x:Name="DirtyStatusText"
                                        Grid.Column="1"
                                        Margin="12,0"
                                        VerticalAlignment="Center"
                                        Foreground="#555555"
-                                       FontSize="11"
-                                       TextTrimming="CharacterEllipsis" />
+                                       FontSize="11" />
 
                             <StackPanel Grid.Column="2"
                                         Orientation="Horizontal">
@@ -777,12 +775,12 @@
                                         Height="23"
                                         Margin="0,0,6,0"
                                         Click="CancelButton_Click"
-                                        Content="Cancel" />
+                                        Content="{loc:Translate Cancel}" />
                                 <Button x:Name="SaveButton"
                                         MinWidth="72"
                                         Height="23"
                                         Click="SaveButton_Click"
-                                        Content="Save" />
+                                        Content="{loc:Translate Save}" />
                             </StackPanel>
                         </Grid>
                     </Border>

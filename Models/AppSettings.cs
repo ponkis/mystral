@@ -5,6 +5,7 @@ namespace Mystral.Models;
 
 public sealed record class AppSettings
 {
+    public string Language { get; set; } = "en";
     public LastFmCredentials LastFm { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
@@ -13,6 +14,25 @@ public sealed record class AppSettings
     public DiscordRichPresenceSettings DiscordRichPresence { get; set; } = new();
     public MediaSourceSettings MediaSource { get; set; } = new();
     public AssetCacheSettings Cache { get; set; } = new();
+    public DownloadSettings Downloads { get; set; } = new();
+}
+
+public sealed record DownloadSettings
+{
+    public bool LookupEnabled { get; init; }
+    public bool TermsAccepted { get; init; }
+    public string YtDlpPath { get; init; } = "";
+    public string DenoPath { get; init; } = "";
+    public string FFmpegPath { get; init; } = "";
+    public string Folder { get; init; } = "";
+    // Existing custom destinations were flat. Keep those on upgrade.
+    public bool? UseLibrary { get; init; }
+    [JsonIgnore] public bool IsLibrary => UseLibrary ?? string.IsNullOrWhiteSpace(Folder);
+    public bool TurboMode { get; init; }
+    public int ResultCount { get; init; } = 5;
+    public bool SaveAsWav { get; init; }
+    [JsonIgnore] public string Extension => SaveAsWav ? ".wav" : ".mp3";
+    public bool FetchMetadata { get; init; }
 }
 
 public sealed record class LastFmCredentials
@@ -148,6 +168,12 @@ public sealed record class AppearanceSettings
     /// Aero glass, 100 = most transparent).
     /// </summary>
     public int GlassTransparency { get; set; } = DefaultGlassTransparency;
+
+    public bool EnableTransparency { get; set; } = true;
+
+    [JsonIgnore]
+    public int EffectiveGlassTransparency =>
+        EnableTransparency ? NormalizeGlassTransparency(GlassTransparency) : MinimumGlassTransparency;
 
     /// <summary>
     /// Places the regular player's window buttons on the left and right sides

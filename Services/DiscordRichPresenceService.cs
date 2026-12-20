@@ -23,10 +23,10 @@ public sealed class DiscordRichPresenceService : IDisposable
     public const int StatusDisplayTypeName = 0;
     public const int StatusDisplayTypeState = 1;
     public const int StatusDisplayTypeDetails = 2;
-    internal const string InvalidApplicationIdMessage =
-        "Discord could not find that Application ID. Rich Presence is paused until the next check.";
-    internal const string DiscordUnavailableMessage =
-        "Discord might be offline. Rich Presence is paused until the next check.";
+    internal static string InvalidApplicationIdMessage =>
+        Loc.Get("DiscordCouldNotFindThatApplicationID");
+    internal static string DiscordUnavailableMessage =>
+        Loc.Get("DiscordMightBeOfflineRichPresenceIs");
 
     private const int MinDiscordTextLength = 2;
     private const int MaxDiscordTextLength = 128;
@@ -840,7 +840,7 @@ public sealed class DiscordRichPresenceService : IDisposable
             PublishState(new DiscordPresenceState(
                 DiscordPresenceConnectionStatus.Validating,
                 string.Empty,
-                "Checking Discord Application ID...",
+                Loc.Get("CheckingDiscordApplicationID"),
                 IsActivityActive: false));
         }
 
@@ -900,7 +900,7 @@ public sealed class DiscordRichPresenceService : IDisposable
                     {
                         _invalidAppWarningRaised = true;
                         warningToRaise = new DiscordPresenceUnavailableEventArgs(
-                            "Invalid Discord Application ID",
+                            Loc.Get("InvalidDiscordApplicationID"),
                             message,
                             isInvalidApplicationId: true);
                     }
@@ -909,7 +909,7 @@ public sealed class DiscordRichPresenceService : IDisposable
                 {
                     _unavailableWarningRaised = true;
                     warningToRaise = new DiscordPresenceUnavailableEventArgs(
-                        "Discord connection unavailable",
+                        Loc.Get("DiscordConnectionUnavailable"),
                         message,
                         isInvalidApplicationId: false);
                 }
@@ -950,7 +950,7 @@ public sealed class DiscordRichPresenceService : IDisposable
         PublishState(new DiscordPresenceState(
             DiscordPresenceConnectionStatus.Connecting,
             string.Empty,
-            "Connecting to Discord...",
+            Loc.Get("ConnectingToDiscord"),
             IsActivityActive: false,
             ApplicationName: GetValidatedApplicationName()));
 
@@ -986,7 +986,7 @@ public sealed class DiscordRichPresenceService : IDisposable
             PublishState(new DiscordPresenceState(
                 DiscordPresenceConnectionStatus.WaitingForDiscord,
                 string.Empty,
-                "Waiting for Discord desktop app...",
+                Loc.Get("WaitingForDiscordDesktopApp"),
                 IsActivityActive: false,
                 ApplicationName: GetValidatedApplicationName()));
             ScheduleReconnect();
@@ -999,7 +999,7 @@ public sealed class DiscordRichPresenceService : IDisposable
             _lastPublishedActivity = null;
             var message = string.IsNullOrWhiteSpace(ex.Message)
                 ? InvalidApplicationIdMessage
-                : $"{ex.Message} Rich Presence is paused until the next check.";
+                : Loc.Get("RichPresenceIsPausedUntilTheNext", ex.Message);
 
             DiscordPresenceUnavailableEventArgs? warningToRaise = null;
             lock (_stateLock)
@@ -1016,7 +1016,7 @@ public sealed class DiscordRichPresenceService : IDisposable
                     {
                         _invalidAppWarningRaised = true;
                         warningToRaise = new DiscordPresenceUnavailableEventArgs(
-                            "Invalid Discord Application ID",
+                            Loc.Get("InvalidDiscordApplicationID"),
                             message,
                             isInvalidApplicationId: true);
                     }
@@ -1044,7 +1044,7 @@ public sealed class DiscordRichPresenceService : IDisposable
             PublishState(new DiscordPresenceState(
                 DiscordPresenceConnectionStatus.WaitingForDiscord,
                 string.Empty,
-                $"Could not connect to Discord: {ex.Message}",
+                Loc.Get("CouldNotConnectToDiscord", ex.Message),
                 IsActivityActive: false,
                 ApplicationName: GetValidatedApplicationName()));
             ScheduleReconnect();
@@ -1557,23 +1557,23 @@ public sealed class DiscordRichPresenceService : IDisposable
             return new DiscordPresenceState(
                 DiscordPresenceConnectionStatus.InvalidConfiguration,
                 string.Empty,
-                "Enter a valid Discord Application ID (17\u201320 digits).",
+                Loc.Get("InvalidDiscordId"),
                 IsActivityActive: false);
         }
 
         return new DiscordPresenceState(
             DiscordPresenceConnectionStatus.WaitingForDiscord,
             string.Empty,
-            "Waiting for Discord desktop app...",
+            Loc.Get("WaitingForDiscordDesktopApp"),
             IsActivityActive: false);
     }
 
     private static string FormatConnectedStatus(string username, bool isActivityActive)
     {
-        var who = string.IsNullOrWhiteSpace(username) ? "Discord" : $"Discord as {username}";
+        var who = string.IsNullOrWhiteSpace(username) ? "Discord" : Loc.Get("DiscordAs", username);
         return isActivityActive
-            ? $"Connected to {who} (showing current track)."
-            : $"Connected to {who} (idle while paused).";
+            ? Loc.Get("ConnectedToShowingCurrentTrack", who)
+            : Loc.Get("ConnectedToIdleWhilePaused", who);
     }
 
     private static string CreateTrackKey(BroadcastTrackMetadata track)

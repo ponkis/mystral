@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Mystral.Controls;
 using Mystral.Services;
 
 namespace Mystral.Views;
@@ -10,25 +11,10 @@ namespace Mystral.Views;
 internal sealed class OperationProgressWindow : Window
 {
     private readonly Action _cancelOperation;
-    private readonly ProgressBar _progressBar = new()
-    {
-        Height = 22,
-        Minimum = 0,
-        Maximum = 100,
-        Foreground = Brushes.DodgerBlue
-    };
-    private readonly TextBlock _progressText = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
-        Foreground = Brushes.Black,
-        FontSize = 11,
-        IsHitTestVisible = false,
-        TextTrimming = TextTrimming.CharacterEllipsis
-    };
+    private readonly OperationProgressBar _progress = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly Button _cancelButton = new()
     {
-        Content = "Cancel",
+        Content = Loc.Get("Cancel"),
         Height = 23,
         MinWidth = 72
     };
@@ -49,7 +35,7 @@ internal sealed class OperationProgressWindow : Window
         Brush? progressBrush = null)
     {
         _cancelOperation = cancelOperation;
-        _progressBar.Foreground = progressBrush ?? Brushes.DodgerBlue;
+        _progress.Bar.Foreground = progressBrush ?? Brushes.DodgerBlue;
         Title = title;
         Icon = IconImageSource.LoadBestFitFrame(iconPath, 16);
         Width = 430;
@@ -69,21 +55,12 @@ internal sealed class OperationProgressWindow : Window
             Source = new Uri("/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml", UriKind.Relative)
         });
 
-        _progressBar.IsIndeterminate = isIndeterminate;
-        _progressText.Text = isIndeterminate ? detail : "0%";
+        _progress.Bar.IsIndeterminate = isIndeterminate;
+        _progress.Label.Text = isIndeterminate ? detail : "0%";
         _cancelButton.Click += (_, _) => RequestCancel();
         Closing += Window_Closing;
         Closed += (_, _) => _isClosed = true;
 
-        var progressGrid = new Grid
-        {
-            Margin = new Thickness(0, 12, 0, 0),
-            Children =
-            {
-                _progressBar,
-                _progressText
-            }
-        };
         var body = new StackPanel
         {
             Children =
@@ -102,7 +79,7 @@ internal sealed class OperationProgressWindow : Window
                     Text = detail,
                     TextWrapping = TextWrapping.Wrap
                 },
-                progressGrid
+                _progress
             }
         };
 
@@ -160,9 +137,9 @@ internal sealed class OperationProgressWindow : Window
             return;
         }
 
-        _progressBar.IsIndeterminate = false;
-        _progressBar.Value = normalized * 100;
-        _progressText.Text = text ?? $"{normalized:P0}";
+        _progress.Bar.IsIndeterminate = false;
+        _progress.Bar.Value = normalized * 100;
+        _progress.Label.Text = text ?? $"{normalized:P0}";
     }
 
     public void SetIndeterminate(string text)
@@ -178,8 +155,8 @@ internal sealed class OperationProgressWindow : Window
             return;
         }
 
-        _progressBar.IsIndeterminate = true;
-        _progressText.Text = text;
+        _progress.Bar.IsIndeterminate = true;
+        _progress.Label.Text = text;
     }
 
     public void SetByteProgress(long completedBytes, long? totalBytes)
@@ -189,11 +166,11 @@ internal sealed class OperationProgressWindow : Window
             var progress = Math.Clamp(completedBytes / (double)totalBytes.Value, 0, 1);
             SetProgress(
                 progress,
-                $"{progress:P0} ({FormatBytes(completedBytes)} of {FormatBytes(totalBytes.Value)})");
+                Loc.Get("DownloadProgress", progress, FormatBytes(completedBytes), FormatBytes(totalBytes.Value)));
             return;
         }
 
-        SetIndeterminate($"Downloaded {FormatBytes(completedBytes)}");
+        SetIndeterminate(Loc.Get("Downloaded", FormatBytes(completedBytes)));
     }
 
     public void CloseOperationWindow()
@@ -225,7 +202,7 @@ internal sealed class OperationProgressWindow : Window
     private void RequestCancel()
     {
         _cancelButton.IsEnabled = false;
-        _progressText.Text = "Canceling…";
+        _progress.Label.Text = Loc.Get("Canceling");
         if (_isCanceling)
         {
             return;
