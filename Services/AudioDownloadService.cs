@@ -12,26 +12,64 @@ internal static class AudioDownloadService
 
     internal static bool CanDownload(DownloadSettings settings) =>
         settings.LookupEnabled && settings.TermsAccepted && IsExecutable(settings.YtDlpPath)
-        && (string.IsNullOrEmpty(settings.DenoPath) || (IsExecutable(settings.DenoPath)
-            && Path.GetFileName(settings.DenoPath).Equals("deno.exe", StringComparison.OrdinalIgnoreCase)));
+        && IsExecutable(settings.FFmpegPath, "ffmpeg.exe")
+        && (string.IsNullOrEmpty(settings.DenoPath) || IsExecutable(settings.DenoPath, "deno.exe"));
 
-    private static bool IsExecutable(string path) => !string.IsNullOrWhiteSpace(path)
+    private static bool IsExecutable(string path, string? tool = null) => !string.IsNullOrWhiteSpace(path)
         && Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\")
-        && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(path);
+        && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+        && (tool is null || Path.GetFileName(path).Equals(tool, StringComparison.OrdinalIgnoreCase))
+        && File.Exists(path);
+
+    internal static (string FFmpeg, string Deno) DetectTools()
+    {
+        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')
+            .Select(p => p.Trim().Trim('"'))
+            .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".deno", "bin"))
+            .Append(@"C:\ffmpeg").Append(@"C:\ffmpeg\bin")
+            .Where(p => Path.IsPathFullyQualified(p) && !p.StartsWith(@"\\")).ToArray();
+        string Locate(string name) => paths.Select(dir => Path.Combine(dir, name))
+            .FirstOrDefault(p => IsExecutable(p, name)) ?? "";
+        return (Locate("ffmpeg.exe"), Locate("deno.exe"));
+    }
+
+    public static string DefaultFolder => Path.Combine(AppMetadata.LocalApplicationDataDirectory, "Downloads");
+
+    public static MediaSnapshot NormalizeTrack(MediaSnapshot track)
+    {
+        // Some media sessions report “Artist — Album” with AlbumTitle empty.
+        var artist = track.Artist;
+        var album = track.Album;
+        var separator = artist.LastIndexOf(" — ", StringComparison.Ordinal);
+        if (separator < 0) separator = artist.LastIndexOf(" – ", StringComparison.Ordinal);
+        if (separator > 0 && separator + 3 < artist.Length)
+        {
+            var suffix = artist[(separator + 3)..].Trim();
+            if (string.IsNullOrWhiteSpace(album)) album = suffix;
+            if (MusicBrainzService.AlbumTitleMatches(suffix, album)) artist = artist[..separator].Trim();
+        }
+        return artist == track.Artist && album == track.Album
+            ? track : track with { Artist = artist, Album = album };
+    }
 
     public static string Folder(DownloadSettings settings, MediaSnapshot track)
     {
-        if (!string.IsNullOrWhiteSpace(settings.Folder)) return settings.Folder;
-        var root = Path.Combine(AppMetadata.LocalApplicationDataDirectory, "Downloads");
-        return string.IsNullOrWhiteSpace(track.Artist) ? root
-            : Path.Combine(root, AudioTagService.SafeName(track.Artist, "", 64));
+        var root = string.IsNullOrWhiteSpace(settings.Folder) ? DefaultFolder : settings.Folder;
+        var artist = NormalizeTrack(track).Artist;
+        return !settings.IsLibrary || string.IsNullOrWhiteSpace(artist) ? root
+            : Path.Combine(root, AudioTagService.SafeName(artist, "", 64));
     }
 
-    internal static ProcessStartInfo CreateStartInfo(DownloadSettings settings, string id, string staging)
+    public static string FileName(MediaSnapshot track)
     {
-        if (!CanDownload(settings) || !YouTubeSearchService.ValidId(id))
-            throw new InvalidOperationException(Loc.Get("DownloadSetup"));
-        var info = new ProcessStartInfo(settings.YtDlpPath)
+        var song = NormalizeTrack(track);
+        return AudioTagService.SafeName(string.IsNullOrWhiteSpace(song.Artist)
+            ? song.Title : $"{song.Artist} — {song.Title}", "", 128);
+    }
+
+    private static ProcessStartInfo Tool(string path, string staging, params string[] arguments)
+    {
+        var info = new ProcessStartInfo(path)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -40,54 +78,76 @@ internal static class AudioDownloadService
             RedirectStandardError = true,
             RedirectStandardInput = true
         };
-        // Deno is discovered on PATH by modern yt-dlp. Older builds reject --js-runtimes.
-        if (!string.IsNullOrEmpty(settings.DenoPath))
-            info.Environment["PATH"] = Path.GetDirectoryName(settings.DenoPath) + ";" + info.Environment["PATH"];
-        foreach (var value in new[]
-        {
+        foreach (var value in arguments) info.ArgumentList.Add(value);
+        return info;
+    }
+
+    internal static ProcessStartInfo CreateStartInfo(DownloadSettings settings, string id, string staging)
+    {
+        if (!CanDownload(settings) || !YouTubeSearchService.ValidId(id))
+            throw new InvalidOperationException(Loc.Get("DownloadSetup"));
+        var info = Tool(settings.YtDlpPath, staging,
             "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist",
             "--match-filters", "!is_live", "--fixup", "never", "--no-overwrites",
-            "--format", "bestaudio[ext=m4a][acodec^=mp4a][vcodec=none]",
-            "--output", "audio.m4a", "--newline", "--progress", "--no-colors",
+            "--ffmpeg-location", settings.FFmpegPath, "--format", "bestaudio[vcodec=none]",
+            "--output", "source.media", "--newline", "--progress", "--no-colors",
             "--progress-template", "download:percent=%(progress._percent_str)s",
-            "--", $"https://www.youtube.com/watch?v={id}"
-        }) info.ArgumentList.Add(value);
+            "--", $"https://www.youtube.com/watch?v={id}");
+        if (!string.IsNullOrEmpty(settings.DenoPath))
+            info.Environment["PATH"] = Path.GetDirectoryName(settings.DenoPath) + ";" + info.Environment["PATH"];
         return info;
+    }
+
+    internal static ProcessStartInfo Converter(DownloadSettings settings, string staging)
+    {
+        string[] codec = settings.SaveAsWav ? ["-c:a", "pcm_s16le"]
+            : ["-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "3"];
+        return Tool(settings.FFmpegPath, staging,
+            ["-nostdin", "-v", "error", "-n", "-protocol_whitelist", "file", "-i", "source.media",
+             "-map", "0:a:0", "-vn", "-map_metadata", "-1", .. codec, "audio" + settings.Extension]);
+    }
+
+    private static async Task RunAsync(ProcessStartInfo info, IProgress<double>? progress, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        using var process = Process.Start(info) ?? throw new IOException();
+        process.StandardInput.Close();
+        using var cancel = token.Register(() =>
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { }
+            catch (System.ComponentModel.Win32Exception) { }
+        });
+        var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
+        {
+            if (line.StartsWith("percent=", StringComparison.Ordinal)
+                && double.TryParse(line[8..].Trim().TrimEnd('%'), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var percent))
+                progress?.Report(Math.Clamp(percent, 0, 100) * .95);
+        }
+        await Task.WhenAll(errors, process.WaitForExitAsync()).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (process.ExitCode != 0) throw new IOException(Loc.Get("DownloadFailed"));
     }
 
     public static async Task<string> DownloadAsync(DownloadSettings settings, string id, string folder,
         string name, IProgress<double> progress, CancellationToken token)
     {
+        if (!Path.IsPathFullyQualified(folder)) throw new IOException(Loc.Get("TheDestinationFolderIsInvalid"));
         var staging = Path.Combine(folder, $".mystral-{Guid.NewGuid():N}");
         var info = CreateStartInfo(settings, id, staging);
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
-            throw new InvalidOperationException(Loc.Get("DownloadSetup"));
+            throw new InvalidOperationException(Loc.Get("DownloadBusy"));
         try
         {
+            await Task.Run(() => Directory.CreateDirectory(staging), token).ConfigureAwait(false);
+            await RunAsync(info, progress, token).ConfigureAwait(false);
+            progress.Report(96);
+            await RunAsync(Converter(settings, staging), null, token).ConfigureAwait(false);
+            var source = Path.Combine(staging, "audio" + settings.Extension);
+            if (!File.Exists(source) || new FileInfo(source).Length == 0) throw new IOException();
             token.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(staging);
-            using var process = Process.Start(info) ?? throw new IOException();
-            process.StandardInput.Close();
-            using var cancel = token.Register(() =>
-            {
-                try { process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) { }
-                catch (System.ComponentModel.Win32Exception) { }
-            });
-            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
-            while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
-            {
-                if (line.StartsWith("percent=", StringComparison.Ordinal)
-                    && double.TryParse(line[8..].Trim().TrimEnd('%'), NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out var percent))
-                    progress.Report(Math.Clamp(percent, 0, 100));
-            }
-            await Task.WhenAll(errors, process.WaitForExitAsync()).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            var source = Path.Combine(staging, "audio.m4a");
-            if (process.ExitCode != 0 || !File.Exists(source) || new FileInfo(source).Length == 0)
-                throw new IOException(Loc.Get("DownloadFailed"));
-
             return SaveUnique(source, folder, name);
         }
         finally
@@ -101,51 +161,18 @@ internal static class AudioDownloadService
 
     internal static string SaveUnique(string source, string folder, string name)
     {
-        var stem = AudioTagService.SafeName(name.EndsWith(".m4a", StringComparison.OrdinalIgnoreCase)
-            ? name[..^4] : name, "", 128);
+        var extension = Path.GetExtension(source);
+        var stem = AudioTagService.SafeName(name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name, "", 128);
         for (var n = 1; ; n++)
         {
-            var target = Path.Combine(folder, n == 1 ? $"{stem}.m4a" : $"{stem} ({n}).m4a");
+            var target = Path.Combine(folder, (n == 1 ? stem : $"{stem} ({n})") + extension);
             try
             {
                 File.Move(source, target);
                 return target;
             }
             catch (IOException) when (File.Exists(target)) { }
-        }
-    }
-
-    public static async Task FetchMetadataAsync(MusicBrainzService music, MediaSnapshot track,
-        string file, DateTime savedAt, CancellationToken token)
-    {
-        var query = LastFmMetadataCleaner.CreateQuery(track);
-        var data = await music.FetchTrackDataAsync(query.TrackName, query.ArtistName, query.AlbumName, "", track.Duration, token)
-            .ConfigureAwait(false) ?? throw new InvalidDataException();
-        var tags = new AudioTagService();
-        var draft = await tags.ReadAsync(file, token).ConfigureAwait(false);
-        draft.Title = data.Title;
-        draft.Artist = data.Artist;
-        draft.Album = data.Album;
-        draft.Genre = data.Genre;
-        draft.Year = data.Year;
-        draft.TrackNumber = data.TrackNumber;
-        draft.TrackTotal = data.TrackTotal;
-        if (data.CoverArtwork is { Length: > 0 } art)
-        {
-            draft.CoverArtwork = await new ImageArtworkLoader().LoadAsync(art, token).ConfigureAwait(false);
-            draft.CoverArtworkChanged = true;
-        }
-        var copy = Path.Combine(Path.GetDirectoryName(file)!, $".mystral-{Guid.NewGuid():N}.m4a");
-        try
-        {
-            await tags.SaveCopyAsync(draft, copy, cancellationToken: token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (File.GetLastWriteTimeUtc(file) != savedAt) throw new IOException();
-            File.Replace(copy, file, null);
-        }
-        finally
-        {
-            File.Delete(copy);
         }
     }
 }

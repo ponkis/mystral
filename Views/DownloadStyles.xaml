@@ -4,32 +4,119 @@
         <ResourceDictionary Source="/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml" />
         <ResourceDictionary Source="../Resources/Images/Playback/PlaybackGlyphs.xaml" />
     </ResourceDictionary.MergedDictionaries>
-    <Style TargetType="Button">
-        <Setter Property="Padding" Value="12,4" />
-        <Setter Property="MinWidth" Value="76" />
-        <Setter Property="Margin" Value="4,0,0,0" />
+    <LinearGradientBrush x:Key="DownloadPanel" StartPoint="0,0" EndPoint="0,1">
+        <GradientStop Color="#F4F9FF" />
+        <GradientStop Color="#E1ECF8" Offset="1" />
+    </LinearGradientBrush>
+    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Padding" Value="11,3" />
+        <Setter Property="MinHeight" Value="25" />
+        <Setter Property="MinWidth" Value="70" />
+        <Setter Property="Margin" Value="5,0,0,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="#112F4E" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Surface" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                        <Border.Background>
+                            <ImageBrush ImageSource="../Resources/Images/Playback/download-buttons.png" Viewbox="0,0,0.2,1" />
+                        </Border.Background>
+                        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsDefaulted" Value="True">
+                            <Setter TargetName="Surface" Property="Background">
+                                <Setter.Value><ImageBrush ImageSource="../Resources/Images/Playback/download-buttons.png" Viewbox="0.8,0,0.2,1" /></Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background">
+                                <Setter.Value><ImageBrush ImageSource="../Resources/Images/Playback/download-buttons.png" Viewbox="0.2,0,0.2,1" /></Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Surface" Property="Background">
+                                <Setter.Value><ImageBrush ImageSource="../Resources/Images/Playback/download-buttons.png" Viewbox="0.4,0,0.2,1" /></Setter.Value>
+                            </Setter>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Surface" Property="Opacity" Value="0.55" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="Foreground" Value="#183858" />
+        <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
+    </Style>
+    <Style x:Key="MatchItem" TargetType="ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Margin" Value="1,1,2,2" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Tile" CornerRadius="5" Background="#F8FBFE" BorderBrush="#DDE7F2" BorderThickness="1">
+                        <Border CornerRadius="4" BorderThickness="1" BorderBrush="White">
+                            <Grid>
+                                <Border Width="3" Margin="1,8,0,8" HorizontalAlignment="Left" Background="#298BDA"
+                                        x:Name="Marker" CornerRadius="1" Visibility="Hidden" />
+                                <ContentPresenter />
+                            </Grid>
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Tile" Property="Background" Value="{StaticResource DownloadPanel}" />
+                            <Setter TargetName="Tile" Property="BorderBrush" Value="#9CC9EE" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Tile" Property="BorderBrush" Value="#5BA5DD" />
+                            <Setter TargetName="Tile" Property="Background">
+                                <Setter.Value>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#EFF9FF" />
+                                        <GradientStop Color="#C7E7FF" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Setter.Value>
+                            </Setter>
+                            <Setter TargetName="Marker" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
     <DataTemplate x:Key="VideoRow">
-        <Grid Margin="6,4" Height="63" ToolTip="{Binding Video.Title}">
+        <Grid Margin="9,5,12,5" Height="63" ToolTip="{Binding Video.Title}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="112" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Grid Background="#253444">
-                <Image Source="{StaticResource DownloadGlyph}" Width="28" Height="28" Opacity="0.7" />
-                <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4"
-                        Background="#D0000000" CornerRadius="2" Padding="4,1">
-                    <TextBlock Text="{Binding Video.Length}" Foreground="White" FontSize="11" />
-                </Border>
-            </Grid>
-            <StackPanel Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center">
-                <TextBlock Text="{Binding Video.Title}" FontSize="14" FontWeight="SemiBold"
-                           Foreground="#173D65" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Video.Channel}" Foreground="#335D85" Margin="0,4,0,2"
-                           TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Video.ViewLabel}" Foreground="#555" />
+            <Border Width="{Binding ImageWidth}" Background="#172D44" CornerRadius="3" BorderBrush="#8499AD" BorderThickness="1">
+                <Grid ClipToBounds="True">
+                    <Image Source="{StaticResource DownloadGlyph}" Width="28" Height="28" Opacity="0.7" />
+                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Border BorderBrush="#52FFFFFF" BorderThickness="1" CornerRadius="2" />
+                </Grid>
+            </Border>
+            <StackPanel Grid.Column="1" Margin="12,0,8,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                           Foreground="#123D69" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Byline}" Foreground="#246294" Margin="0,3,0,2" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Details}" Foreground="#506379" FontSize="11.5" TextTrimming="CharacterEllipsis" />
             </StackPanel>
+            <Border Grid.Column="2" VerticalAlignment="Center" Background="#D9E8F5" CornerRadius="4"
+                    Padding="7,3" BorderBrush="#B6CDE1" BorderThickness="1">
+                <TextBlock Text="{Binding Video.Length}" Foreground="#23496B" FontWeight="SemiBold" />
+            </Border>
         </Grid>
     </DataTemplate>
 </ResourceDictionary>

@@ -24,6 +24,7 @@ internal static class Program
         {
             ("language packs cover English, preserve arguments, and fall back safely", LanguageTests.CheckPacks),
             ("YouTube results require a strong match and rank explicit versions", DownloadTests.Matches),
+            ("downloads preserve combined artist and album and reject unrelated releases", DownloadTests.Album),
             ("downloads gate tools, restrict audio and preserve existing files", DownloadTests.Audio),
             ("download windows and pill support lookup without a downloader", DownloadTests.Windows),
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),

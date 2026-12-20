@@ -123,13 +123,17 @@ public sealed class MusicBrainzService : IDisposable
             cancellationToken);
     }
 
-    public async Task<MusicBrainzTrackData?> FetchTrackDataAsync(
+    public Task<MusicBrainzTrackData?> FetchTrackDataAsync(
         MusicBrainzTrackQuery query,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        FetchTrackDataAsync(query, false, cancellationToken);
+
+    internal async Task<MusicBrainzTrackData?> FetchTrackDataAsync(
+        MusicBrainzTrackQuery query, bool requireMatchingRelease, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var normalized = NormalizeTrackQuery(query);
-        var match = await FindRecordingAsync(normalized, cancellationToken);
+        var match = await FindRecordingAsync(normalized, cancellationToken, forCoverArt: requireMatchingRelease);
         if (match is null)
         {
             return null;

@@ -369,25 +369,40 @@ When there’s a strong match, a down arrow appears beside More on the
 playback pill. Open it for five ranked results at a time, up to 15. The list
 stays on the track you opened. Live performances, covers, remixes, slowed or
 sped-up versions and lyric videos rank lower unless the title calls for them.
+Turn on **Sanitize results** to show song titles, album details and covers
+for close matches. You can browse the original rows while details load.
+Uploader, views and duration stay visible. Hover for the original video title.
 
 To save authorized audio, review and accept the separate terms, select your
 own trusted [yt-dlp.exe](https://github.com/yt-dlp/yt-dlp#installation)
-and save Settings. Use a current build with yt-dlp-ejs for full YouTube
-support. You can select Deno manually if it isn’t on your PATH.
+and locate **FFmpeg**, which is required for conversion. **Autodetect**
+checks for FFmpeg and Deno only. You can also browse for either executable.
+Check the paths before saving. Use a current yt-dlp build with yt-dlp-ejs
+and Deno for full YouTube support.
 Mystral bundles none of these tools. Clearing acceptance and saving removes
 the tool paths. Review the [U.S. Copyright Office’s fair use guidance](https://www.copyright.gov/fair-use/)
 and [access control provisions](https://www.copyright.gov/title17/92chap12.html).
 
-Select one result and choose **Download audio**. Mystral requests the best
-available AAC audio-only stream in M4A, without transcoding or upsampling.
-This needs no separate FFmpeg conversion. Available quality depends on the
-source. If there’s no compatible stream, try another match.
+Select one result and choose **Download**. Mystral requests the best available
+audio-only stream and converts it to **MP3 at 320 kbps** by default. Choose
+**WAV** for uncompressed 16-bit PCM with larger files and no further lossy
+encoding. Neither format restores detail missing from the source.
 
-By default, files go under `Downloads\<artist>` alongside `settings.json`,
-outside the asset cache. Set a different folder in Settings, or change the
-name and folder for a single download. Duplicate names get a number.
-Enable automatic song details and cover art in Settings or use **Fetch song
-data** after saving. If MusicBrainz doesn’t find a match, the audio stays intact.
+**Library** creates an artist folder inside the displayed save folder. By
+default this is `Downloads\<artist>` alongside `settings.json`, outside the
+asset cache. Choose direct saving for a flat folder. Existing custom folders
+keep their previous flat layout. Changes apply to future downloads. You can
+override the name and exact destination for one file. Duplicate names get a number.
+
+Enable automatic song details and cover art or use **Fetch song data** after
+saving a matching recording. Mystral checks the album and artist with
+MusicBrainz and can use iTunes artwork for a matching known album.
+An unsuccessful lookup leaves the audio intact.
+
+With **Turbo mode** on, clicking the pill arrow immediately saves the top
+match using your settings. A floating message shows progress. Click × to
+cancel, or click the completed message to reveal the file in Explorer.
+Turbo mode and Sanitize results both start off.
 
 ## Burn Editor
 
@@ -493,7 +508,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
-- YouTube result parsing, version ranking, download permission checks, audio-only arguments, file collisions and playback pill layout
+- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folders, filename collisions, Turbo settings and WPF controls
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -534,7 +549,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.0.0</VersionPrefix>
+<VersionPrefix>4.0.1</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

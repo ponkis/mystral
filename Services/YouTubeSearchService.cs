@@ -13,6 +13,7 @@ namespace Mystral.Services;
 
 internal sealed record YouTubeMatch(string Id, string Title, string Channel, long Views, TimeSpan Duration, bool Verified)
 {
+    public bool MatchesRecording { get; init; }
     public string ViewLabel => Loc.Get("YouTubeViews", Views);
     public string Length => Duration.ToString(Duration.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss");
 }
@@ -117,7 +118,7 @@ internal sealed class YouTubeSearchService : IDisposable
     private static readonly string[] Variants =
     [
         @"\blive\b", @"\bcover\b", @"\bremix(?:ed)?\b", @"\bslowed\b",
-        @"\bsped\s*up\b", @"\blyrics?\b"
+        @"\bsped\s*up\b", @"\blyrics?\b", @"\b(?:pitched|tribute|karaoke|reaction|breakdown|instrumental)\b"
     ];
 
     internal static YouTubeMatch[] Rank(MediaSnapshot track, IEnumerable<YouTubeMatch> videos)
@@ -135,7 +136,7 @@ internal sealed class YouTubeSearchService : IDisposable
             return words.Length == 0 ? 0 : (double)words.Count(found.Contains) / words.Length;
         }
 
-        var title = Normalize(track.Title);
+        var title = Normalize(MusicBrainzService.StripFeaturingQualifier(track.Title));
         var artist = Normalize(LastFmMetadataCleaner.CleanArtistName(track.Artist, track.Album));
         if (title.Length == 0) return [];
         var ranked = videos.DistinctBy(v => v.Id).Select(video =>
@@ -155,13 +156,13 @@ internal sealed class YouTubeSearchService : IDisposable
                 + (video.Verified ? 9 : 0) + Math.Min(10, Math.Log10(1 + (double)video.Views) * 1.4)
                 + (uploader.EndsWith(" topic") || name.Contains("official audio") ? 5 : 0)
                 - 40 * (unexpected + missing);
-            var relevant = titleFit >= 0.65 && (!knownArtist || artistFit >= 0.5)
+            var relevant = titleFit >= 0.8 && (!knownArtist || artistFit >= 0.5)
                 && (!timed || delta <= Math.Max(60, track.Duration.TotalSeconds * 0.4));
-            var trusted = relevant && titleFit >= 0.85 && unexpected == 0 && missing == 0
+            var exact = relevant && titleFit == 1 && unexpected == 0 && missing == 0
                 && (knownArtist ? artistFit >= 0.75 : timed && delta <= 5 && video.Verified)
-                && (!timed || delta <= Math.Max(15, track.Duration.TotalSeconds * 0.1))
-                && (video.Verified || video.Views >= 10_000 || channelFit == 1 && uploader.EndsWith(" topic"));
-            return (video, score, relevant, trusted);
+                && (!timed || delta <= Math.Max(15, track.Duration.TotalSeconds * 0.1));
+            var trusted = exact && (video.Verified || video.Views >= 10_000 || channelFit == 1 && uploader.EndsWith(" topic"));
+            return (video: video with { MatchesRecording = exact }, score, relevant, trusted);
         }).Where(item => item.relevant).OrderByDescending(item => item.trusted)
           .ThenByDescending(item => item.score).Take(15).ToArray();
         return ranked.Length > 0 && ranked[0].trusted ? ranked.Select(item => item.video).ToArray() : [];

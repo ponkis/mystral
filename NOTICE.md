@@ -10,5 +10,8 @@ Check permissions for the artwork before redistributing it.
 The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystral
 vector graphics covered by the project's MIT license.
 
-Optional user-installed yt-dlp and Deno executables are distributed separately
+The playback resources include the Windows Media Player push-button strip
+and status icons used by the download windows.
+
+User-installed yt-dlp, FFmpeg and Deno executables are distributed separately
 under their respective licenses. Mystral does not bundle them.

@@ -164,7 +164,7 @@
                         <Image Width="25" Height="25" Source="{StaticResource MoreGlyph}" />
                     </Button>
                     <Button x:Name="DownloadButton" Style="{StaticResource PillButton}" Visibility="Collapsed"
-                            ToolTip="{loc:Translate DownloadAudio}">
+                            ToolTip="{loc:Translate Download}">
                         <Image Width="21" Height="21" Source="{StaticResource DownloadGlyph}" />
                     </Button>
                 </UniformGrid>

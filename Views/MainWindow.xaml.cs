@@ -352,6 +352,7 @@ public partial class MainWindow : Window
         _lastFmService = new LastFmService(_settingsService);
         _musicBrainzService = new MusicBrainzService(_assetCacheService);
         _itunesCoverArtService = new ItunesCoverArtService(_assetCacheService);
+        _downloadMetadata = new DownloadMetadataService(_musicBrainzService, _itunesCoverArtService);
         _artistArtworkService = new ArtistArtworkService(_assetCacheService);
         _wikimediaSummaryService = new WikimediaSummaryService(_assetCacheService);
         _globeConnectionService = new GlobeConnectionService(_settingsService, assetCache: _assetCacheService);
@@ -6627,6 +6628,8 @@ public partial class MainWindow : Window
 
     private void ApplyPlaybackPillTint(Color tint, bool immediate = false)
     {
+        _downloadTint = tint;
+        _turbo?.SetTint(tint);
         // The idle glass has a blue-gray default, but no artwork hue to apply.
         var useOriginal = tint == DefaultTint && string.IsNullOrEmpty(GetEffectivePlayerThemeColor());
         var tintControls = _previewPlaybackTint ?? _settingsService.Settings.Appearance.TintPlaybackControls;

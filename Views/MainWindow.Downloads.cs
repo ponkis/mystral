@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Windows;
+using System.Windows.Media;
 using Mystral.Models;
 using Mystral.Services;
 
@@ -8,10 +9,13 @@ namespace Mystral.Views;
 public partial class MainWindow
 {
     private readonly YouTubeSearchService _youtube = new();
+    private readonly DownloadMetadataService _downloadMetadata;
     private CancellationTokenSource? _lookup;
-    private (string Artist, string Title, long Seconds)? _lookupKey;
+    private (string Artist, string Title, string Album, long Seconds)? _lookupKey;
     private YouTubeMatch[] _matches = [];
     private DownloadWindow? _downloads;
+    private TurboDownloadWindow? _turbo;
+    private Color _downloadTint = DefaultTint;
     private bool _downloadsClosed;
 
     private async void RefreshDownloadMatches(MediaSnapshot snapshot)
@@ -19,7 +23,8 @@ public partial class MainWindow
         if (_downloadsClosed) return;
         var enabled = _settingsService.Settings.Downloads.LookupEnabled && snapshot.HasSession
             && !string.IsNullOrWhiteSpace(snapshot.Title);
-        (string, string, long)? key = enabled ? (snapshot.Artist, snapshot.Title, (long)snapshot.Duration.TotalSeconds) : null;
+        (string, string, string, long)? key = enabled
+            ? (snapshot.Artist, snapshot.Title, snapshot.Album, (long)snapshot.Duration.TotalSeconds) : null;
         if (_lookupKey == key) return;
         _lookupKey = key;
         _lookup?.Cancel();
@@ -28,6 +33,7 @@ public partial class MainWindow
         foreach (var pill in PlaybackPills) pill.ShowDownload(false);
         if (key is null) return;
 
+        snapshot = AudioDownloadService.NormalizeTrack(snapshot);
         using var lookup = new CancellationTokenSource();
         _lookup = lookup;
         try
@@ -38,7 +44,7 @@ public partial class MainWindow
             {
                 matches = await _youtube.SearchAsync(snapshot, lookup.Token);
             }
-            catch (Exception ex) when (ex is HttpRequestException { StatusCode: null } or TaskCanceledException
+            catch (Exception ex) when ((ex is HttpRequestException { StatusCode: null } or TaskCanceledException)
                                        && !lookup.IsCancellationRequested)
             {
                 // A session may resume before the network does. Retry only the current track.
@@ -57,19 +63,46 @@ public partial class MainWindow
         }
     }
 
-    private void DownloadButton_Click(object sender, RoutedEventArgs e)
+    private async void DownloadButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_matches.Length == 0 || !_settingsService.Settings.Downloads.LookupEnabled) return;
+        var settings = _settingsService.Settings.Downloads;
+        if (_matches.Length == 0 || !settings.LookupEnabled || _turbo?.Running == true) return;
+        if (_downloads?.HasProgress == true)
+        {
+            _downloads.BringForward();
+            return;
+        }
+        if (settings.TurboMode && AudioDownloadService.CanDownload(settings))
+        {
+            var track = Snapshot;
+            var match = _matches[0];
+            _downloads?.Close();
+            _turbo?.Close();
+            var toast = new TurboDownloadWindow(_downloadTint);
+            _turbo = toast;
+            LocationChanged += PositionTurbo;
+            SizeChanged += PositionTurbo;
+            toast.Closed += (_, _) =>
+            {
+                LocationChanged -= PositionTurbo;
+                SizeChanged -= PositionTurbo;
+                _turbo = null;
+            };
+            PositionTurbo(this, EventArgs.Empty);
+            toast.Show();
+            await toast.RunAsync(settings, track, match, _downloadMetadata);
+            return;
+        }
         if (_downloads is not null)
         {
-            if (_downloads.Matches == _matches || _downloads.HasProgress)
+            if (_downloads.Matches == _matches)
             {
                 _downloads.BringForward();
                 return;
             }
             _downloads.Close();
         }
-        _downloads = new DownloadWindow(Snapshot, _matches, _youtube, _musicBrainzService, _settingsService, () =>
+        _downloads = new DownloadWindow(Snapshot, _matches, _youtube, _downloadMetadata, _settingsService, () =>
         {
             ShowSettingsWindow();
             _settingsWindow?.ShowDownloadsSection();
@@ -78,10 +111,29 @@ public partial class MainWindow
         _downloads.Show();
     }
 
+    private void PositionTurbo(object? sender, EventArgs args)
+    {
+        if (_turbo is not { } toast) return;
+        var work = GetCurrentMonitorWorkArea();
+        var player = GetBoundsRelativeTo(GlassSurface, this);
+        var x = Left + player.Left + (player.Width - toast.Width) / 2;
+        var y = Top + player.Bottom;
+        if (y + toast.Height > work.Bottom) y = Top + player.Top - toast.Height;
+        if (_isFullscreen || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            x = work.Right - toast.Width - 12;
+            y = work.Bottom - toast.Height - 12;
+        }
+        toast.Left = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - toast.Width));
+        toast.Top = Math.Clamp(y, work.Top, Math.Max(work.Top, work.Bottom - toast.Height));
+    }
+
     private void UpdateDownloadSettings()
     {
         RefreshDownloadMatches(Snapshot);
         _downloads?.RefreshSettings();
+        if (_turbo != null && !AudioDownloadService.CanDownload(_settingsService.Settings.Downloads))
+            _turbo.Close();
         if (!_settingsService.Settings.Downloads.LookupEnabled) _downloads?.Close();
     }
 
@@ -89,6 +141,7 @@ public partial class MainWindow
     {
         _downloadsClosed = true;
         _lookup?.Cancel();
+        _turbo?.Close();
         _downloads?.Close();
         _youtube.Dispose();
     }

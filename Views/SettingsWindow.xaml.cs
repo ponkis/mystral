@@ -275,7 +275,14 @@ public partial class SettingsWindow : Window
         AcceptDownloads.IsChecked = settings.Downloads.TermsAccepted;
         DownloaderBox.Text = settings.Downloads.YtDlpPath;
         DenoBox.Text = settings.Downloads.DenoPath;
-        DownloadFolderBox.Text = settings.Downloads.Folder;
+        FFmpegBox.Text = settings.Downloads.FFmpegPath;
+        DownloadFolderBox.Text = string.IsNullOrWhiteSpace(settings.Downloads.Folder)
+            ? AudioDownloadService.DefaultFolder : settings.Downloads.Folder;
+        LibraryMode.IsChecked = settings.Downloads.IsLibrary;
+        DirectMode.IsChecked = !settings.Downloads.IsLibrary;
+        DownloadFormat.SelectedIndex = settings.Downloads.SaveAsWav ? 1 : 0;
+        TurboMode.IsChecked = settings.Downloads.TurboMode;
+        SanitizeResults.IsChecked = settings.Downloads.SanitizeResults;
         FetchDownloadData.IsChecked = settings.Downloads.FetchMetadata;
         PopulateCacheLimitComboBox(settings.Cache.MaxSizeMegabytes);
         UpdateCacheStatusMessage();
@@ -740,8 +747,13 @@ public partial class SettingsWindow : Window
                 LookupEnabled = EnableLookup.IsChecked == true,
                 TermsAccepted = AcceptDownloads.IsChecked == true,
                 YtDlpPath = DownloaderBox.Text,
-                DenoPath = DenoBox.Text,
-                Folder = DownloadFolderBox.Text,
+                DenoPath = DenoBox.Text.Trim(),
+                FFmpegPath = FFmpegBox.Text,
+                Folder = DownloadFolderBox.Text == AudioDownloadService.DefaultFolder ? "" : DownloadFolderBox.Text,
+                UseLibrary = LibraryMode.IsChecked == true,
+                SaveAsWav = DownloadFormat.SelectedIndex == 1,
+                TurboMode = TurboMode.IsChecked == true,
+                SanitizeResults = SanitizeResults.IsChecked == true,
                 FetchMetadata = FetchDownloadData.IsChecked == true
             },
             LastFm = new LastFmCredentials

@@ -23,7 +23,15 @@ public sealed record DownloadSettings
     public bool TermsAccepted { get; init; }
     public string YtDlpPath { get; init; } = "";
     public string DenoPath { get; init; } = "";
+    public string FFmpegPath { get; init; } = "";
     public string Folder { get; init; } = "";
+    // Existing custom destinations were flat. Keep those on upgrade.
+    public bool? UseLibrary { get; init; }
+    [JsonIgnore] public bool IsLibrary => UseLibrary ?? string.IsNullOrWhiteSpace(Folder);
+    public bool TurboMode { get; init; }
+    public bool SanitizeResults { get; init; }
+    public bool SaveAsWav { get; init; }
+    [JsonIgnore] public string Extension => SaveAsWav ? ".wav" : ".mp3";
     public bool FetchMetadata { get; init; }
 }
 

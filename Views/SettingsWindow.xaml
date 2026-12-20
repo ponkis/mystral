@@ -735,23 +735,35 @@
 
                 <StackPanel x:Name="DownloadsPanel" Visibility="Collapsed">
                     <StackPanel.Resources>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="TextWrapping" Value="Wrap" />
-                        </Style>
-                        <Style TargetType="Button">
-                            <Setter Property="Margin" Value="5,0,0,0" />
-                            <Setter Property="Padding" Value="8,2" />
-                        </Style>
-                        <Style TargetType="TextBox">
-                            <Setter Property="IsReadOnly" Value="True" />
-                            <Setter Property="VerticalContentAlignment" Value="Center" />
-                        </Style>
+                        <ResourceDictionary>
+                            <ResourceDictionary.MergedDictionaries>
+                                <ResourceDictionary Source="DownloadStyles.xaml" />
+                            </ResourceDictionary.MergedDictionaries>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="TextWrapping" Value="Wrap" />
+                            </Style>
+                            <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                <Setter Property="Cursor" Value="Hand" />
+                                <Setter Property="Margin" Value="0,5" />
+                            </Style>
+                            <Style x:Key="ToolPath" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                                <Setter Property="IsReadOnly" Value="True" />
+                            </Style>
+                        </ResourceDictionary>
                     </StackPanel.Resources>
-                    <TextBlock Text="{loc:Translate LookupNotice}" Foreground="#444" />
-                    <CheckBox x:Name="EnableLookup" Margin="0,7,0,12" Click="SettingsControl_Changed">
-                        <TextBlock Text="{loc:Translate EnableLookup}" />
-                    </CheckBox>
-                    <TextBlock FontWeight="Bold" Text="{loc:Translate DownloadAudio}" />
+                    <Border Background="{StaticResource DownloadPanel}" CornerRadius="4" Padding="10"
+                            BorderBrush="#BDD1E7" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Translate LookupNotice}" Foreground="#294761" />
+                            <CheckBox x:Name="EnableLookup" Click="SettingsControl_Changed">
+                                <TextBlock MaxWidth="365" Text="{loc:Translate EnableLookup}" />
+                            </CheckBox>
+                            <CheckBox x:Name="SanitizeResults" Click="SettingsControl_Changed">
+                                <TextBlock MaxWidth="365" Text="{loc:Translate SanitizeResults}" />
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock FontWeight="Bold" Margin="0,12,0,3" Foreground="#164D81" Text="{loc:Translate Download}" />
                     <TextBlock Text="{loc:Translate DownloadNotice}" Margin="0,4,0,6" Foreground="#444" />
                     <TextBlock>
                         <Hyperlink NavigateUri="https://www.youtube.com/static?template=terms" Click="DownloadLink_Click">YouTube</Hyperlink>
@@ -759,30 +771,64 @@
                         · <Hyperlink NavigateUri="https://www.copyright.gov/title17/92chap1.html" Click="DownloadLink_Click">17 USC §§ 106–107</Hyperlink>
                         · <Hyperlink NavigateUri="https://www.copyright.gov/title17/92chap12.html" Click="DownloadLink_Click">§ 1201</Hyperlink>
                     </TextBlock>
-                    <CheckBox x:Name="AcceptDownloads" Margin="0,8,0,4" Click="AcceptDownloads_Click">
+                    <CheckBox x:Name="AcceptDownloads" Margin="0,8,0,10" Click="AcceptDownloads_Click">
                         <TextBlock MaxWidth="385" Text="{loc:Translate AcceptDownloads}" />
                     </CheckBox>
                     <StackPanel IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
-                        <TextBlock Text="yt-dlp.exe" Margin="0,6,0,3" />
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
-                            <TextBox x:Name="DownloaderBox" />
-                        </DockPanel>
-                        <TextBlock Text="{loc:Translate DenoHelp}" Margin="0,8,0,3" />
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
-                            <Button DockPanel.Dock="Right" Content="{loc:Translate Default}" Click="ResetDeno_Click" />
-                            <TextBox x:Name="DenoBox" />
-                        </DockPanel>
-                        <TextBlock Text="{loc:Translate DownloadFolder}" Margin="0,8,0,3" />
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
-                            <Button DockPanel.Dock="Right" Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
-                            <TextBox x:Name="DownloadFolderBox" />
-                        </DockPanel>
-                        <CheckBox x:Name="FetchDownloadData" Margin="0,9,0,6" Click="SettingsControl_Changed">
-                            <TextBlock MaxWidth="385" Text="{loc:Translate AutoDownloadData}" />
-                        </CheckBox>
+                        <Border Background="#F9FCFF" BorderBrush="#B9CEE3" BorderThickness="1" Padding="10" CornerRadius="4">
+                            <StackPanel>
+                                <TextBlock Text="yt-dlp.exe" Foreground="#164D81" FontWeight="SemiBold" Margin="0,0,0,3" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
+                                    <TextBox x:Name="DownloaderBox" Style="{StaticResource ToolPath}" />
+                                </DockPanel>
+                                <TextBlock Text="FFmpeg" Foreground="#164D81" FontWeight="SemiBold" Margin="0,8,0,3" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
+                                    <TextBox x:Name="FFmpegBox" Style="{StaticResource ToolPath}" />
+                                </DockPanel>
+                                <TextBlock Text="{loc:Translate DenoHelp}" Foreground="#164D81" Margin="0,8,0,3" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
+                                    <TextBox x:Name="DenoBox" TextChanged="SettingsControl_Changed" />
+                                </DockPanel>
+                                <DockPanel Margin="0,9,0,0">
+                                    <Button x:Name="DetectTools" DockPanel.Dock="Right" Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
+                                    <controls:BusyWheelImage x:Name="DetectWheel" Width="18" Height="18" Margin="0,0,6,0" Visibility="Collapsed" />
+                                    <TextBlock x:Name="DetectMessage" VerticalAlignment="Center" Foreground="#245782" Text="FFmpeg  ·  Deno" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,10,0,8" Padding="10" Background="{StaticResource DownloadPanel}" CornerRadius="4"
+                                BorderThickness="1" BorderBrush="#B9CEE3">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
+                                    <Button DockPanel.Dock="Right" Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
+                                    <TextBlock Text="{loc:Translate DownloadFolder}" VerticalAlignment="Center" Foreground="#164D81" FontWeight="SemiBold" />
+                                </DockPanel>
+                                <TextBox x:Name="DownloadFolderBox" TextWrapping="Wrap" Margin="0,5" Style="{StaticResource ToolPath}" />
+                                <RadioButton x:Name="LibraryMode" Click="SettingsControl_Changed" Margin="0,4" GroupName="Destination">
+                                    <TextBlock MaxWidth="360" Text="{loc:Translate DownloadLibrary}" />
+                                </RadioButton>
+                                <RadioButton x:Name="DirectMode" Click="SettingsControl_Changed" Margin="0,4" GroupName="Destination">
+                                    <TextBlock MaxWidth="360" Text="{loc:Translate DownloadDirect}" />
+                                </RadioButton>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBlock Text="{loc:Translate Format}" Foreground="#164D81" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <ComboBox x:Name="DownloadFormat" Width="165" SelectionChanged="SettingsControl_Changed">
+                                        <ComboBoxItem Content="MP3 · 320 kbps" />
+                                        <ComboBoxItem Content="WAV · PCM 16-bit" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <CheckBox x:Name="FetchDownloadData" Margin="0,10,0,4" Click="SettingsControl_Changed">
+                                    <TextBlock MaxWidth="365" Text="{loc:Translate AutoDownloadData}" />
+                                </CheckBox>
+                                <CheckBox x:Name="TurboMode" Click="SettingsControl_Changed">
+                                    <TextBlock MaxWidth="365" Text="{loc:Translate TurboMode}" />
+                                </CheckBox>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </StackPanel>
                 <StackPanel x:Name="HistoryPanel"

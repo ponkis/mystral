@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using Mystral.Controls;
 using Mystral.Models;
@@ -34,13 +35,64 @@ internal static class DownloadTests
         {
             var other = Original with { Id = "abcdfgh_123", Title = "The river (" + variant + ")", Views = 10000000 };
             Check.Empty(YouTubeSearchService.Rank(Track, [other]));
-            Check.Sequence(new[] { Original, other }, YouTubeSearchService.Rank(Track, [other, Original, Original]));
-            Check.Equal(other, YouTubeSearchService.Rank(Track with { Title = other.Title }, [Original, other])[0]);
+            Check.Sequence(new[] { Original with { MatchesRecording = true }, other }, YouTubeSearchService.Rank(Track, [other, Original, Original]));
+            Check.Equal(other with { MatchesRecording = true }, YouTubeSearchService.Rank(Track with { Title = other.Title }, [Original, other])[0]);
         }
         var many = Enumerable.Range(1, 24).Select(i => Original with { Id = $"{i:D11}", Views = i });
         var ranked = YouTubeSearchService.Rank(Track, many);
         Check.Equal(15, ranked.Length);
         Check.Equal(24L, ranked[0].Views);
+        var song = Track with { Artist = "J Dilla", Title = "Time: The Donut of the Heart" };
+        Check.Empty(YouTubeSearchService.Rank(song, [Original with { Title = "Last Donut of the Night", Channel = "J Dilla" }]));
+        Check.Empty(YouTubeSearchService.Rank(song, [Original with { Title = song.Title + " (PAL Pitched)", Channel = "J Dilla" }]));
+    }
+
+    public static void Album()
+    {
+        var track = Track with { Artist = "Lady Gaga — The Fame", Title = "Just Dance (feat. Colby O'Donis)" };
+        var normalized = AudioDownloadService.NormalizeTrack(track);
+        Check.Equal("Lady Gaga", normalized.Artist);
+        Check.Equal("The Fame", normalized.Album);
+        Check.Equal("Lady Gaga — Just Dance (feat. Colby O'Donis)", AudioDownloadService.FileName(track));
+        using var client = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.Host == "coverartarchive.org")
+            {
+                Check.Contains("correct", request.RequestUri.AbsolutePath);
+                return Samples.JsonText("""{"images":[]}""");
+            }
+            return Samples.JsonText("""
+                {"recordings":[{"id":"song","title":"Just Dance","length":180000,"score":100,
+                 "artist-credit":[{"name":"Lady Gaga"}],"releases":[
+                    {"id":"wrong","title":"The Mix","artist-credit":[{"name":"Various Artists"}]},
+                    {"id":"correct","title":"The Fame","status":"Official"}]}]}
+                """);
+        }));
+        using var music = new MusicBrainzService(client);
+        var match = new DownloadMetadataService(music).LookupAsync(track, default).GetAwaiter().GetResult();
+        Check.Equal("The Fame", match?.Album);
+        var missing = new DownloadMetadataService(music).LookupAsync(
+            normalized with { Album = "A different album" }, default).GetAwaiter().GetResult();
+        Check.Null(missing);
+        using var offline = new HttpClient(new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)));
+        using var unavailable = new MusicBrainzService(offline);
+        using var fallback = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.Host == "itunes.apple.com")
+                return Samples.JsonText("""
+                    {"results":[{"wrapperType":"track","kind":"song","trackName":"Just Dance",
+                     "artistName":"Lady Gaga","collectionName":"The Fame","artworkUrl100":"https://art.test/100x100bb.jpg"}]}
+                    """);
+            var image = Samples.Bytes([1, 2, 3]);
+            image.Content.Headers.ContentType = new("image/jpeg");
+            return image;
+        }));
+        using var itunes = new ItunesCoverArtService(fallback);
+        var backup = new DownloadMetadataService(unavailable, itunes);
+        var recovered = backup.LookupAsync(track, default).GetAwaiter().GetResult();
+        Check.Equal("The Fame", recovered?.Album);
+        Check.Equal(3, recovered?.CoverArtwork?.Length);
+        Check.Null(backup.LookupAsync(normalized with { Album = "Unrelated" }, default).GetAwaiter().GetResult());
     }
 
     public static void Audio()
@@ -53,7 +105,16 @@ internal static class DownloadTests
         var settings = new DownloadSettings { LookupEnabled = true, YtDlpPath = Environment.ProcessPath! };
         Check.False(AudioDownloadService.CanDownload(settings));
         Check.Throws<InvalidOperationException>(() => AudioDownloadService.CreateStartInfo(settings, Original.Id, temp.Path));
-        settings = settings with { TermsAccepted = true, FetchMetadata = true };
+        Check.False(settings.SanitizeResults || settings.TurboMode || settings.SaveAsWav);
+        Check.True(settings.IsLibrary);
+        var ffmpeg = Path.Combine(temp.Path, "ffmpeg.exe");
+        File.WriteAllText(ffmpeg, "");
+        Check.False(AudioDownloadService.CanDownload(settings with { TermsAccepted = true }));
+        settings = settings with { TermsAccepted = true, FetchMetadata = true, FFmpegPath = ffmpeg,
+            UseLibrary = true, Folder = temp.Path, TurboMode = true, SanitizeResults = true };
+        Check.Equal(Path.Combine(temp.Path, "Mélody"), AudioDownloadService.Folder(settings, Track));
+        Check.Equal(temp.Path, AudioDownloadService.Folder(settings with { UseLibrary = false }, Track));
+        Check.Equal(temp.Path, AudioDownloadService.Folder(new DownloadSettings { Folder = temp.Path }, Track));
         service.Save(service.Settings with { Downloads = settings });
         Check.Equal(settings, new AppSettingsService(path, store).Settings.Downloads);
         Check.False(AudioDownloadService.CanDownload(settings with { LookupEnabled = false }));
@@ -62,16 +123,23 @@ internal static class DownloadTests
         var info = AudioDownloadService.CreateStartInfo(settings, Original.Id, temp.Path);
         Check.False(info.UseShellExecute);
         Check.True(info.ArgumentList.Contains("--no-playlist") && info.ArgumentList.Contains("--ignore-config"));
-        Check.True(info.ArgumentList.Contains("bestaudio[ext=m4a][acodec^=mp4a][vcodec=none]"));
+        Check.True(info.ArgumentList.Contains("bestaudio[vcodec=none]"));
+        var convert = AudioDownloadService.Converter(settings, temp.Path);
+        Check.True(convert.ArgumentList.Contains("-vn") && convert.ArgumentList.Contains("320k"));
+        Check.Equal("audio.mp3", convert.ArgumentList.Last());
+        var wave = AudioDownloadService.Converter(settings with { SaveAsWav = true }, temp.Path);
+        Check.True(wave.ArgumentList.Contains("pcm_s16le"));
+        Check.Equal("audio.wav", wave.ArgumentList.Last());
         Check.Equal("https://www.youtube.com/watch?v=" + Original.Id, info.ArgumentList.Last());
         service.Save(service.Settings with { Downloads = settings with { TermsAccepted = false } });
         Check.Equal("", service.Settings.Downloads.YtDlpPath);
-        var source = Path.Combine(temp.Path, "source.m4a");
-        var existing = Path.Combine(temp.Path, "Song.m4a");
+        Check.False(service.Settings.Downloads.TurboMode);
+        var source = Path.Combine(temp.Path, "source.mp3");
+        var existing = Path.Combine(temp.Path, "Song.mp3");
         File.WriteAllText(source, "new");
         File.WriteAllText(existing, "old");
-        var saved = AudioDownloadService.SaveUnique(source, temp.Path, "Song.m4a");
-        Check.Equal("Song (2).m4a", Path.GetFileName(saved));
+        var saved = AudioDownloadService.SaveUnique(source, temp.Path, "Song.mp3");
+        Check.Equal("Song (2).mp3", Path.GetFileName(saved));
         Check.Equal("old", File.ReadAllText(existing));
         Check.Equal("new", File.ReadAllText(saved));
         var safe = AudioDownloadService.SaveUnique(saved, temp.Path, @"..\evil/track");
@@ -96,14 +164,17 @@ internal static class DownloadTests
         using var search = new YouTubeSearchService();
         using var music = new MusicBrainzService();
         var store = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), new MemorySecureCredentialStore());
-        var window = new DownloadWindow(Track, [Original], search, music, store, () => { });
+        var window = new DownloadWindow(Track, [Original], search, new DownloadMetadataService(music), store, () => { });
         var row = new DownloadRow(Original, null);
         window.Results.Items.Add(row);
         window.Results.SelectedIndex = 0;
         Check.False(window.Download.IsEnabled);
+        Check.Equal("Download", window.Title);
         Check.Equal(Visibility.Visible, window.SetupNotice.Visibility);
-        var progress = new DownloadProgressWindow(row, Track, store.Settings.Downloads, temp.Path, "sample", music);
+        var progress = new DownloadProgressWindow(row, Track, store.Settings.Downloads, temp.Path, "sample", new DownloadMetadataService(music));
         progress.Close();
+        var turbo = new TurboDownloadWindow(System.Windows.Media.Colors.CornflowerBlue);
+        turbo.Close();
         window.Close();
     }
 }
