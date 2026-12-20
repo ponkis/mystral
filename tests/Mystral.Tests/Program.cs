@@ -35,6 +35,8 @@ internal static class Program
             ("karaoke timing fills word by word only from real word timing", LrcParserTests.KaraokeTimingUsesOnlyRealWordTiming),
             ("karaoke lyric rows align primary vocals left and secondary vocals right", LrcParserTests.KaraokeRowAlignsPrimaryLeftAndSecondaryRight),
             ("metadata cleaner normalizes media snapshots and rejects non-songs", LastFmMetadataCleanerTests.CleansAndClassifiesTracks),
+            ("scrobbling preferences persist and control credits, albums and wait time", ScrobblingTests.Preferences),
+            ("Apple scrobble duration requires a matching song and falls back on errors", ScrobblingTests.Duration),
             ("settings service protects and migrates Last.fm credentials", AppSettingsServiceTests.ProtectsMigratesNormalizesAndFallsBack),
             ("DPAPI store protects current-user credentials at rest", DpapiCredentialStoreTests.ProtectsRoundTripsAndDeletes),
             ("desktop activation accepts only the environment-specific Social route", DesktopActivationServiceTests.ValidatesProtocolRoute),
@@ -113,6 +115,8 @@ internal static class Program
             ("MusicBrainz reports artwork outcomes and records failure diagnostics", MusicBrainzServiceTests.ReportsArtworkOutcomesAndDiagnostics),
             ("artwork diagnostics write a bounded, rotating, failure-tolerant log", ArtworkDiagnosticsTests.WritesAndRotatesBoundedLog),
             ("GitHub update links compare valid release tags safely", GitHubReleaseLinksTests.BuildsSafeCompareUris),
+            ("automatic updates persist only verified releases and honor opt-outs", UpdateDownloadTests.AutomaticUpdates),
+            ("Last.fm recovery fires once per outage", UpdateDownloadTests.LastFmRecovery),
             ("update downloads reject interrupted files and preserve useful failure causes", UpdateDownloadTests.ValidatesInterruptedDownloadsAndFailureMessages),
             ("burn lyric fetches replace definitive results and preserve service failures", BurnLyricsFetchTests.ReplacesDefinitiveResultsAndPreservesFailures),
             ("burn metadata validates bounded fields and creates safe title filenames", BurnMetadataValidationTests.ValidatesFieldsAndSuggestedFileNames),
@@ -799,6 +803,86 @@ static class LastFmMetadataCleanerTests
 
         Check.True(LastFmMetadataCleaner.IsLikelySong(Snapshot(), new("Song", "Artist", "Album"), out reason));
         Check.Equal("", reason);
+    }
+}
+
+static class ScrobblingTests
+{
+    public static void Preferences()
+    {
+        using var temp = TempDir.Create();
+        var path = Path.Combine(temp.Path, "settings.json");
+        var store = new MemorySecureCredentialStore();
+        File.WriteAllText(path, "{}");
+        var service = new AppSettingsService(path, store);
+        var defaults = service.Settings.Scrobbling;
+        Check.True(defaults.CleanAlbumName);
+        Check.True(defaults.UseAppleMusicDuration);
+        Check.False(defaults.FirstArtistOnly);
+        Check.Equal(240, defaults.MaximumWaitSeconds);
+        var custom = new ScrobblingSettings
+        {
+            CleanAlbumName = false,
+            FirstArtistOnly = true,
+            UseAppleMusicDuration = false,
+            MaximumWaitSeconds = 90
+        };
+        service.Save(service.Settings with { Scrobbling = custom });
+        Check.Equal(custom, new AppSettingsService(path, store).Settings.Scrobbling);
+        Check.False((custom with { MaximumWaitSeconds = -1 }).IsValid);
+        File.WriteAllText(path, """{"Scrobbling":{"MaximumWaitSeconds":0,"FirstArtistOnly":true}}""");
+        var repaired = new AppSettingsService(path, store).Settings.Scrobbling;
+        Check.True(repaired.FirstArtistOnly);
+        Check.Equal(240, repaired.MaximumWaitSeconds);
+
+        var track = Track() with { ArtistName = "Lead, Guest feat. Another", AlbumName = "First - Single" };
+        var clean = ScrobblingPolicy.PrepareTrack(track, defaults, default, null);
+        Check.Equal("First", clean.AlbumName);
+        Check.Equal(track.ArtistName, clean.ArtistName);
+        var lead = ScrobblingPolicy.PrepareTrack(track, custom, default, null);
+        Check.Equal("Lead", lead.ArtistName);
+        Check.Equal(track.AlbumName, lead.AlbumName);
+        foreach (var album in new[] { "First – EP", "First (single)", "First [EP]" })
+            Check.Equal("First", ScrobblingPolicy.PrepareTrack(track with { AlbumName = album }, defaults, default, null).AlbumName);
+        foreach (var album in new[] { "The Single", "First (Deluxe)", "EP", "Single - Live" })
+            Check.Equal(album, ScrobblingPolicy.PrepareTrack(track with { AlbumName = album }, defaults, default, null).AlbumName);
+        foreach (var credits in new[] { "Lead & Guest", "Lead (feat. Guest)", "Lead;Guest", "Lead x Guest", "Lead / Guest" })
+            Check.Equal("Lead", ScrobblingPolicy.FirstArtist(credits));
+        Check.Equal("AC/DC", ScrobblingPolicy.FirstArtist("AC/DC"));
+        Check.Equal(TimeSpan.FromSeconds(240), ScrobblingPolicy.Threshold(TimeSpan.FromMinutes(10), defaults));
+        Check.Equal(TimeSpan.FromSeconds(90), ScrobblingPolicy.Threshold(TimeSpan.FromMinutes(10), custom));
+        Check.Equal(TimeSpan.FromSeconds(61.5), ScrobblingPolicy.Threshold(track.Duration, custom));
+    }
+
+    public static void Duration()
+    {
+        using var client = new HttpClient(new FakeHttpMessageHandler(request =>
+        {
+            Check.Equal("itunes.apple.com", request.RequestUri!.Host);
+            return Json(new { results = new[]
+            {
+                new { wrapperType = "track", kind = "song", trackName = "Song", artistName = "Other", trackTimeMillis = 190000 },
+                new { wrapperType = "track", kind = "song", trackName = "Song (Live)", artistName = "Artist", trackTimeMillis = 175000 },
+                new { wrapperType = "track", kind = "song", trackName = "Song", artistName = "Artist", trackTimeMillis = 0 },
+                new { wrapperType = "track", kind = "song", trackName = "Song", artistName = "Artist", trackTimeMillis = 174500 }
+            } });
+        }));
+        using var service = new ItunesCoverArtService(client);
+        var query = new LastFmTrackQuery("Song", "Artist", "");
+        var player = TimeSpan.FromSeconds(175);
+        var apple = service.FetchTrackDurationAsync(query, player, default).GetAwaiter().GetResult();
+        Check.Equal(TimeSpan.FromMilliseconds(174500), apple);
+        Check.True(service.FetchTrackDurationAsync(query with { TrackName = "Missing" }, player, default).GetAwaiter().GetResult() is null);
+        using var brokenClient = new HttpClient(new FakeHttpMessageHandler(_ => JsonText("{")));
+        using var brokenService = new ItunesCoverArtService(brokenClient);
+        Check.True(brokenService.FetchTrackDurationAsync(query, player, default).GetAwaiter().GetResult() is null);
+
+        var defaults = new ScrobblingSettings();
+        var track = Track();
+        Check.Equal(apple, ScrobblingPolicy.PrepareTrack(track, defaults, player, apple).Duration);
+        Check.Equal(track.Duration, ScrobblingPolicy.PrepareTrack(track, defaults, player, null).Duration);
+        Check.Equal(track.Duration, ScrobblingPolicy.PrepareTrack(track, defaults with { UseAppleMusicDuration = false }, player, apple).Duration);
+        Check.Equal(player, ScrobblingPolicy.PrepareTrack(track with { Duration = default }, defaults, player, null).Duration);
     }
 }
 
@@ -1491,6 +1575,8 @@ static class GlobeConnectionServiceTests
         Check.Equal("Cached Listener", connection.State.Profile!.DisplayName);
         Check.Sequence(new byte[] { 1, 2, 3, 4 }, connection.GetCachedAvatar(connection.State.Profile.AvatarUrl)!);
 
+        var recovered = 0;
+        connection.BackOnline += (_, _) => recovered++;
         var outageWarnings = 0;
         connection.ServerUnavailable += (_, _) => outageWarnings++;
         mode = 1;
@@ -1526,6 +1612,7 @@ static class GlobeConnectionServiceTests
         mode = 1;
         Check.False(connection.ValidateAsync().GetAwaiter().GetResult());
         Check.Equal(2, outageWarnings);
+        Check.Equal(1, recovered);
 
         var noCacheStore = new MemorySecureCredentialStore();
         noCacheStore.Write(GlobeConnectionService.TokenCredentialKey, "cached-token");
@@ -4461,6 +4548,8 @@ static class ListenBrainzTests
 
         var unavailableEvents = 0;
         var revokedEvents = 0;
+        var recoveredHosts = new List<string>();
+        service.BackOnline += recoveredHosts.Add;
         service.ServerUnavailable += (_, _) => Interlocked.Increment(ref unavailableEvents);
         service.TokenRevoked += (_, _) => Interlocked.Increment(ref revokedEvents);
 
@@ -4526,6 +4615,7 @@ static class ListenBrainzTests
         Check.Equal(1, submitted);
         Check.Equal(0, service.WaitingCount);
 
+        Check.Sequence(new[] { service.State.Host }, recoveredHosts);
         // A later distinct outage raises ServerUnavailable again.
         mode = "offline";
         Check.False(service.ValidateAsync().GetAwaiter().GetResult());
@@ -8397,10 +8487,77 @@ static class GitHubReleaseLinksTests
 
 static class UpdateDownloadTests
 {
+    public static void AutomaticUpdates()
+    {
+        var settings = JsonSerializer.Deserialize<BehaviorSettings>("{}")!;
+        Check.True(settings.NotifyServiceRecovery && AppUpdateService.AutoInstall(settings));
+        Check.False(AppUpdateService.AutoInstall(settings with { CheckForUpdatesOnStartup = false }));
+        Check.False(AppUpdateService.AutoInstall(settings with { AutoDownloadUpdates = false }));
+        Check.False(AppUpdateService.AutoInstall(settings with { InstallUpdatesOnLaunch = false }));
+        Check.Contains("/MYSTRALRESTART=tray", AppUpdateService.InstallerArguments(installed: true, tray: true));
+        Check.Contains("/MYSTRALRESTART=player", AppUpdateService.InstallerArguments(installed: true, tray: false));
+        Check.Equal("", AppUpdateService.InstallerArguments(installed: false, tray: true));
+        Check.False(AppUpdateService.IsNewerRelease("v4.2.0", "4.2.0"));
+        Check.True(AppUpdateService.IsNewerRelease("v4.2.0", "4.2.0-dev"));
+
+        using var temp = TempDir.Create();
+        var service = new AppUpdateService(temp.Path);
+        var data = new byte[] { 1, 2, 3 };
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
+        const string name = "Mystral-99.0.0-win-x64-setup.exe";
+        const string url = "https://github.com/ponkis/mystral/releases/download/v99.0.0/" + name;
+        UpdateRelease Parse(string link, string digest) => AppUpdateService.ParseRelease(JsonSerializer.SerializeToElement(new
+        {
+            tag_name = "v99.0.0",
+            assets = new[] { new { name, browser_download_url = link, size = data.Length, digest } }
+        }))!;
+        Check.Throws<InvalidDataException>(() => Parse("https://example.test/" + name, "sha256:" + hash));
+        Check.Throws<InvalidDataException>(() => Parse(url, ""));
+        var update = Parse(url, "sha256:" + hash);
+        using var client = new HttpClient(new FakeHttpMessageHandler(_ => Samples.Bytes(data)));
+        using var cancel = new CancellationTokenSource();
+        Check.Throws<OperationCanceledException>(() => service.StageAsync(client, update,
+            (_, _) => cancel.Cancel(), cancel.Token).GetAwaiter().GetResult());
+        Check.Throws<InvalidDataException>(() => service.StageAsync(client, update with { Sha256 = new string('0', 64) },
+            (_, _) => { }, CancellationToken.None).GetAwaiter().GetResult());
+        Check.False(Directory.EnumerateFiles(temp.Path).Any());
+        service.StageAsync(client, update, (_, _) => { }, CancellationToken.None).GetAwaiter().GetResult();
+        var restarted = new AppUpdateService(temp.Path);
+        Check.Equal(update, restarted.Pending());
+        File.WriteAllBytes(Path.Combine(temp.Path, "MystralSetup.exe"), [3, 2, 1]);
+        Check.Throws<InvalidDataException>(() => restarted.Launch(update, tray: true));
+        Check.True(restarted.Pending() is null);
+    }
+
+    public static void LastFmRecovery()
+    {
+        using var temp = TempDir.Create();
+        var settings = new AppSettingsService(Path.Combine(temp.Path, "settings.json"), new MemorySecureCredentialStore());
+        var offline = false;
+        using var client = new HttpClient(new FakeHttpMessageHandler(_ => offline
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"user":{}}""") }));
+        using var service = new LastFmService(settings, client);
+        var recovered = 0;
+        service.BackOnline += (_, _) => recovered++;
+        void Probe() => service.ValidateCredentialsAsync(new LastFmCredentials
+            { Enabled = true, ApiKey = "key", Username = "user" }).GetAwaiter().GetResult();
+        Probe();
+        offline = true;
+        Probe();
+        Probe();
+        Check.Equal(0, recovered);
+        offline = false;
+        Probe();
+        Probe();
+        Check.Equal(1, recovered);
+    }
+
     public static void ValidatesInterruptedDownloadsAndFailureMessages()
     {
-        var assetName = $"mystral-update-test-{Guid.NewGuid():N}.exe";
-        var expectedPath = Path.Combine(Path.GetTempPath(), assetName);
+        using var temp = TempDir.Create();
+        var updates = new AppUpdateService(temp.Path);
+        var expectedPath = Path.Combine(temp.Path, "MystralSetup.partial");
         var response = Samples.Bytes([1, 2, 3]);
         response.Content.Headers.ContentLength = 10;
         using var client = new HttpClient(new FakeHttpMessageHandler(_ => response));
@@ -8408,10 +8565,9 @@ static class UpdateDownloadTests
         IOException? interrupted = null;
         try
         {
-            _ = SettingsWindow.DownloadInstallerAsync(
+            updates.StageAsync(
                     client,
-                    "https://example.test/update.exe",
-                    assetName,
+                    new UpdateRelease("99.0.0", "https://example.test/update.exe", 10, ""),
                     (_, _) => { },
                     CancellationToken.None)
                 .GetAwaiter()
@@ -8427,10 +8583,10 @@ static class UpdateDownloadTests
         Check.False(File.Exists(expectedPath));
         Check.Equal(
             "The download timed out.",
-            SettingsWindow.DescribeUpdateDownloadFailure(new TaskCanceledException()));
+            AppUpdateService.DescribeUpdateDownloadFailure(new TaskCanceledException()));
         Check.Equal(
             "connection reset by peer",
-            SettingsWindow.DescribeUpdateDownloadFailure(
+            AppUpdateService.DescribeUpdateDownloadFailure(
                 new HttpRequestException("Request failed.", new IOException("connection reset by peer"))));
     }
 }
@@ -10364,6 +10520,8 @@ static class DiscordRichPresenceTests
             healthCheckInterval: TimeSpan.FromMilliseconds(120),
             deferStart: true);
 
+        var recoveries = 0;
+        service.BackOnline += (_, _) => Interlocked.Increment(ref recoveries);
         service.PresenceUnavailable += (_, args) =>
         {
             lock (warnings)
@@ -10415,6 +10573,7 @@ static class DiscordRichPresenceTests
         Check.True(transports.Count >= 1);
         Check.True(enrichmentCalls >= 1);
 
+        Check.Equal(1, recoveries);
         // If the App ID later becomes invalid, the next periodic recheck clears presence,
         // disconnects IPC, pauses broadcasting, and warns once.
         validationMode = "invalid";

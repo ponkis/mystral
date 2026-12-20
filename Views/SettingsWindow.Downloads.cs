@@ -31,7 +31,9 @@ public partial class SettingsWindow
     {
         if (AcceptDownloads.IsChecked == true)
             AcceptDownloads.IsChecked = AppDialogWindow.ShowDownloadTerms(this, true);
-        if (AcceptDownloads.IsChecked != true)
+        if (AcceptDownloads.IsChecked == true)
+            ToolPaths.BringIntoView();
+        else
         {
             DownloaderBox.Text = FFmpegBox.Text = DenoBox.Text = "";
             TurboMode.IsChecked = false;

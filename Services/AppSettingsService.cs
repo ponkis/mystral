@@ -305,6 +305,11 @@ public sealed class AppSettingsService
     private static AppSettings Normalize(AppSettings settings)
     {
         settings.LastFm ??= new LastFmCredentials();
+        settings.Scrobbling ??= new ScrobblingSettings();
+        if (!settings.Scrobbling.IsValid)
+        {
+            settings.Scrobbling = settings.Scrobbling with { MaximumWaitSeconds = ScrobblingSettings.DefaultMaximumWaitSeconds };
+        }
         settings.Behavior ??= new BehaviorSettings();
         settings.Appearance ??= new AppearanceSettings();
         settings.Social ??= new SocialSettings();

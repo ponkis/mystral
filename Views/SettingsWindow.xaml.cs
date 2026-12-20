@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -84,9 +83,9 @@ public partial class SettingsWindow : Window
 
         InitializeComponent();
 #if DEBUG
-        Debug.Assert(IsNewerRelease("v1.1.5", "1.1.4"));
-        Debug.Assert(IsNewerRelease("v1.1.4", "1.1.4-dev"));
-        Debug.Assert(!IsNewerRelease("v1.1.4", "1.1.4"));
+        Debug.Assert(AppUpdateService.IsNewerRelease("v1.1.5", "1.1.4"));
+        Debug.Assert(AppUpdateService.IsNewerRelease("v1.1.4", "1.1.4-dev"));
+        Debug.Assert(!AppUpdateService.IsNewerRelease("v1.1.4", "1.1.4"));
 #endif
         SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
         StatusIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
@@ -206,13 +205,20 @@ public partial class SettingsWindow : Window
         UsernameBox.Text = settings.LastFm.Username;
         PasswordBox.Password = settings.LastFm.Password;
         ScrobbleCheckBox.IsChecked = settings.LastFm.ScrobblingEnabled;
+        CleanAlbumNameCheckBox.IsChecked = settings.Scrobbling.CleanAlbumName;
+        FirstArtistOnlyCheckBox.IsChecked = settings.Scrobbling.FirstArtistOnly;
+        UseAppleMusicDurationCheckBox.IsChecked = settings.Scrobbling.UseAppleMusicDuration;
+        MaximumScrobbleWaitBox.Text = settings.Scrobbling.MaximumWaitSeconds.ToString();
         LanguageComboBox.ItemsSource = Loc.Languages;
         LanguageComboBox.SelectedValue = Loc.Resolve(settings.Language);
         CloseToTrayCheckBox.IsChecked = settings.Behavior.CloseToTray;
         EnableNotificationsCheckBox.IsChecked = settings.Behavior.EnableNotifications;
+        NotifyServiceRecoveryCheckBox.IsChecked = settings.Behavior.NotifyServiceRecovery;
         StartWithWindowsCheckBox.IsChecked = settings.Behavior.StartWithWindows;
         StartWithWindowsInTrayCheckBox.IsChecked = settings.Behavior.StartWithWindowsInTray;
         CheckForUpdatesOnStartupCheckBox.IsChecked = settings.Behavior.CheckForUpdatesOnStartup;
+        AutoDownloadUpdatesCheckBox.IsChecked = settings.Behavior.AutoDownloadUpdates;
+        InstallUpdatesOnLaunchCheckBox.IsChecked = settings.Behavior.InstallUpdatesOnLaunch;
         PreferOnlineCoverArtCheckBox.IsChecked = settings.Behavior.PreferOnlineCoverArt;
         ShowLyricOffsetOverlayCheckBox.IsChecked = settings.Behavior.ShowLyricOffsetOverlay;
         PlayerLyricsProviderComboBox.SelectedIndex = settings.Behavior.PlayerLyricsProvider switch
@@ -529,6 +535,11 @@ public partial class SettingsWindow : Window
             {
                 CategoriesListBox.SelectedItem = SourcesCategoryItem;
             }
+            else if (!settings.Scrobbling.IsValid)
+            {
+                CategoriesListBox.SelectedItem = ScrobblingCategoryItem;
+                MaximumScrobbleWaitBox.Focus();
+            }
             return false;
         }
 
@@ -608,6 +619,13 @@ public partial class SettingsWindow : Window
         return new AppSettings
         {
             Language = LanguageComboBox.SelectedValue as string ?? "en",
+            Scrobbling = new ScrobblingSettings
+            {
+                CleanAlbumName = CleanAlbumNameCheckBox.IsChecked == true,
+                FirstArtistOnly = FirstArtistOnlyCheckBox.IsChecked == true,
+                UseAppleMusicDuration = UseAppleMusicDurationCheckBox.IsChecked == true,
+                MaximumWaitSeconds = int.TryParse(MaximumScrobbleWaitBox.Text, out var seconds) ? seconds : 0
+            },
             Downloads = new DownloadSettings
             {
                 LookupEnabled = EnableLookup.IsChecked == true,
@@ -635,10 +653,13 @@ public partial class SettingsWindow : Window
             {
                 CloseToTray = CloseToTrayCheckBox.IsChecked == true,
                 EnableNotifications = EnableNotificationsCheckBox.IsChecked == true,
+                NotifyServiceRecovery = NotifyServiceRecoveryCheckBox.IsChecked == true,
                 AlwaysOnTop = _settingsService.Settings.Behavior.AlwaysOnTop,
                 StartWithWindows = StartWithWindowsCheckBox.IsChecked == true,
                 StartWithWindowsInTray = StartWithWindowsInTrayCheckBox.IsChecked == true,
                 CheckForUpdatesOnStartup = CheckForUpdatesOnStartupCheckBox.IsChecked == true,
+                AutoDownloadUpdates = AutoDownloadUpdatesCheckBox.IsChecked == true,
+                InstallUpdatesOnLaunch = InstallUpdatesOnLaunchCheckBox.IsChecked == true,
                 PreferOnlineCoverArt = PreferOnlineCoverArtCheckBox.IsChecked == true,
                 ShowLyricOffsetOverlay = ShowLyricOffsetOverlayCheckBox.IsChecked == true,
                 DefaultLyricOffsetSeconds = GetSelectedDefaultLyricOffset().TotalSeconds,
@@ -2449,13 +2470,16 @@ public partial class SettingsWindow : Window
                         ? Loc.Get("EnterAValidDiscordAppID")
                         : !settings.MediaSource.IsValid
                             ? Loc.Get("SelectAtLeastOneApp")
-                            : Loc.Get("CompleteRequiredFields")
+                            : !settings.Scrobbling.IsValid
+                                ? Loc.Get("InvalidScrobbleWait")
+                                : Loc.Get("CompleteRequiredFields")
                 : string.Empty;
     }
 
     private static bool CanSave(AppSettings settings)
     {
         return (!settings.LastFm.Enabled || settings.LastFm.IsConfigured)
+            && settings.Scrobbling.IsValid
             && settings.DiscordRichPresence.IsValid
             && settings.MediaSource.IsValid;
     }
@@ -2492,274 +2516,6 @@ public partial class SettingsWindow : Window
     private void RefreshHistoryButton_Click(object sender, RoutedEventArgs e)
     {
         LoadHistory();
-    }
-
-    internal static async Task CheckForUpdatesAsync(Window owner, bool showNoUpdateMessage, bool showErrors, Button? sourceButton = null)
-    {
-        var originalContent = sourceButton?.Content;
-        OperationProgressWindow? progressWindow = null;
-        if (sourceButton is not null)
-        {
-            sourceButton.IsEnabled = false;
-            sourceButton.Content = Loc.Get("Checking");
-        }
-
-        try
-        {
-            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd(AppMetadata.UserAgent);
-
-            using var response = await client.GetAsync("https://api.github.com/repos/ponkis/mystral/releases/latest");
-            response.EnsureSuccessStatusCode();
-
-            await using var stream = await response.Content.ReadAsStreamAsync();
-            using var release = await JsonDocument.ParseAsync(stream);
-            var root = release.RootElement;
-            var tag = root.GetProperty("tag_name").GetString() ?? string.Empty;
-
-            if (string.IsNullOrWhiteSpace(tag))
-            {
-                throw new InvalidOperationException(Loc.Get("GitHubReleaseDidNotIncludeATag"));
-            }
-
-            if (!IsNewerRelease(tag, AppMetadata.Version))
-            {
-                if (showNoUpdateMessage)
-                {
-                    AppDialogWindow.ShowInformation(owner, Loc.Get("NoUpdatesFound"), Loc.Get("MystralIsUpToDate", AppMetadata.Version));
-                }
-                return;
-            }
-
-            var latestVersion = tag.Trim().TrimStart('v', 'V');
-            var (installerName, installerUrl) = FindInstallerAsset(root);
-            if (AppDialogWindow.ShowQuestion(owner, Loc.Get("UpdateAvailable"), Loc.Get("MystralIsAvailableDownloadAndRunThe", latestVersion)) != MessageBoxResult.Yes)
-            {
-                return;
-            }
-
-            if (sourceButton is not null)
-            {
-                sourceButton.Content = Loc.Get("Downloading");
-            }
-
-            string? installerPath = null;
-            while (installerPath is null)
-            {
-                using var downloadCancellation = new CancellationTokenSource();
-                Exception? downloadError = null;
-                var activeProgressWindow = new OperationProgressWindow(
-                    owner,
-                    Loc.Get("DownloadingUpdate"),
-                    Loc.Get("DownloadingUpdate"),
-                    $"Mystral {latestVersion}",
-                    isIndeterminate: false,
-                    downloadCancellation.Cancel,
-                    iconPath: "Resources/ico.ico");
-                progressWindow = activeProgressWindow;
-                activeProgressWindow.ContentRendered += async (_, _) =>
-                {
-                    try
-                    {
-                        installerPath = await DownloadInstallerAsync(
-                            client,
-                            installerUrl,
-                            installerName,
-                            activeProgressWindow.SetByteProgress,
-                            downloadCancellation.Token);
-                    }
-                    catch (Exception ex)
-                    {
-                        downloadError = ex;
-                    }
-                    finally
-                    {
-                        activeProgressWindow.CloseOperationWindow();
-                    }
-                };
-                activeProgressWindow.ShowDialog();
-                progressWindow = null;
-
-                if (downloadCancellation.IsCancellationRequested)
-                {
-                    DeleteDownloadedInstaller(installerPath);
-                    AppDialogWindow.ShowInformation(
-                        owner,
-                        Loc.Get("UpdateCanceled"),
-                        Loc.Get("UpdateCanceledDetails"));
-                    return;
-                }
-
-                downloadError ??= activeProgressWindow.CancellationError;
-                if (downloadError is null && installerPath is not null)
-                {
-                    break;
-                }
-
-                downloadError ??= new IOException(Loc.Get("TheUpdateDownloadEndedWithoutProducingAn"));
-                var retry = AppDialogWindow.ShowRetryCancel(
-                    owner,
-                    Loc.Get("UpdateDownloadFailed"),
-                    Loc.Get("UpdateDownloadFailure", latestVersion, DescribeUpdateDownloadFailure(downloadError)));
-                if (retry != MessageBoxResult.Yes)
-                {
-                    return;
-                }
-            }
-
-            if (sourceButton is not null)
-            {
-                sourceButton.Content = Loc.Get("Launching");
-            }
-
-            if (Process.Start(new ProcessStartInfo { FileName = installerPath, UseShellExecute = true }) is null)
-            {
-                throw new InvalidOperationException(Loc.Get("WindowsDidNotStartTheInstaller"));
-            }
-
-            Application.Current.Shutdown();
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            if (showErrors)
-            {
-                AppDialogWindow.ShowWarning(owner, Loc.Get("UpdateCheckFailed"), Loc.Get("CouldNotCheckGitHubReleases", ex.Message));
-            }
-        }
-        finally
-        {
-            progressWindow?.CloseOperationWindow();
-            if (sourceButton is not null)
-            {
-                sourceButton.Content = originalContent;
-                sourceButton.IsEnabled = true;
-            }
-        }
-    }
-
-    private static (string Name, string Url) FindInstallerAsset(JsonElement release)
-    {
-        foreach (var asset in release.GetProperty("assets").EnumerateArray())
-        {
-            var name = asset.GetProperty("name").GetString() ?? string.Empty;
-            if (!name.EndsWith("-win-x64-setup.exe", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var url = asset.GetProperty("browser_download_url").GetString();
-            if (string.IsNullOrWhiteSpace(url))
-            {
-                throw new InvalidOperationException(Loc.Get("GitHubReleaseInstallerDidNotIncludeA"));
-            }
-
-            return (name, url);
-        }
-
-        throw new InvalidOperationException(Loc.Get("NoWinX64InstallerWasAttachedTo"));
-    }
-
-    internal static async Task<string> DownloadInstallerAsync(HttpClient client, string url, string assetName, Action<long, long?> progress, CancellationToken cancellationToken)
-    {
-        var fileName = Path.GetFileName(assetName);
-        if (string.IsNullOrWhiteSpace(fileName))
-        {
-            throw new InvalidOperationException(Loc.Get("GitHubReleaseInstallerHadAnInvalidFile"));
-        }
-
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
-        {
-            throw new InvalidOperationException(Loc.Get("GitHubReleaseInstallerURLWasNotHTTPS"));
-        }
-
-        using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-
-        var path = Path.Combine(Path.GetTempPath(), fileName);
-        var totalBytes = response.Content.Headers.ContentLength;
-        var downloadedBytes = 0L;
-        var buffer = new byte[81920];
-        progress(0, totalBytes);
-
-        try
-        {
-            await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
-            await using var output = File.Create(path);
-            int bytesRead;
-            while ((bytesRead = await input.ReadAsync(buffer, cancellationToken)) > 0)
-            {
-                await output.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
-                downloadedBytes += bytesRead;
-                progress(downloadedBytes, totalBytes);
-            }
-
-            if (downloadedBytes == 0)
-            {
-                throw new IOException(Loc.Get("TheUpdateServerReturnedAnEmptyInstaller"));
-            }
-
-            if (totalBytes is > 0 && downloadedBytes != totalBytes.Value)
-            {
-                throw new IOException(Loc.Get("TheConnectionClosedBeforeTheInstallerFinished"));
-            }
-
-            progress(downloadedBytes, totalBytes ?? downloadedBytes);
-            return path;
-        }
-        catch
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch
-            {
-            }
-
-            throw;
-        }
-    }
-
-    internal static string DescribeUpdateDownloadFailure(Exception exception)
-    {
-        if (exception is TaskCanceledException)
-        {
-            return Loc.Get("TheDownloadTimedOut");
-        }
-
-        var cause = exception;
-        while (cause.InnerException is not null)
-        {
-            cause = cause.InnerException;
-        }
-
-        if (cause is TaskCanceledException)
-        {
-            return Loc.Get("TheDownloadTimedOut");
-        }
-
-        return string.IsNullOrWhiteSpace(cause.Message)
-            ? Loc.Get("TheConnectionWasInterruptedBeforeTheDownload")
-            : cause.Message.Trim();
-    }
-
-    private static void DeleteDownloadedInstaller(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return;
-        }
-
-        try
-        {
-            File.Delete(path);
-        }
-        catch
-        {
-        }
     }
 
     private void ClearHistoryButton_Click(object sender, RoutedEventArgs e)
@@ -3319,39 +3075,5 @@ public partial class SettingsWindow : Window
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CountText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeText)));
         }
-    }
-
-    internal static bool IsNewerRelease(string latestTag, string currentVersion)
-    {
-        if (!TryReleaseVersion(latestTag, out var latest, out var latestIsPrerelease)
-            || !TryReleaseVersion(currentVersion, out var current, out var currentIsPrerelease))
-        {
-            return false;
-        }
-
-        var versionCompare = latest.CompareTo(current);
-        return versionCompare > 0 || (versionCompare == 0 && currentIsPrerelease && !latestIsPrerelease);
-    }
-
-    private static bool TryReleaseVersion(string value, out Version version, out bool isPrerelease)
-    {
-        version = new Version(0, 0, 0, 0);
-        isPrerelease = false;
-        value = value.Trim().TrimStart('v', 'V');
-
-        var suffixIndex = value.IndexOf('-');
-        if (suffixIndex >= 0)
-        {
-            isPrerelease = true;
-            value = value[..suffixIndex];
-        }
-
-        if (!Version.TryParse(value, out var parsed))
-        {
-            return false;
-        }
-
-        version = new Version(parsed.Major, parsed.Minor, Math.Max(parsed.Build, 0), Math.Max(parsed.Revision, 0));
-        return true;
     }
 }

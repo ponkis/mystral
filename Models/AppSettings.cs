@@ -7,6 +7,7 @@ public sealed record class AppSettings
 {
     public string Language { get; set; } = "en";
     public LastFmCredentials LastFm { get; set; } = new();
+    public ScrobblingSettings Scrobbling { get; set; } = new();
     public BehaviorSettings Behavior { get; set; } = new();
     public AppearanceSettings Appearance { get; set; } = new();
     public SocialSettings Social { get; set; } = new();
@@ -15,6 +16,17 @@ public sealed record class AppSettings
     public MediaSourceSettings MediaSource { get; set; } = new();
     public AssetCacheSettings Cache { get; set; } = new();
     public DownloadSettings Downloads { get; set; } = new();
+}
+
+public sealed record ScrobblingSettings
+{
+    public const int DefaultMaximumWaitSeconds = 240;
+    public bool CleanAlbumName { get; init; } = true;
+    public bool FirstArtistOnly { get; init; }
+    public bool UseAppleMusicDuration { get; init; } = true;
+    public int MaximumWaitSeconds { get; init; } = DefaultMaximumWaitSeconds;
+
+    [JsonIgnore] public bool IsValid => MaximumWaitSeconds > 0;
 }
 
 public sealed record DownloadSettings
@@ -84,6 +96,7 @@ public sealed record class BehaviorSettings
 {
     public bool CloseToTray { get; set; } = true;
     public bool EnableNotifications { get; set; } = true;
+    public bool NotifyServiceRecovery { get; set; } = true;
     public bool AlwaysOnTop { get; set; } = true;
     public bool StartWithWindows { get; set; } = false;
 
@@ -93,6 +106,8 @@ public sealed record class BehaviorSettings
     /// </summary>
     public bool StartWithWindowsInTray { get; set; } = true;
     public bool CheckForUpdatesOnStartup { get; set; } = true;
+    public bool AutoDownloadUpdates { get; set; } = true;
+    public bool InstallUpdatesOnLaunch { get; set; } = true;
 
     /// <summary>
     /// Show the cover found online (MusicBrainz / Cover Art Archive) instead of the

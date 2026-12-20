@@ -41,6 +41,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     private CachedGlobeProfile? _profileCache;
     private bool _linkAcknowledgementPending;
     private bool _serverUnavailableRaised;
+    private bool _serverOffline;
     private bool _disposed;
 
     public GlobeConnectionService(
@@ -158,6 +159,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
     /// warning so a later, distinct outage can be surfaced.
     /// </summary>
     public event EventHandler<GlobeServerUnavailableEventArgs>? ServerUnavailable;
+    internal event EventHandler? BackOnline;
 
     public GlobeConnectionState State
     {
@@ -1370,6 +1372,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             _token = null;
             _profileCache = null;
             _linkAcknowledgementPending = false;
+            _serverOffline = false;
             _serverUnavailableRaised = false;
         }
 
@@ -1562,6 +1565,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
 
     private void PublishLinkedProfile(GlobeProfile profile, string settingsError)
     {
+        bool recovered;
         CachedGlobeProfile cache;
         lock (_sync)
         {
@@ -1574,6 +1578,8 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
                 : [];
             cache = new CachedGlobeProfile(profile, avatarBytes);
             _profileCache = cache;
+            recovered = _serverOffline;
+            _serverOffline = false;
             _serverUnavailableRaised = false;
         }
 
@@ -1582,6 +1588,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
             GlobeConnectionStatus.Linked,
             profile,
             ErrorMessage: settingsError));
+        if (recovered) BackOnline?.Invoke(this, EventArgs.Empty);
     }
 
     private void IncrementCachedBurnCount()
@@ -1612,6 +1619,7 @@ public sealed class GlobeConnectionService : IDisposable, IAsyncDisposable
         lock (_sync)
         {
             profile ??= _profileCache?.Profile;
+            _serverOffline = true;
             if (notifyUser && !_serverUnavailableRaised)
             {
                 _serverUnavailableRaised = true;

@@ -11,15 +11,23 @@ namespace Mystral.Views;
 public partial class TurboDownloadWindow : Window
 {
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly DownloadOperation _operation;
+    private readonly DownloadOperation? _operation;
+    private Action? _install;
     internal bool Running { get; private set; } = true;
 
-    internal TurboDownloadWindow(Color? tint, PlaybackAccentEffect accent, DownloadOperation operation)
+    internal TurboDownloadWindow(Color? tint, PlaybackAccentEffect accent, DownloadOperation? operation = null)
     {
         InitializeComponent();
         _operation = operation;
         Symbol.Effect = accent;
         SetTint(tint);
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+        if (operation is null)
+        {
+            Title = Message.Text = Loc.Get("DownloadingUpdate");
+            Symbol.Start();
+            return;
+        }
         ToolTip = Loc.Get("DownloadCancelHint");
         operation.Progress += (message, percent) =>
         {
@@ -35,21 +43,32 @@ public partial class TurboDownloadWindow : Window
             Symbol.Effect = accent;
             Finish(outcome, message);
         };
-        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+    }
+
+    internal void SetUpdateProgress(long bytes, long total) =>
+        Message.Text = $"{Title} {100d * bytes / total:F0}%";
+
+    internal void FinishUpdate(string message, Action? install)
+    {
+        _install = install;
+        Symbol.Effect = null;
+        Finish(install is null ? DownloadOutcome.Failed : DownloadOutcome.Saved, message);
     }
 
     internal void SetTint(Color? tint)
     {
+        // Keep the lettering light against its dark edge, even with dark artwork.
+        static byte Channel(double value) => (byte)Math.Round(173 + 82 * value);
         var color = tint.HasValue && PlaybackAccentEffect.ResolveAccent(tint.Value) is { } hue
-            ? Color.FromRgb((byte)(hue.X * 119), (byte)(hue.Y * 101), (byte)(hue.Z * 144))
-            : Color.FromRgb(0, 63, 123);
+            ? Color.FromRgb(Channel(hue.X), Channel(hue.Y), Channel(hue.Z))
+            : Color.FromRgb(187, 226, 255);
         Message.Foreground = new SolidColorBrush(color);
     }
 
     internal Task RunAsync(DownloadSettings settings, MediaSnapshot track)
     {
         Symbol.Start();
-        return _operation.RunAsync(settings, AudioDownloadService.Folder(settings, track),
+        return _operation!.RunAsync(settings, AudioDownloadService.Folder(settings, track),
             AudioDownloadService.FileName(track), true, _lifetime.Token);
     }
 
@@ -59,8 +78,8 @@ public partial class TurboDownloadWindow : Window
         var success = outcome is DownloadOutcome.Saved or DownloadOutcome.Existing;
         Symbol.Finish(success);
         Message.Text = message;
-        ToolTip = _operation.FilePath ?? message;
-        if (_operation.FilePath != null) Cursor = Cursors.Hand;
+        ToolTip = _install is null ? _operation?.FilePath ?? message : Loc.Get("InstallUpdate");
+        if (_operation?.FilePath != null || _install != null) Cursor = Cursors.Hand;
         var token = _lifetime.Token;
         try
         {
@@ -74,7 +93,13 @@ public partial class TurboDownloadWindow : Window
 
     private void Reveal_Click(object sender, MouseButtonEventArgs e)
     {
-        if (Running || _operation.FilePath == null) return;
+        if (_install != null)
+        {
+            Close();
+            _install();
+            return;
+        }
+        if (Running || _operation?.FilePath == null) return;
         if (_operation.Reveal()) Close();
         else
         {

@@ -10,6 +10,19 @@ The MIT grant covers Mystral's own source code. It does **not** extend to third-
 
 Some bundled visual assets are, or appear to be derived from, Microsoft Windows user-interface artwork. Microsoft retains its rights in these images; Mystral grants no license to them. These include:
 
+The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystral
+vector graphics covered by the project's MIT license. The playback accent and
+text outline shaders and their compiled effects are also covered by that license.
+
+The update and recovery icon in `Resources/Images/UpdateSuccess.ico` is
+Microsoft Windows 7 artwork (imageres resource 106). Microsoft retains its
+rights in this artwork. Mystral grants no license to it. Check permissions
+before redistributing it.
+
+The download and update windows use Microsoft’s Windows Media Player animation strips
+45221 and 45217, bundled as `download-status.png` and `download-sync.png`
+under `Resources/Images/Playback/`.
+
 - The download windows use Microsoft’s Windows Media Player animation strips 45221 and 45217, bundled as `download-status.png` and `download-sync.png` under `Resources/Images/Playback/`.
 
 - The Windows 7-style busy/loading animation frames (`Resources/Images/Windows 7 Busy_page_*.png`).

@@ -6,11 +6,14 @@
         ShowActivated="False" ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize" UseLayoutRounding="True">
     <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="2"
                MouseLeftButtonUp="Reveal_Click" MouseRightButtonUp="Dismiss_Click">
+        <DockPanel.Effect>
+            <DropShadowEffect BlurRadius="3" ShadowDepth="1" Direction="270" Opacity="0.52" />
+        </DockPanel.Effect>
         <controls:DownloadStatusIcon x:Name="Symbol" Margin="0,0,7,0" />
-        <controls:MarqueeText x:Name="Message" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="12"
-                              FontWeight="SemiBold" Text="{loc:Translate Downloading}">
+        <controls:MarqueeText x:Name="Message" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="14"
+                              FontWeight="Bold" Text="{loc:Translate Downloading}">
             <controls:MarqueeText.Effect>
-                <DropShadowEffect BlurRadius="3" ShadowDepth="0" Color="White" Opacity="1" />
+                <controls:TextOutlineEffect />
             </controls:MarqueeText.Effect>
         </controls:MarqueeText>
     </DockPanel>

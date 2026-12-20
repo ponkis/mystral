@@ -87,6 +87,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
 
     /// <summary>Raised on whichever thread changed any connection state.</summary>
     public event EventHandler? StateChanged;
+    internal event Action<string>? BackOnline;
 
     /// <summary>
     /// Raised once when a stored token is rejected by its server. Manual
@@ -951,6 +952,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
         try
         {
             var account = await _client.ValidateTokenAsync(server, token, cancellationToken);
+            string? recoveredHost = null;
             string? avatarKeyToDelete = null;
             lock (_lock)
             {
@@ -982,6 +984,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
                     avatarKeyToDelete = GetAvatarCacheCredentialKey(entry.Id);
                 }
 
+                if (entry.Status == ListenBrainzConnectionStatus.Offline) recoveredHost = entry.Host;
                 entry.Status = ListenBrainzConnectionStatus.Connected;
                 entry.Message = string.Empty;
                 entry.IsChecking = false;
@@ -994,6 +997,7 @@ public sealed class ListenBrainzConnectionService : IDisposable, IAsyncDisposabl
             }
 
             RaiseStateChanged();
+            if (recoveredHost != null) BackOnline?.Invoke(recoveredHost);
             return true;
         }
         catch (ListenBrainzUnauthorizedException)
