@@ -10,8 +10,8 @@
             <DropShadowEffect BlurRadius="3" ShadowDepth="1" Direction="270" Opacity="0.52" />
         </DockPanel.Effect>
         <controls:DownloadStatusIcon x:Name="Symbol" Margin="0,0,7,0" />
-        <controls:MarqueeText x:Name="Message" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="14"
-                              FontWeight="Bold" Text="{loc:Translate Downloading}">
+        <controls:MarqueeText x:Name="Message" VerticalAlignment="Center" FontFamily="Segoe UI" FontSize="12"
+                              FontWeight="SemiBold" Text="{loc:Translate Downloading}">
             <controls:MarqueeText.Effect>
                 <controls:TextOutlineEffect />
             </controls:MarqueeText.Effect>
