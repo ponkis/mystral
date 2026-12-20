@@ -13,7 +13,8 @@ retains its rights in these images. Mystral grants no license to them.
 Check permissions before redistributing them.
 
 The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystral
-vector graphics covered by the project's MIT license.
+vector graphics covered by the project's MIT license. The playback accent and
+text outline shaders and their compiled effects are also covered by that license.
 
 The download windows use Microsoft’s Windows Media Player animation strips
 45221 and 45217, bundled as `download-status.png` and `download-sync.png`

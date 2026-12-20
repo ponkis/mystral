@@ -379,8 +379,10 @@ The first time you open the results, Mystral opens its Windows HTML Help
 guide. Press **F1** in the results window, progress window or Downloads
 settings to reopen it. You can also click **Download guide** in Settings.
 
-To save authorized audio, open **Terms and risks** and check the acceptance
-box. Review the prompt and choose **Accept**. Select your own trusted
+The Downloads page groups YouTube lookup and result count at the top, followed
+by the save folder, format and download options. Scroll down to **Tools** to
+set up saving. Review **Terms and risks**, check the acceptance box and choose
+**Accept** if you agree. The tool paths scroll into view. Select your own trusted
 [yt-dlp.exe](https://github.com/yt-dlp/yt-dlp#installation) manually.
 Choose **Autodetect** to find **FFmpeg** and **Deno**, or browse for each
 executable. You can also paste the full paths into the three tool fields
@@ -410,7 +412,8 @@ in the audio file. Green cycling arrows indicate that Mystral is fetching
 song data. A missed lookup leaves the audio playable.
 
 **Turbo mode** starts off. Enable it to save the top match when you click
-the pill arrow. The animated icon and one line of text float beside the player.
+the pill arrow. An animated icon and one line of bold, outlined text float
+beside the player. The space around them stays transparent.
 Right-click to cancel. Click a completed message to reveal the file in
 Explorer. Turbo skips an existing filename and can reveal that file too.
 **Settings → Behavior → Enable notifications** controls alerts when a
@@ -522,7 +525,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
-- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folders, duplicate handling, embedded lyrics, result limits, Turbo and WPF controls
+- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folders, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -563,7 +566,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.1.3</VersionPrefix>
+<VersionPrefix>4.1.4</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.
@@ -724,10 +727,10 @@ HTML Help Workshop installed. Include the rebuilt CHM in the change.
 Artwork and media assets live under `Resources`. Build and publish also copy
 `Languages/*.json` beside the executable in a `Languages` folder. English
 is embedded as a fallback.
-The compiled playback color effect is included in the project. Normal builds
-need no shader compiler. If you edit `Resources/Shaders/PlaybackAccent.hlsl`,
-run the Windows SDK `fxc` command at the top of that file and include the
-updated `PlaybackAccent.ps` with the source.
+The app embeds the playback color and Turbo text outline effects. Normal
+builds need no shader compiler. If you change `PlaybackAccent.hlsl` or
+`TextOutline.hlsl` in `Resources/Shaders/`, run the Windows SDK `fxc` command
+at the top of that file and include its updated `.ps` alongside the source.
 See [NOTICE.md](NOTICE.md) for the playback and theme artwork notices.
 The license for the color mixer dependency is in
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).

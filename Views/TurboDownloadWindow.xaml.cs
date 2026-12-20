@@ -40,9 +40,11 @@ public partial class TurboDownloadWindow : Window
 
     internal void SetTint(Color? tint)
     {
+        // Keep the lettering light against its dark edge, even with dark artwork.
+        static byte Channel(double value) => (byte)Math.Round(173 + 82 * value);
         var color = tint.HasValue && PlaybackAccentEffect.ResolveAccent(tint.Value) is { } hue
-            ? Color.FromRgb((byte)(hue.X * 119), (byte)(hue.Y * 101), (byte)(hue.Z * 144))
-            : Color.FromRgb(0, 63, 123);
+            ? Color.FromRgb(Channel(hue.X), Channel(hue.Y), Channel(hue.Z))
+            : Color.FromRgb(187, 226, 255);
         Message.Foreground = new SolidColorBrush(color);
     }
 

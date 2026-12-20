@@ -230,6 +230,14 @@ internal static class DownloadTests
         var floating = (System.Windows.Controls.DockPanel)turbo.Content;
         Check.Null(floating.Background);
         Check.Equal(2, floating.Children.Count);
+        Check.True(turbo.Message.Effect is TextOutlineEffect);
+        Check.True(turbo.Message.FontSize >= 14 && turbo.Message.FontWeight == FontWeights.Bold);
+        foreach (var tint in new[] { System.Windows.Media.Colors.DarkBlue, System.Windows.Media.Colors.OrangeRed })
+        {
+            turbo.SetTint(tint);
+            var fill = ((System.Windows.Media.SolidColorBrush)turbo.Message.Foreground).Color;
+            Check.True(Math.Min(fill.R, Math.Min(fill.G, fill.B)) >= 160);
+        }
         turbo.Close();
         window.Close();
         var list = new DownloadWindow(Track, Enumerable.Repeat(Original, 15).ToArray(), search, Create, store, () => { });

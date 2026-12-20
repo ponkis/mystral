@@ -39,6 +39,7 @@
     <Resource Include="Resources\Images\Playback\*.png" />
     <Resource Include="Resources\Images\Theme\*.png" />
     <Resource Include="Resources\Shaders\PlaybackAccent.ps" />
+    <Resource Include="Resources\Shaders\TextOutline.ps" />
     <Content Include="Resources\*.ico">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

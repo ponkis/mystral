@@ -636,84 +636,115 @@
                     </Grid>
                 </StackPanel>
 
-                <StackPanel x:Name="DownloadsPanel" Visibility="Collapsed">
-                    <CheckBox x:Name="EnableLookup" Click="SettingsControl_Changed" ToolTip="{loc:Translate LookupNotice}">
+                <StackPanel x:Name="DownloadsPanel" Visibility="Collapsed" Grid.IsSharedSizeScope="True">
+                    <DockPanel>
+                        <TextBlock FontWeight="Bold" Text="YouTube" />
+                        <TextBlock HorizontalAlignment="Right">
+                            <Hyperlink Click="DownloadHelp_Click"><Run Text="{loc:Translate DownloadGuide}" /></Hyperlink>
+                        </TextBlock>
+                    </DockPanel>
+                    <CheckBox x:Name="EnableLookup" Margin="0,12,0,0" Click="SettingsControl_Changed"
+                              ToolTip="{loc:Translate LookupNotice}">
                         <TextBlock Text="{loc:Translate EnableLookup}" TextWrapping="Wrap" />
                     </CheckBox>
-                    <WrapPanel Margin="0,5,0,9">
-                        <TextBlock Text="{loc:Translate DownloadResults}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="ResultCount" Width="54" Margin="0,0,18,0" HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed" />
-                        <TextBlock Text="{loc:Translate Format}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                        <ComboBox x:Name="DownloadFormat" Width="132" HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed">
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="DownloadLabel" />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Label Target="{Binding ElementName=ResultCount}" Padding="0" Margin="0,0,12,0"
+                               VerticalAlignment="Center" Content="{loc:Translate DownloadResults}" />
+                        <ComboBox x:Name="ResultCount" Grid.Column="1" Width="64" Height="23"
+                                  HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed" />
+                    </Grid>
+
+                    <TextBlock Margin="0,16,0,0" FontWeight="Bold" Text="{loc:Translate DownloadFolder}" />
+                    <DockPanel Margin="0,12,0,0">
+                        <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,0"
+                                Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
+                        <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,0"
+                                Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
+                        <TextBox x:Name="DownloadFolderBox" Style="{StaticResource SettingTextBoxStyle}"
+                                 Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
+                                 AutomationProperties.Name="{loc:Translate DownloadFolder}"
+                                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </DockPanel>
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="DownloadLabel" />
+                            <ColumnDefinition />
+                        </Grid.ColumnDefinitions>
+                        <Label Target="{Binding ElementName=DownloadFormat}" Padding="0" Margin="0,0,12,0"
+                               VerticalAlignment="Center" Content="{loc:Translate Format}" />
+                        <ComboBox x:Name="DownloadFormat" Grid.Column="1" Width="150" Height="23"
+                                  HorizontalAlignment="Left" SelectionChanged="SettingsControl_Changed">
                             <ComboBoxItem Content="MP3 · 320 kbps" />
                             <ComboBoxItem Content="WAV · PCM 16-bit" />
                         </ComboBox>
-                    </WrapPanel>
-                    <DockPanel>
+                    </Grid>
+                    <CheckBox x:Name="LibraryMode" Margin="0,8,0,0" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate DownloadLibrary}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <CheckBox x:Name="FetchDownloadData" Margin="0,8,0,0" Click="SettingsControl_Changed">
+                        <TextBlock Text="{loc:Translate AutoDownloadData}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <CheckBox x:Name="TurboMode" Margin="0,8,0,0" Click="SettingsControl_Changed"
+                              IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
+                        <TextBlock Text="{loc:Translate TurboMode}" TextWrapping="Wrap" />
+                    </CheckBox>
+
+                    <DockPanel Margin="0,16,0,0">
                         <TextBlock FontWeight="Bold" Text="{loc:Translate DownloadTools}" />
                         <TextBlock HorizontalAlignment="Right">
-                            <Hyperlink Click="DownloadHelp_Click"><Run Text="{loc:Translate DownloadGuide}" /></Hyperlink>
-                            <Run Text="  ·  " />
                             <Hyperlink Click="Terms_Click"><Run Text="{loc:Translate DownloadTerms}" /></Hyperlink>
                         </TextBlock>
                     </DockPanel>
-                    <CheckBox x:Name="AcceptDownloads" Margin="0,3,0,4" Click="AcceptDownloads_Click">
+                    <CheckBox x:Name="AcceptDownloads" Margin="0,12,0,0" Click="AcceptDownloads_Click">
                         <TextBlock Text="{loc:Translate AcceptDownloads}" TextWrapping="Wrap" />
                     </CheckBox>
-                    <StackPanel IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="yt-dlp" Width="60" VerticalAlignment="Center" />
-                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
-                                    Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
-                            <TextBox x:Name="DownloaderBox" Style="{StaticResource SettingTextBoxStyle}"
-                                     Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
-                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                        </DockPanel>
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="FFmpeg" Width="60" VerticalAlignment="Center" />
-                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
-                                    Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
-                            <TextBox x:Name="FFmpegBox" Style="{StaticResource SettingTextBoxStyle}"
-                                     Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
-                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                        </DockPanel>
-                        <DockPanel Margin="0,0,0,3">
-                            <TextBlock Text="Deno" Width="60" VerticalAlignment="Center" />
-                            <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
-                                    Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
-                            <TextBox x:Name="DenoBox" Style="{StaticResource SettingTextBoxStyle}"
-                                     Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
-                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                        </DockPanel>
-                        <DockPanel>
-                            <Button x:Name="DetectTools" DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
-                                    Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
+                    <Grid x:Name="ToolPaths" Margin="0,8,0,0" IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" SharedSizeGroup="DownloadLabel" />
+                            <ColumnDefinition />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Label Grid.Row="0" Target="{Binding ElementName=DownloaderBox}" Padding="0" Margin="0,0,12,8"
+                               VerticalAlignment="Center" Content="yt-dlp" />
+                        <TextBox x:Name="DownloaderBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource SettingTextBoxStyle}"
+                                 Width="Auto" HorizontalAlignment="Stretch" Margin="0,0,0,8" TextChanged="DownloadPath_Changed"
+                                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        <Button Grid.Row="0" Grid.Column="2" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,8"
+                                Content="{loc:Translate BrowseDownload}" Tag="yt-dlp" Click="ChooseTool_Click" />
+                        <Label Grid.Row="1" Target="{Binding ElementName=FFmpegBox}" Padding="0" Margin="0,0,12,8"
+                               VerticalAlignment="Center" Content="FFmpeg" />
+                        <TextBox x:Name="FFmpegBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource SettingTextBoxStyle}"
+                                 Width="Auto" HorizontalAlignment="Stretch" Margin="0,0,0,8" TextChanged="DownloadPath_Changed"
+                                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        <Button Grid.Row="1" Grid.Column="2" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,8"
+                                Content="{loc:Translate BrowseDownload}" Tag="ffmpeg" Click="ChooseTool_Click" />
+                        <Label Grid.Row="2" Target="{Binding ElementName=DenoBox}" Padding="0" Margin="0,0,12,8"
+                               VerticalAlignment="Center" Content="Deno" />
+                        <TextBox x:Name="DenoBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource SettingTextBoxStyle}"
+                                 Width="Auto" HorizontalAlignment="Stretch" Margin="0,0,0,8" TextChanged="DownloadPath_Changed"
+                                 ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        <Button Grid.Row="2" Grid.Column="2" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,8"
+                                Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
+                        <Button x:Name="DetectTools" Grid.Row="3" Grid.Column="2" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,0"
+                                Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
+                        <DockPanel Grid.Row="3" Grid.ColumnSpan="2">
                             <Grid Width="16" Height="16" Margin="0,0,6,0">
                                 <Image x:Name="DetectIcon" Width="12" Height="12" RenderOptions.BitmapScalingMode="HighQuality" />
                                 <controls:BusyWheelImage x:Name="DetectWheel" Width="16" Height="16" Visibility="Collapsed" />
                             </Grid>
                             <controls:MarqueeText x:Name="DetectMessage" VerticalAlignment="Center" Foreground="DimGray" Text="FFmpeg, Deno" />
                         </DockPanel>
-                    </StackPanel>
-                    <DockPanel Margin="0,7,0,1">
-                        <TextBlock Text="{loc:Translate DownloadFolder}" FontWeight="Bold" VerticalAlignment="Center" />
-                        <Button DockPanel.Dock="Right" Height="23" MinWidth="75" Padding="8,0" Margin="6,0,0,0"
-                                Content="{loc:Translate BrowseDownload}" Click="ChooseDownloadFolder_Click" />
-                        <Button Height="23" MinWidth="72" Padding="8,0" HorizontalAlignment="Right"
-                                Content="{loc:Translate Default}" Click="ResetDownloadFolder_Click" />
-                    </DockPanel>
-                    <TextBox x:Name="DownloadFolderBox" Style="{StaticResource SettingTextBoxStyle}"
-                             Width="Auto" HorizontalAlignment="Stretch" TextChanged="DownloadPath_Changed"
-                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                    <CheckBox x:Name="LibraryMode" Margin="0,4,0,4" Click="SettingsControl_Changed">
-                        <TextBlock Text="{loc:Translate DownloadLibrary}" TextWrapping="Wrap" />
-                    </CheckBox>
-                    <CheckBox x:Name="FetchDownloadData" Click="SettingsControl_Changed">
-                        <TextBlock Text="{loc:Translate AutoDownloadData}" TextWrapping="Wrap" />
-                    </CheckBox>
-                    <CheckBox x:Name="TurboMode" Margin="0,4,0,0" Click="SettingsControl_Changed" IsEnabled="{Binding IsChecked, ElementName=AcceptDownloads}">
-                        <TextBlock Text="{loc:Translate TurboMode}" TextWrapping="Wrap" />
-                    </CheckBox>
+                    </Grid>
                 </StackPanel>
                 <StackPanel x:Name="HistoryPanel"
                             Visibility="Collapsed">
