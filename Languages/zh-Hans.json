@@ -144,6 +144,8 @@
     "Appearance": "外观",
     "Social": "社交",
     "Cache": "缓存",
+    "Notifications": "通知",
+    "Updates": "更新",
     "History": "历史记录",
     "ConfigureCredentialsUsedByLastFmDependent": "配置 Last.fm 相关功能所需的凭据。",
     "EnableLastFmIntegration": "启用 Last.fm 集成",

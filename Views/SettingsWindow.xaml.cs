@@ -325,6 +325,8 @@ public partial class SettingsWindow : Window
         CachePanel.Visibility = selectedItem == CacheCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         DownloadsPanel.Visibility = selectedItem == DownloadsCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = selectedItem == HistoryCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        NotificationsPanel.Visibility = selectedItem == NotificationsCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        UpdatesPanel.Visibility = selectedItem == UpdatesCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         // Each section starts at its top, whatever the last one was scrolled to.
         SectionScrollViewer.ScrollToTop();
 
@@ -355,13 +357,13 @@ public partial class SettingsWindow : Window
         else if (selectedItem == SourcesCategoryItem)
         {
             SettingsTitleText.Text = Loc.Get("Sources");
-            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/ico.ico", 16);
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/sources.ico", 16);
             _ = RefreshMediaSourcesListAsync();
         }
         else if (selectedItem == BehaviorCategoryItem)
         {
             SettingsTitleText.Text = Loc.Get("Behavior");
-            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/behavior.ico", 16);
         }
         else if (selectedItem == AppearanceCategoryItem)
         {
@@ -380,19 +382,29 @@ public partial class SettingsWindow : Window
         else if (selectedItem == CacheCategoryItem)
         {
             SettingsTitleText.Text = Loc.Get("Cache");
-            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/save.ico", 16);
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/cache.ico", 16);
             _ = RefreshCacheStatsAsync();
         }
         else if (selectedItem == DownloadsCategoryItem)
         {
             SettingsTitleText.Text = Loc.Get("Downloads");
-            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/save.ico", 16);
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/downloads.ico", 16);
         }
         else if (selectedItem == HistoryCategoryItem)
         {
             SettingsTitleText.Text = Loc.Get("PlaybackHistory");
-            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/settings.ico", 16);
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/history.ico", 16);
             LoadHistory();
+        }
+        else if (selectedItem == NotificationsCategoryItem)
+        {
+            SettingsTitleText.Text = Loc.Get("Notifications");
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/notifications.ico", 16);
+        }
+        else if (selectedItem == UpdatesCategoryItem)
+        {
+            SettingsTitleText.Text = Loc.Get("Updates");
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/updates.ico", 16);
         }
     }
 

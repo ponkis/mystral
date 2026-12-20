@@ -432,7 +432,7 @@ the pill arrow. An animated icon and one line of bold, outlined text float
 beside the player. The space around them stays transparent.
 Right-click to cancel. Click a completed message to reveal the file in
 Explorer. Turbo skips an existing filename and can reveal that file too.
-**Settings → Behavior → Enable notifications** controls alerts when a
+**Settings → Notifications → Enable notifications** controls alerts when a
 download starts and finishes, including sounds for completion, warnings
 and errors. **Tint playback controls** also tints the Turbo arrow
 and text.
@@ -514,7 +514,7 @@ same launch mode. Closing to the tray keeps Mystral running, so use **Exit**
 for a full restart. Portable and development copies require manual confirmation
 to run the installer.
 
-Under **Settings → Behavior**, turn off installation on launch to choose when
+Under **Settings → Updates**, turn off installation on launch to choose when
 to install, turn off background downloads to receive availability alerts only,
 or turn off scheduled checks altogether. **About → Check for updates** still
 works manually and offers progress, Cancel and Retry. The green confirmation
@@ -600,7 +600,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.2.2</VersionPrefix>
+<VersionPrefix>4.2.3</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

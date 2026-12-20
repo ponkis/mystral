@@ -123,6 +123,8 @@
             <ListBoxItem x:Name="DiscordCategoryItem" Height="28" Content="Discord" />
             <ListBoxItem x:Name="SourcesCategoryItem" Height="28" Content="{loc:Translate Sources}" />
             <ListBoxItem x:Name="BehaviorCategoryItem" Height="28" Content="{loc:Translate Behavior}" />
+            <ListBoxItem x:Name="NotificationsCategoryItem" Height="28" Content="{loc:Translate Notifications}" />
+            <ListBoxItem x:Name="UpdatesCategoryItem" Height="28" Content="{loc:Translate Updates}" />
             <ListBoxItem x:Name="AppearanceCategoryItem" Height="28" Content="{loc:Translate Appearance}" />
             <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="{loc:Translate Social}" />
             <ListBoxItem x:Name="CacheCategoryItem" Height="28" Content="{loc:Translate Cache}" />
@@ -391,16 +393,6 @@
                               Margin="0,12,0,0"
                               Content="{loc:Translate ShowInTrayWhenClosing}"
                               Click="SettingsControl_Changed" />
-                    <CheckBox x:Name="EnableNotificationsCheckBox"
-                              Margin="0,8,0,0"
-                              Content="{loc:Translate EnableNotifications}"
-                              Click="SettingsControl_Changed" />
-                    <CheckBox x:Name="NotifyServiceRecoveryCheckBox"
-                              Margin="18,6,0,0"
-                              IsEnabled="{Binding IsChecked, ElementName=EnableNotificationsCheckBox}"
-                              Click="SettingsControl_Changed">
-                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate NotifyServiceRecovery}" />
-                    </CheckBox>
                     <CheckBox x:Name="StartWithWindowsCheckBox"
                               Margin="0,8,0,0"
                               Content="{loc:Translate StartMystralWithWindows}"
@@ -411,22 +403,6 @@
                               ToolTip="{loc:Translate LaunchMystralSilentlyInTheSystemTray}"
                               IsEnabled="{Binding IsChecked, ElementName=StartWithWindowsCheckBox}"
                               Click="SettingsControl_Changed" />
-                    <CheckBox x:Name="CheckForUpdatesOnStartupCheckBox"
-                              Margin="0,8,0,0"
-                              Click="SettingsControl_Changed">
-                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate CheckForUpdatesOnStartup}" />
-                    </CheckBox>
-                    <StackPanel Margin="18,0,0,0" IsEnabled="{Binding IsChecked, ElementName=CheckForUpdatesOnStartupCheckBox}">
-                        <CheckBox x:Name="AutoDownloadUpdatesCheckBox" Margin="0,6,0,0"
-                                  Click="SettingsControl_Changed">
-                            <TextBlock TextWrapping="Wrap" Text="{loc:Translate AutoDownloadUpdates}" />
-                        </CheckBox>
-                        <CheckBox x:Name="InstallUpdatesOnLaunchCheckBox" Margin="18,6,0,0"
-                                  IsEnabled="{Binding IsChecked, ElementName=AutoDownloadUpdatesCheckBox}"
-                                  Click="SettingsControl_Changed">
-                            <TextBlock TextWrapping="Wrap" Text="{loc:Translate InstallUpdatesOnLaunch}" />
-                        </CheckBox>
-                    </StackPanel>
                     <CheckBox x:Name="PreferOnlineCoverArtCheckBox"
                               Margin="0,8,0,0"
                               Content="{loc:Translate PreferOnlineCoverArt}"
@@ -978,33 +954,6 @@
 
                 <StackPanel x:Name="ScrobblingPanel"
                             Visibility="Collapsed">
-                    <CheckBox x:Name="CleanAlbumNameCheckBox"
-                              Content="{loc:Translate CleanAlbumName}"
-                              Click="SettingsControl_Changed" />
-                    <TextBlock Margin="19,3,0,10" Foreground="#555555" TextWrapping="Wrap"
-                               Text="{loc:Translate CleanAlbumNameHint}" />
-                    <CheckBox x:Name="FirstArtistOnlyCheckBox"
-                              Margin="0,0,0,10"
-                              Content="{loc:Translate FirstArtistOnly}"
-                              Click="SettingsControl_Changed" />
-                    <CheckBox x:Name="UseAppleMusicDurationCheckBox" Click="SettingsControl_Changed">
-                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate UseAppleMusicDuration}" />
-                    </CheckBox>
-                    <TextBlock Margin="19,3,0,10" Foreground="#555555" TextWrapping="Wrap"
-                               Text="{loc:Translate AppleMusicDurationHint}" />
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock x:Name="MaximumScrobbleWaitLabel" VerticalAlignment="Center"
-                                   Text="{loc:Translate MaximumScrobbleWait}" />
-                        <TextBox x:Name="MaximumScrobbleWaitBox"
-                                 Style="{StaticResource SettingTextBoxStyle}"
-                                 AutomationProperties.LabeledBy="{Binding ElementName=MaximumScrobbleWaitLabel}"
-                                 Margin="8,0,6,0" Width="84" TextAlignment="Right"
-                                 TextChanged="SettingsControl_Changed" />
-                        <TextBlock VerticalAlignment="Center" Text="{loc:Translate SecondsAbbreviation}" />
-                    </StackPanel>
-                    <TextBlock Margin="0,3,0,16" Foreground="#555555" TextWrapping="Wrap"
-                               Text="{loc:Translate MaximumScrobbleWaitHint}" />
-
                     <TextBlock FontWeight="Bold"
                                Text="{loc:Translate ScrobbleToServers}" />
                     <TextBlock Margin="0,5,0,10"
@@ -1108,6 +1057,70 @@
                                     Visibility="Collapsed"
                                     Click="CancelAddScrobblingServer_Click" />
                         </StackPanel>
+                    </StackPanel>
+                    <CheckBox x:Name="CleanAlbumNameCheckBox"
+                              Margin="0,16,0,0"
+                              Content="{loc:Translate CleanAlbumName}"
+                              Click="SettingsControl_Changed" />
+                    <TextBlock Margin="19,3,0,10" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate CleanAlbumNameHint}" />
+                    <CheckBox x:Name="FirstArtistOnlyCheckBox"
+                              Margin="0,0,0,10"
+                              Content="{loc:Translate FirstArtistOnly}"
+                              Click="SettingsControl_Changed" />
+                    <CheckBox x:Name="UseAppleMusicDurationCheckBox" Click="SettingsControl_Changed">
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate UseAppleMusicDuration}" />
+                    </CheckBox>
+                    <TextBlock Margin="19,3,0,10" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate AppleMusicDurationHint}" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="MaximumScrobbleWaitLabel" VerticalAlignment="Center"
+                                   Text="{loc:Translate MaximumScrobbleWait}" />
+                        <TextBox x:Name="MaximumScrobbleWaitBox"
+                                 Style="{StaticResource SettingTextBoxStyle}"
+                                 AutomationProperties.LabeledBy="{Binding ElementName=MaximumScrobbleWaitLabel}"
+                                 Margin="8,0,6,0" Width="84" TextAlignment="Right"
+                                 TextChanged="SettingsControl_Changed" />
+                        <TextBlock VerticalAlignment="Center" Text="{loc:Translate SecondsAbbreviation}" />
+                    </StackPanel>
+                    <TextBlock Margin="0,3,0,16" Foreground="#555555" TextWrapping="Wrap"
+                               Text="{loc:Translate MaximumScrobbleWaitHint}" />
+
+                </StackPanel>
+
+                <StackPanel x:Name="NotificationsPanel"
+                            Visibility="Collapsed">
+                    <TextBlock FontWeight="Bold" Text="{loc:Translate Notifications}" />
+                    <CheckBox x:Name="EnableNotificationsCheckBox"
+                              Margin="0,12,0,0"
+                              Content="{loc:Translate EnableNotifications}"
+                              Click="SettingsControl_Changed" />
+                    <CheckBox x:Name="NotifyServiceRecoveryCheckBox"
+                              Margin="18,6,0,0"
+                              IsEnabled="{Binding IsChecked, ElementName=EnableNotificationsCheckBox}"
+                              Click="SettingsControl_Changed">
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate NotifyServiceRecovery}" />
+                    </CheckBox>
+                </StackPanel>
+
+                <StackPanel x:Name="UpdatesPanel"
+                            Visibility="Collapsed">
+                    <TextBlock FontWeight="Bold" Text="{loc:Translate Updates}" />
+                    <CheckBox x:Name="CheckForUpdatesOnStartupCheckBox"
+                              Margin="0,12,0,0"
+                              Click="SettingsControl_Changed">
+                        <TextBlock TextWrapping="Wrap" Text="{loc:Translate CheckForUpdatesOnStartup}" />
+                    </CheckBox>
+                    <StackPanel Margin="18,0,0,0" IsEnabled="{Binding IsChecked, ElementName=CheckForUpdatesOnStartupCheckBox}">
+                        <CheckBox x:Name="AutoDownloadUpdatesCheckBox" Margin="0,6,0,0"
+                                  Click="SettingsControl_Changed">
+                            <TextBlock TextWrapping="Wrap" Text="{loc:Translate AutoDownloadUpdates}" />
+                        </CheckBox>
+                        <CheckBox x:Name="InstallUpdatesOnLaunchCheckBox" Margin="18,6,0,0"
+                                  IsEnabled="{Binding IsChecked, ElementName=AutoDownloadUpdatesCheckBox}"
+                                  Click="SettingsControl_Changed">
+                            <TextBlock TextWrapping="Wrap" Text="{loc:Translate InstallUpdatesOnLaunch}" />
+                        </CheckBox>
                     </StackPanel>
                 </StackPanel>
 

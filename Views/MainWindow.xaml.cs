@@ -8229,7 +8229,7 @@ public partial class MainWindow : Window
         };
         burnItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true);
         menu.Items.Add(burnItem);
-        var folderItem = new MenuItem { Header = Loc.Get("BurnFolder"), Icon = CreateMenuIcon("Resources/burn.ico") };
+        var folderItem = new MenuItem { Header = Loc.Get("BurnFolder"), Icon = CreateMenuIcon("Resources/burn-folder.ico") };
         folderItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true, folder: true);
         menu.Items.Add(folderItem);
         menu.Items.Add(new Separator());
@@ -9269,7 +9269,7 @@ public partial class MainWindow : Window
 
         menu.Items.Add(settingsItem);
         menu.Items.Add(burnItem);
-        var folderItem = new MenuItem { Header = Loc.Get("BurnFolder"), Icon = CreateMenuIcon("Resources/burn.ico") };
+        var folderItem = new MenuItem { Header = Loc.Get("BurnFolder"), Icon = CreateMenuIcon("Resources/burn-folder.ico") };
         folderItem.Click += (_, _) => _ = OpenBurningWindowAsync(allowDuringPlayback: true, folder: true);
         menu.Items.Add(folderItem);
         menu.Items.Add(new Separator());
