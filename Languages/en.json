@@ -144,6 +144,8 @@
     "Appearance": "Appearance",
     "Social": "Social",
     "Cache": "Cache",
+    "Notifications": "Notifications",
+    "Updates": "Updates",
     "History": "History",
     "ConfigureCredentialsUsedByLastFmDependent": "Configure credentials used by Last.fm-dependent options.",
     "EnableLastFmIntegration": "Enable Last.fm integration",
