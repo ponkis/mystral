@@ -62,17 +62,28 @@ internal sealed class AppUpdateService(string directory)
         throw new InvalidDataException(Loc.Get("NoWinX64InstallerWasAttachedTo"));
     }
 
-    internal UpdateRelease? Pending()
+    internal UpdateRelease? Pending() => Pending(out _);
+
+    internal UpdateRelease? Pending(out Exception? failure)
     {
+        failure = null;
         try
         {
-            if (_store.Read(Manifest) is { } json
-                && JsonSerializer.Deserialize<UpdateRelease>(json) is { } update
-                && IsNewerRelease(update.Version, AppMetadata.Version)
-                && new FileInfo(_installer).Length == update.Size)
-                return update;
+            if (_store.Read(Manifest) is { } json)
+            {
+                var update = JsonSerializer.Deserialize<UpdateRelease>(json);
+                if (update == null || !Version.TryParse(update.Version, out _))
+                    throw new InvalidDataException(Loc.Get("UpdateVerificationFailed"));
+                if (IsNewerRelease(update.Version, AppMetadata.Version))
+                {
+                    var file = new FileInfo(_installer);
+                    if (!file.Exists || file.Length != update.Size)
+                        throw new InvalidDataException(Loc.Get("UpdateVerificationFailed"));
+                    return update;
+                }
+            }
         }
-        catch { /* A missing or corrupt cache must never block startup. */ }
+        catch (Exception ex) { failure = ex; }
         Discard();
         return null;
     }

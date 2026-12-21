@@ -8,6 +8,8 @@ using static Mystral.Services.ArtworkTint;
 
 namespace Mystral.Views
 {
+    public enum NotificationKind { Track, Service, Update }
+
     public enum NotificationState
     {
         Opening,
@@ -21,10 +23,18 @@ namespace Mystral.Views
         public int ScreenWidth => (int)SystemParameters.WorkArea.Width;
         public int ScreenHeight => (int)SystemParameters.WorkArea.Height;
 
-        public TrackNotificationWindow(string title, string artist, ImageSource? coverArt, bool wide = false)
+        internal NotificationKind Kind { get; }
+
+        public TrackNotificationWindow(string title, string artist, ImageSource? coverArt, NotificationKind kind = NotificationKind.Track)
         {
             InitializeComponent();
-            if (wide) Width = 355;
+            Kind = kind;
+            if (kind != NotificationKind.Track)
+            {
+                Width = 355;
+                CoverFrame.Visibility = Visibility.Collapsed;
+                StatusIcon.Visibility = Visibility.Visible;
+            }
 
             TrackTitleText.Text = title;
             TrackArtistText.Text = artist;
@@ -110,9 +120,10 @@ namespace Mystral.Views
 
         public void UpdateArtwork(ImageSource? coverArt)
         {
+            var image = Kind == NotificationKind.Track ? ArtImage : StatusIcon;
+            image.Source = coverArt;
             if (coverArt != null)
             {
-                ArtImage.Source = coverArt;
                 ArtPlaceholder.Visibility = Visibility.Collapsed;
 
                 if (coverArt is BitmapSource bitmapSource)
@@ -123,7 +134,6 @@ namespace Mystral.Views
             }
             else
             {
-                ArtImage.Source = null;
                 ArtPlaceholder.Visibility = Visibility.Visible;
                 ApplyArtworkTint(Color.FromRgb(74, 82, 88));
             }

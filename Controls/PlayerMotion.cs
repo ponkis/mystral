@@ -11,6 +11,15 @@ internal static class PlayerMotion
     internal static Rect Bounds(FrameworkElement element, Visual host) =>
         element.TransformToVisual(host).TransformBounds(new Rect(element.RenderSize));
 
+    // Place the whole compact surface by aligning its thumbnail with the
+    // traveling cover, even when the Information sheet has a layout scale.
+    internal static MatrixTransform AlignFrame(Rect thumbnail, Rect cover)
+    {
+        var x = cover.Width / thumbnail.Width;
+        var y = cover.Height / thumbnail.Height;
+        return new MatrixTransform(x, 0, 0, y, cover.X - thumbnail.X * x, cover.Y - thumbnail.Y * y);
+    }
+
     // The player root normally stretches to the window. A native resize can
     // present its own frames before the next mode has even been arranged.
     internal static void HoldLayout(FrameworkElement surface, TranslateTransform offset, Action resize)

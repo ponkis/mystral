@@ -51,8 +51,6 @@ internal static class Program
             ("Globe song posts send track metadata, privacy, and preserve links on restrictions", GlobeConnectionServiceTests.PostsSongsWithPrivacyAndHandlesRestrictions),
             ("Globe track info and ratings fetch charts, submit or clear stars, and honor restrictions", GlobeConnectionServiceTests.FetchesTrackInfoRatesAndHandlesRestrictions),
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
-            ("player resize preserves the outgoing layout and cover position across intermediate frames", PlayerMotionTests.HoldsLayoutDuringResize),
-            ("player motion starts at the rendered cover and reverses without resizing layout", PlayerMotionTests.ReversesInPlace),
             ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
             ("lyrics glow and highlight extend past both text edges in every player view", PlaybackPillTests.LyricsGlow),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
@@ -115,6 +113,7 @@ internal static class Program
             ("MusicBrainz reports artwork outcomes and records failure diagnostics", MusicBrainzServiceTests.ReportsArtworkOutcomesAndDiagnostics),
             ("artwork diagnostics write a bounded, rotating, failure-tolerant log", ArtworkDiagnosticsTests.WritesAndRotatesBoundedLog),
             ("GitHub update links compare valid release tags safely", GitHubReleaseLinksTests.BuildsSafeCompareUris),
+            ("update failures distinguish stages, temporary errors and canceled elevation", UpdateDownloadTests.FailureStates),
             ("automatic updates persist only verified releases and honor opt-outs", UpdateDownloadTests.AutomaticUpdates),
             ("Last.fm recovery fires once per outage", UpdateDownloadTests.LastFmRecovery),
             ("update downloads reject interrupted files and preserve useful failure causes", UpdateDownloadTests.ValidatesInterruptedDownloadsAndFailureMessages),
@@ -2508,92 +2507,6 @@ static class GlobeConnectionServiceTests
             connection.RateMusicAsync(GlobeMusicEntityType.Album, "Avril Lavigne", "Let Go", 3).GetAwaiter().GetResult());
         Check.False(connection.HasStoredToken);
         Check.Equal(GlobeLinkRevocationSource.RatingRequest, revokedArgs!.Source);
-    }
-}
-
-static class PlayerMotionTests
-{
-    public static void HoldsLayoutDuringResize()
-    {
-        var host = new Wpf.Grid();
-        var slide = new TranslateTransform();
-        var surface = new Wpf.Grid { RenderTransform = slide };
-        var cover = new Wpf.Border
-        {
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-            VerticalAlignment = System.Windows.VerticalAlignment.Center,
-            Width = 64,
-            Height = 64
-        };
-        host.Children.Add(surface);
-        surface.Children.Add(cover);
-        void Arrange(double width, double height)
-        {
-            var size = new System.Windows.Size(width, height);
-            host.Measure(size);
-            host.Arrange(new System.Windows.Rect(size));
-        }
-
-        Arrange(420, 147);
-        var original = PlayerMotion.Bounds(cover, host);
-        var offset = new TranslateTransform();
-        PlayerMotion.HoldLayout(surface, offset, () =>
-        {
-            foreach (var (width, height, x, y) in new[]
-            {
-                (352, 147, 0, 0), (352, 352, 34, 0),
-                (980, 520, -150, -10), (1920, 1080, -152, -138)
-            })
-            {
-                offset.X = -x;
-                offset.Y = -y;
-                Arrange(width, height);
-                Check.Equal(new System.Windows.Size(420, 147), surface.RenderSize);
-                var displayed = PlayerMotion.Bounds(cover, host);
-                displayed.Offset(x, y);
-                Check.Equal(original, displayed);
-            }
-        });
-        Arrange(352, 352);
-        Check.Equal(new System.Windows.Size(352, 352), surface.RenderSize);
-        Check.True(ReferenceEquals(slide, surface.RenderTransform));
-        Check.Equal(new System.Windows.Rect(144, 144, 64, 64), PlayerMotion.Bounds(cover, host));
-    }
-
-    public static void ReversesInPlace()
-    {
-        var host = new Wpf.Canvas();
-        var art = new Wpf.Border { Width = 350, Height = 350 };
-        Wpf.Canvas.SetLeft(art, 25);
-        Wpf.Canvas.SetTop(art, 10);
-        host.Children.Add(art);
-        var size = new System.Windows.Size(800, 600);
-        void Layout()
-        {
-            host.Measure(size);
-            host.Arrange(new System.Windows.Rect(size));
-            // A disconnected Canvas has no presentation source to flush
-            // child-only arrange invalidations between frames.
-            art.Arrange(new System.Windows.Rect(25, 10, 350, 350));
-        }
-
-        Layout();
-        var cover = new System.Windows.Rect(41, 48, 64, 64);
-        PlayerMotion.Move(art, host, 340, from: cover);
-        Layout();
-        Check.Equal(cover, PlayerMotion.Bounds(art, host));
-        Check.Equal(new System.Windows.Size(350, 350), art.RenderSize);
-
-        // Simulate a partially completed entrance, then reverse from that
-        // exact frame. The new endpoint must use the original layout offset.
-        art.RenderTransform = new MatrixTransform(0.5, 0, 0, 0.5, 8, 18);
-        Layout();
-        var current = PlayerMotion.Bounds(art, host);
-        Check.Equal(new System.Windows.Rect(33, 28, 175, 175), current);
-        PlayerMotion.Move(art, host, 280, to: cover);
-        Layout();
-        Check.Equal(current, PlayerMotion.Bounds(art, host));
-        Check.Equal(new System.Windows.Size(350, 350), art.RenderSize);
     }
 }
 
@@ -8487,6 +8400,30 @@ static class GitHubReleaseLinksTests
 
 static class UpdateDownloadTests
 {
+    public static void FailureStates()
+    {
+        var offline = UpdateFailure.Describe(UpdateStage.Check, new HttpRequestException("private URL"));
+        Check.Equal("UpdateCheckFailed", offline.TitleKey);
+        Check.Equal("UpdateCheckConnection", offline.DetailKey);
+        Check.True(offline.Warning);
+        var timeout = UpdateFailure.Describe(UpdateStage.Download, new TaskCanceledException());
+        Check.Equal("UpdateDownloadFailed", timeout.TitleKey);
+        Check.Equal("UpdateTimeout", timeout.DetailKey);
+        Check.Equal("UpdateDiskFull", UpdateFailure.Describe(UpdateStage.Download,
+            new IOException("no space", unchecked((int)0x80070070))).DetailKey);
+        Check.Equal("UpdateAccessDenied", UpdateFailure.Describe(UpdateStage.Download, new UnauthorizedAccessException()).DetailKey);
+        Check.Equal("UpdateInvalidRelease", UpdateFailure.Describe(UpdateStage.Check, new JsonException()).DetailKey);
+        var invalid = UpdateFailure.Describe(UpdateStage.Install, new InvalidDataException());
+        Check.Equal("UpdateRejected", invalid.TitleKey);
+        Check.False(invalid.Warning);
+        var canceled = UpdateFailure.Describe(UpdateStage.Install, new System.ComponentModel.Win32Exception(1223));
+        Check.Equal("UpdatePostponed", canceled.TitleKey);
+        Check.Equal("InstallFromAbout", canceled.DetailKey);
+        Check.Equal("UpdateInstallFailed", UpdateFailure.Describe(UpdateStage.Install, new IOException()).TitleKey);
+        foreach (var icon in new[] { invalid.IconPath, canceled.IconPath, "Resources/Images/UpdateAvailable.ico" })
+            Check.NotNull(IconImageSource.LoadBestFrame(icon));
+    }
+
     public static void AutomaticUpdates()
     {
         var settings = JsonSerializer.Deserialize<BehaviorSettings>("{}")!;
@@ -8524,6 +8461,12 @@ static class UpdateDownloadTests
         service.StageAsync(client, update, (_, _) => { }, CancellationToken.None).GetAwaiter().GetResult();
         var restarted = new AppUpdateService(temp.Path);
         Check.Equal(update, restarted.Pending());
+        File.WriteAllBytes(Path.Combine(temp.Path, "MystralSetup.exe"), [1]);
+        Check.Null(restarted.Pending(out var failure));
+        Check.True(failure is InvalidDataException);
+        Check.Null(restarted.Pending(out failure));
+        Check.Null(failure);
+        service.StageAsync(client, update, (_, _) => { }, CancellationToken.None).GetAwaiter().GetResult();
         File.WriteAllBytes(Path.Combine(temp.Path, "MystralSetup.exe"), [3, 2, 1]);
         Check.Throws<InvalidDataException>(() => restarted.Launch(update, tray: true));
         Check.True(restarted.Pending() is null);

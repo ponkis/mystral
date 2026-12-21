@@ -117,7 +117,7 @@ public partial class MainWindow : Window
     private bool _isCollapsingExpanded;
     private bool _isResizingPlayer;
     private bool _isLeavingFullscreen;
-    private Rect _fullscreenReturnArt;
+    private Rect _fullscreenReturnArtScreen;
     private Rect _expandedReturnArt;
     private bool _isLyricsMode;
     private bool _restoreExpandedAfterLyrics;
@@ -129,7 +129,6 @@ public partial class MainWindow : Window
     private double _preFullscreenTop;
     private double _preFullscreenWidth;
     private double _preFullscreenHeight;
-    private WindowState _preFullscreenState;
     private bool _preFullscreenExpanded;
     private bool _preFullscreenLyrics;
     private int _activeFullscreenLyricIndex = -1;
@@ -2215,14 +2214,14 @@ public partial class MainWindow : Window
         });
     }
 
-    private void ShowNotification(string title, string artist, ImageSource? coverArt, bool wide = false)
+    private void ShowNotification(string title, string artist, ImageSource? coverArt, NotificationKind kind = NotificationKind.Track)
     {
         if (!_settingsService.Settings.Behavior.EnableNotifications)
         {
             return;
         }
 
-        var popup = new TrackNotificationWindow(title, artist, coverArt, wide);
+        var popup = new TrackNotificationWindow(title, artist, coverArt, kind);
         popup.Show();
     }
 
@@ -2245,7 +2244,7 @@ public partial class MainWindow : Window
                 // Update any existing notification popups with the latest cover art / tint when they settle
                 foreach (var popup in Application.Current.Windows.OfType<TrackNotificationWindow>().ToArray())
                 {
-                    if (popup.TrackTitleText.Text == snapshot.Title &&
+                    if (popup.Kind == NotificationKind.Track && popup.TrackTitleText.Text == snapshot.Title &&
                         popup.TrackArtistText.Text == snapshot.Description)
                     {
                         popup.UpdateArtwork(notificationArt);
@@ -5527,7 +5526,7 @@ public partial class MainWindow : Window
 
     private void KeepMusicInfoChromeVisible()
     {
-        if (!_isMusicInfoMode)
+        if (!_musicInfoControlsOnlyPresentation)
         {
             return;
         }
@@ -6434,7 +6433,7 @@ public partial class MainWindow : Window
         _musicInfoTitleBarChromeBackground = null;
         _musicInfoTitleBarChromeBorderBrush = null;
         _musicInfoControlsOnlyPresentation = false;
-        ApplyCompactChromeLayout(isCompact: true);
+        ApplyCompactChromeLayout(isCompact: true, deferHover: true);
     }
 
     private void MoveCompactTimelineToMusicInfoFooter()
@@ -6471,8 +6470,25 @@ public partial class MainWindow : Window
         CompactMetadataGrid.Children.Add(CompactProgressRow);
     }
 
-    // Resize before switching layouts. Both notifications can run inside
-    // SetWindowPos or maximize, even when Window.Left still holds its old value.
+    private void ResizeWithPlayerFrame(Rect bounds)
+    {
+        UpdateLayout();
+        var handle = new WindowInteropHelper(this).Handle;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        // At fullscreen exit the backdrop has faded out. Only the landed
+        // artwork remains. The same applies when leaving the sheet for a
+        // large cover. Otherwise keep the live compact card and controls.
+        FrameworkElement[] layers = _isFullscreen ? [FullscreenArtBorder]
+            : _musicInfoControlsOnlyPresentation ? [MusicInfoPanel.HeroArtworkFrame]
+            : [ActionBar, LyricsPanel, PlayerCardBorder, MediaPanel, ExpandedPanel, TitleBar];
+        var frame = IsVisible ? PlayerWindowFrame.Capture(this, PointToScreen(new Point()), bounds, dpi, layers) : null;
+        ResizeAroundPlayer(() =>
+        {
+            if (frame is null || !frame.TryPresent(handle, Opacity)) SetPlayerBounds(bounds);
+        });
+    }
+
+    // Keep WPF layout pinned while Windows sends position and size notifications.
     private void ResizeAroundPlayer(Action resize)
     {
         UpdateLayout();
@@ -6763,7 +6779,7 @@ public partial class MainWindow : Window
 
     private void UpdateCompactBlurredArtVisibility()
     {
-        BlurredArtImage.Visibility = !_isMusicInfoMode && ShouldShowPlayerArtworkBackdrops(GetEffectivePlayerThemeColor())
+        BlurredArtImage.Visibility = !_musicInfoControlsOnlyPresentation && ShouldShowPlayerArtworkBackdrops(GetEffectivePlayerThemeColor())
             ? Visibility.Visible
             : Visibility.Collapsed;
     }
@@ -6942,8 +6958,9 @@ public partial class MainWindow : Window
     {
         if ((_isResizingPlayer || _isFullscreen || _isLeavingFullscreen) && WindowState != WindowState.Minimized)
         {
-            // Maximizing/restoring for fullscreen has its own cover and backdrop motion.
-            ResetAfterMinimizeAnimation();
+            // The Information controls may already be transparent when we
+            // maximize. Resetting the root here would flash them back on.
+            if (!_isMusicInfoMode) ResetAfterMinimizeAnimation();
             _isMinimizing = false;
             return;
         }
@@ -7111,11 +7128,14 @@ public partial class MainWindow : Window
                     MusicInfoLyricsPanelTranslate.BeginAnimation(TranslateTransform.XProperty, null);
                     MusicInfoLyricsPanelTranslate.X = _musicInfoLyricsRestingTranslateX;
                 }
-                _musicInfoCompactBounds = new Rect(
-                    Left + MusicInfoPlayerOffsetX * _musicInfoScale,
-                    Top + MusicInfoPlayerOffsetY * _musicInfoScale,
-                    CompactWidth,
-                    CompactHeight);
+                var anchor = new Point(Left + MusicInfoPlayerOffsetX * _musicInfoScale,
+                    Top + MusicInfoPlayerOffsetY * _musicInfoScale);
+                var delta = anchor - _musicInfoCompactBounds.Location;
+                _preFullscreenLeft += delta.X;
+                _preFullscreenTop += delta.Y;
+                var dpi = VisualTreeHelper.GetDpi(this);
+                _fullscreenReturnArtScreen.Offset(delta.X * dpi.DpiScaleX, delta.Y * dpi.DpiScaleY);
+                _musicInfoCompactBounds = new Rect(anchor, new Size(CompactWidth, CompactHeight));
                 ApplyMusicInfoWindowRegion();
             }
         }
@@ -8360,7 +8380,7 @@ public partial class MainWindow : Window
 
     // ───── Lifecycle ─────
 
-    private void ShowMusicInfoMode(MusicInfoPage page, bool restoreFullscreen = false)
+    private void ShowMusicInfoMode(MusicInfoPage page)
     {
         if (!Snapshot.HasSession || string.IsNullOrWhiteSpace(Snapshot.Title))
         {
@@ -8384,29 +8404,40 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (_isLeavingFullscreen) return;
+        _musicInfoTransitionGeneration++;
+        _isMusicInfoTransitioning = true;
         if (_isFullscreen)
         {
-            _musicInfoTransitionGeneration++;
-            _isMusicInfoTransitioning = true;
             _pendingMusicInfoPageAfterFullscreen = page;
             _restoreFullscreenLyricsAfterMusicInfo = _isFullscreenLyrics;
             SetFullscreenMode(false);
             return;
         }
 
-        _musicInfoTransitionGeneration++;
-        _isMusicInfoTransitioning = true;
         if (_isBurnDiscOverflowActive) DisableCompactBurnDiscOverflow();
-        UpdateLayout();
-        var screenArt = ScreenBounds(_isExpanded ? ExpandedPanel : AlbumArtSurface);
-        _restoreFullscreenAfterMusicInfo = restoreFullscreen;
+        var screenArt = CapturePlayerReturnBounds();
+        var fadeCompact = !_isExpanded && !_isLyricsMode;
+        // Measure before changing the rails or reparenting the timeline. Save the
+        // thumbnail frame relative to the glass, independent of the HWND size.
+        _musicInfoCompactArtworkBounds = _isExpanded
+            ? new Rect(1, 1, ExpandedSize - 2, ExpandedSize - 2)
+            : GetBoundsRelativeTo(AlbumArtFrame, PlayerCardBorder);
+        if (!_isExpanded) _musicInfoCompactArtworkBounds.Offset(0, CompactTitleRowHeight);
+        _restoreFullscreenAfterMusicInfo = false;
         _restoreExpandedAfterMusicInfo = _isExpanded;
         _restoreLyricsAfterMusicInfo = _isLyricsMode;
         _restoreExpandedBehindLyricsAfterMusicInfo = _restoreExpandedAfterLyrics;
 
-        var wasInCompactSideMode = _isSideRailActive;
-        var compactLeft = Left + CompactLeftRailColumn.Width.Value;
-        var compactTop = wasInCompactSideMode ? Top - CompactTitleRowHeight : Top;
+        var bounds = PlanMusicInfoWindow();
+        ResizeWithPlayerFrame(bounds);
+        OpenMusicInfoSheet(page, screenArt, fadeCompact);
+    }
+
+    private Rect PlanMusicInfoWindow()
+    {
+        var compactLeft = _preFullscreenLeft + (_preFullscreenWidth - CompactWidth) / 2;
+        var compactTop = _preFullscreenTop - (_preFullscreenSideRail ? CompactTitleRowHeight : 0);
         _musicInfoCompactBounds = new Rect(compactLeft, compactTop, CompactWidth, CompactHeight);
         var workArea = GetCurrentMonitorWorkArea();
         _musicInfoWorkArea = workArea;
@@ -8419,12 +8450,14 @@ public partial class MainWindow : Window
         var maxLeft = Math.Max(workArea.Left, workArea.Right - visibleSurfaceWidth);
         var maxTop = Math.Max(workArea.Top, workArea.Bottom - surfaceHeight);
 
-        var bounds = new Rect(
+        return new Rect(
             Math.Clamp(compactLeft - MusicInfoPlayerOffsetX * _musicInfoScale, workArea.Left, maxLeft),
             Math.Clamp(compactTop - MusicInfoPlayerOffsetY * _musicInfoScale, workArea.Top, maxTop),
             surfaceWidth, surfaceHeight);
-        ResizeAroundPlayer(() => SetPlayerBounds(bounds));
+    }
 
+    private void OpenMusicInfoSheet(MusicInfoPage page, Rect screenArt, bool fadeCompact)
+    {
         // The pill still shares the drawer transform during a pending close.
         if (LyricsPanel.Visibility == Visibility.Visible)
         {
@@ -8437,29 +8470,63 @@ public partial class MainWindow : Window
 
         ResetCompactBurnDisc();
         ResetMusicInfoLyricsSidecar();
-        if (wasInCompactSideMode)
-        {
-            _isSideRailActive = false;
-            CompactLeftRailColumn.Width = new GridLength(0);
-            CompactRightRailColumn.Width = new GridLength(0);
-            CompactTitleRow.Height = new GridLength(CompactTitleRowHeight);
-            CompactMediaRow.Height = new GridLength(CompactMediaRowHeight);
-            UpdateCompactBurnSlotPlacement();
-        }
         _isMusicInfoMode = true;
-        GlassSurface.ClearValue(HeightProperty);
-        GlassSurface.ClearValue(VerticalAlignmentProperty);
-        RootCard.BeginAnimation(OpacityProperty, null);
-        RootCard.Opacity = 1;
         MusicInfoSurfaceScale.ScaleX = _musicInfoScale;
         MusicInfoSurfaceScale.ScaleY = _musicInfoScale;
-        RootCard.Width = CompactWidth;
-        RootCard.Height = CompactHeight;
+        MusicInfoPanel.Visibility = Visibility.Visible;
+        CancelCompactHoverLeaveTimer();
+        ClearRoundedWindowRegion();
+
+        // The card and Information share the same controls. Let the live card
+        // fade behind the moving cover before moving the controls to the sheet.
+        RootCard.BeginAnimation(OpacityProperty, null);
+        RootCard.Opacity = 1;
         RootCard.HorizontalAlignment = HorizontalAlignment.Left;
         RootCard.VerticalAlignment = VerticalAlignment.Top;
-        RootCard.Margin = new Thickness(MusicInfoPlayerOffsetX, MusicInfoPlayerOffsetY, 0, 0);
+        UpdateLayout();
+        var artworkOrigin = LocalBounds(screenArt, MusicInfoPanel);
+        if (fadeCompact)
+        {
+            PlaceCompactBehindInfo(artworkOrigin);
+            var generation = _musicInfoTransitionGeneration;
+            PlayerMotion.Fade(RootCard, 0, 120, completed: () =>
+            {
+                if (_isMusicInfoMode && generation == _musicInfoTransitionGeneration)
+                    ShowMusicInfoControls(delayed: true);
+            });
+        }
+        else
+        {
+            ShowMusicInfoControls(delayed: false);
+        }
 
-        SetCompactChromeVisible(true);
+        MusicInfoPanel.Activate(Snapshot, page, artworkOrigin, ApplyMusicInfoWindowRegion);
+        _isMusicInfoTransitioning = false;
+    }
+
+    private void PlaceCompactBehindInfo(Rect artwork)
+    {
+        RootCard.IsHitTestVisible = false;
+        Panel.SetZIndex(RootCard, 3);
+        AlbumArtFrame.Opacity = 0;
+        RootCard.Width = CurrentCompactWidth;
+        RootCard.Height = CurrentCompactHeight;
+        RootCard.ClearValue(MarginProperty);
+        UpdateLayout();
+        var thumbnail = GetBoundsRelativeTo(AlbumArtFrame, GlassSurface);
+        GlassSurface.RenderTransform = PlayerMotion.AlignFrame(thumbnail, artwork);
+    }
+
+    private void ShowMusicInfoControls(bool delayed)
+    {
+        Panel.SetZIndex(RootCard, 10);
+        AlbumArtFrame.Opacity = 1;
+        GlassSurface.ClearValue(HeightProperty);
+        GlassSurface.ClearValue(VerticalAlignmentProperty);
+        RootCard.Width = CompactWidth;
+        RootCard.Height = MusicInfoControlsHeight;
+        RootCard.Margin = new Thickness(MusicInfoPlayerOffsetX, MusicInfoControlsOffsetY, 0, 0);
+        RootCard.IsHitTestVisible = true;
         CollapseExpandedButton.Visibility = Visibility.Visible;
         CollapseExpandedButton.ToolTip = Loc.Get("CloseInformation");
         AlbumArtSurface.ToolTip = null;
@@ -8469,25 +8536,13 @@ public partial class MainWindow : Window
         AlbumExpandHint.Opacity = 0;
         CompactBurnSlot.IsHitTestVisible = false;
         AnimateElementOpacity(CompactBurnSlot, 0, 100);
-        MusicInfoPanel.Visibility = Visibility.Visible;
-        UpdateLayout();
-        _musicInfoCompactArtworkBounds = _restoreExpandedAfterMusicInfo
-            ? new Rect(1, 1, ExpandedSize - 2, ExpandedSize - 2)
-            : GetBoundsRelativeTo(AlbumArtSurface, RootCard);
-
         ApplyMusicInfoControlsOnlyPresentation();
-        RootCard.Height = MusicInfoControlsHeight;
-        RootCard.Margin = new Thickness(MusicInfoPlayerOffsetX, MusicInfoControlsOffsetY, 0, 0);
-        UpdateLayout();
-        var artworkOrigin = LocalBounds(screenArt, MusicInfoPanel);
-        ClearRoundedWindowRegion();
-        GlassSurface.RenderTransform = MusicInfoTimelinePanel.RenderTransform = MusicInfoPanel.SheetMotion;
-        MusicInfoPanel.Activate(Snapshot, page, artworkOrigin, ApplyMusicInfoWindowRegion);
-        PlayerMotion.Fade(RootCard, 1, MusicInfoPanel.InformationShellFadeDurationMilliseconds,
-            delay: MusicInfoPanel.InformationEntranceShellDelayMilliseconds, from: 0);
-        PlayerMotion.Fade(MusicInfoTimelinePanel, 1, MusicInfoPanel.InformationShellFadeDurationMilliseconds,
-            delay: MusicInfoPanel.InformationEntranceShellDelayMilliseconds, from: 0);
-        _isMusicInfoTransitioning = false;
+        UpdateCompactBurnSlotPlacement();
+        GlassSurface.RenderTransform = Transform.Identity;
+        var duration = delayed ? 155 : MusicInfoPanel.InformationShellFadeDurationMilliseconds;
+        var delay = delayed ? 0 : MusicInfoPanel.InformationEntranceShellDelayMilliseconds;
+        PlayerMotion.Fade(RootCard, 1, duration, delay, from: 0);
+        PlayerMotion.Fade(MusicInfoTimelinePanel, 1, duration, delay, from: 0);
     }
 
     private void CloseMusicInfoMode(bool animate = true, bool restorePreviousMode = true)
@@ -8538,16 +8593,53 @@ public partial class MainWindow : Window
         }
 
         UpdateLayout();
-        var artworkTarget = GetMusicInfoExitArtworkTarget();
-        PlayerMotion.Fade(RootCard, 0, MusicInfoPanel.InformationShellFadeDurationMilliseconds);
-        PlayerMotion.Fade(MusicInfoTimelinePanel, 0, MusicInfoPanel.InformationShellFadeDurationMilliseconds);
+        // For fullscreen, let the shell disappear around the hero. The
+        // fullscreen cover takes over at that exact position after maximize.
+        Rect? artworkTarget = restorePreviousMode && _restoreFullscreenAfterMusicInfo
+            ? null : GetMusicInfoExitArtworkTarget();
+        var landingOnCard = artworkTarget.HasValue && !_restoreExpandedAfterMusicInfo && !_restoreLyricsAfterMusicInfo;
+        var cardReady = false;
+        void RevealCard()
+        {
+            if (!landingOnCard || cardReady || generation != _musicInfoTransitionGeneration) return;
+            cardReady = true;
+            RestoreCompactPresentationAfterMusicInfo();
+            PlaceCompactBehindInfo(artworkTarget!.Value);
+            UpdateCompactBlurredArtVisibility();
+            PlayerMotion.Fade(RootCard, 1, 110);
+        }
+
+        void Finish() => CompleteMusicInfoExit(generation, restorePreviousMode, animate: true);
+        void CoverLanded()
+        {
+            if (generation != _musicInfoTransitionGeneration) return;
+            if (landingOnCard)
+            {
+                // Both clocks can finish on the same slow frame. Install the
+                // receiving card first so there is always one opaque cover.
+                RevealCard();
+                AlbumArtFrame.Opacity = 1;
+                PlayerMotion.Fade(MusicInfoPanel.HeroArtworkFrame, 0, 60, completed: Finish);
+            }
+            else
+            {
+                ContinueMusicInfoExitAfterRenderingPass(generation, Finish);
+            }
+        }
+
+        if (_musicInfoControlsOnlyPresentation)
+        {
+            PlayerMotion.Fade(RootCard, 0, MusicInfoPanel.InformationShellFadeDurationMilliseconds,
+                completed: RevealCard);
+            PlayerMotion.Fade(MusicInfoTimelinePanel, 0, MusicInfoPanel.InformationShellFadeDurationMilliseconds);
+        }
+        else
+        {
+            // Escape before the controls moved can reuse the departing card.
+            RevealCard();
+        }
         ClearRoundedWindowRegion();
-        MusicInfoPanel.PlayExitAnimation(
-            artworkTarget,
-            Snapshot.CoverArt,
-            () => ContinueMusicInfoExitAfterRenderingPass(
-                generation,
-                () => CompleteMusicInfoExit(generation, restorePreviousMode, animate: true)));
+        MusicInfoPanel.PlayExitAnimation(artworkTarget, Snapshot.CoverArt, CoverLanded);
     }
 
     private Rect GetMusicInfoExitArtworkTarget()
@@ -8602,67 +8694,53 @@ public partial class MainWindow : Window
         var compactTop = !_musicInfoCompactBounds.IsEmpty
             ? _musicInfoCompactBounds.Top
             : Top + MusicInfoPlayerOffsetY * _musicInfoScale;
-        var restoreLyrics = restorePreviousMode && _restoreLyricsAfterMusicInfo;
-        var restoreExpanded = restorePreviousMode && _restoreExpandedAfterMusicInfo && Snapshot.CoverArt is not null;
+        var restoreFullscreen = restorePreviousMode && _restoreFullscreenAfterMusicInfo && Snapshot.CoverArt is not null;
+        var restoreLyrics = restorePreviousMode && !restoreFullscreen && _restoreLyricsAfterMusicInfo;
+        var restoreExpanded = restorePreviousMode && !restoreFullscreen && _restoreExpandedAfterMusicInfo && Snapshot.CoverArt is not null;
         var restoreExpandedBehindLyrics = _restoreExpandedBehindLyricsAfterMusicInfo;
-        var restoreFullscreen = restorePreviousMode && _restoreFullscreenAfterMusicInfo;
+        var screenArt = restoreFullscreen ? ScreenBounds(MusicInfoPanel.HeroArtworkFrame) : Rect.Empty;
 
-        if (restoreExpanded)
-        {
-            var position = ConstrainToVirtualScreen(compactLeft, compactTop, ExpandedSize, ExpandedSize);
-            if (UseCompactSideActionButtons) position.X -= CompactSideRailWidth;
-            ResizeAroundPlayer(() => SetPlayerBounds(new Rect(position, new Size(CurrentCompactWidth, ExpandedSize))));
-        }
+        // A native size/position change can present a frame immediately. Keep
+        // the landed hero pinned until the real player is ready to replace it.
+        var withRails = UseCompactSideActionButtons && !restoreLyrics;
+        var width = withRails ? CompactSideWidth : CompactWidth;
+        var height = restoreExpanded ? ExpandedSize : withRails ? CompactSideHeight : CompactHeight;
+        var position = ConstrainToVirtualScreen(
+            compactLeft - (withRails ? CompactSideRailWidth : 0),
+            compactTop + (withRails && !restoreExpanded ? CompactTitleRowHeight : 0), width, height);
+        if (restoreFullscreen) SizeForFullscreen();
+        else ResizeWithPlayerFrame(new Rect(position, new Size(width, height)));
 
         ResetMusicInfoLyricsSidecar();
-        GlassSurface.RenderTransform = MusicInfoTimelinePanel.RenderTransform = Transform.Identity;
+        GlassSurface.RenderTransform = Transform.Identity;
         MusicInfoPanel.Deactivate();
         MusicInfoPanel.Visibility = Visibility.Collapsed;
         MusicInfoPanel.IsHitTestVisible = true;
         MusicInfoSurfaceScale.ScaleX = 1;
         MusicInfoSurfaceScale.ScaleY = 1;
         _musicInfoScale = 1;
-        var restoresAnotherMode = restoreLyrics || restoreExpanded || restoreFullscreen;
         RestoreCompactPresentationAfterMusicInfo();
         RootCard.ClearValue(WidthProperty);
         RootCard.ClearValue(HeightProperty);
         RootCard.ClearValue(HorizontalAlignmentProperty);
         RootCard.ClearValue(VerticalAlignmentProperty);
         RootCard.ClearValue(MarginProperty);
-        if (restoresAnotherMode)
+        if (restoreLyrics)
         {
-            // Keep the standard card anchor when immediately transitioning back to
-            // Expanded, Lyrics, or Fullscreen so side-rail offsets are not applied twice.
+            // PrepareLyricsLayout applies the rail offsets from the standard card anchor.
             _isSideRailActive = false;
             CompactLeftRailColumn.Width = new GridLength(0);
             CompactRightRailColumn.Width = new GridLength(0);
             CompactTitleRow.Height = new GridLength(CompactTitleRowHeight);
             CompactMediaRow.Height = new GridLength(CompactMediaRowHeight);
             UpdateCompactBurnSlotPlacement();
-            if (!restoreExpanded)
-            {
-                SetWindowSize(CompactWidth, CompactHeight);
-                var constrained = ConstrainToVirtualScreen(compactLeft, compactTop, CompactWidth, CompactHeight);
-                Left = constrained.X;
-                Top = constrained.Y;
-            }
-        }
-        else
-        {
-            var targetWidth = CurrentCompactWidth;
-            var targetHeight = CurrentCompactHeight;
-            var targetLeft = UseCompactSideActionButtons ? compactLeft - CompactSideRailWidth : compactLeft;
-            var targetTop = UseCompactSideActionButtons ? compactTop + CompactTitleRowHeight : compactTop;
-            SetWindowSize(targetWidth, targetHeight);
-            var constrained = ConstrainToVirtualScreen(targetLeft, targetTop, targetWidth, targetHeight);
-            Left = constrained.X;
-            Top = constrained.Y;
         }
 
         RootCard.BeginAnimation(OpacityProperty, null);
         RootCard.Opacity = 1;
         RootCard.IsHitTestVisible = true;
-        if (animate && !restoresAnotherMode) RevealCompactDetails();
+        Panel.SetZIndex(RootCard, 10);
+        AlbumArtFrame.Opacity = 1;
         ApplyPlaybackPillTint(ResolvePlayerTint(
             GetEffectivePlayerThemeColor(),
             ExtractDominantTint(Snapshot.CoverArt),
@@ -8687,17 +8765,20 @@ public partial class MainWindow : Window
         MediaPanel.BeginAnimation(OpacityProperty, null);
         MediaPanel.Opacity = 1;
         MediaPanel.IsHitTestVisible = true;
-        UpdateLayout();
         _isMusicInfoMode = false;
+        if (restoreFullscreen)
+        {
+            _isMusicInfoTransitioning = false;
+            _restoreExpandedAfterLyrics = restoreExpandedBehindLyrics;
+            ShowFullscreenPlayer(screenArt, _restoreFullscreenLyricsAfterMusicInfo);
+            _restoreFullscreenLyricsAfterMusicInfo = false;
+            return;
+        }
+        UpdateLayout();
         SetTopmostUi();
         UpdateCompactBlurredArtVisibility();
         ApplyRoundedWindowRegion();
         RefreshCompactBurnPresentation();
-        if (!restoresAnotherMode)
-        {
-            SetCompactHoverControlsVisible(ShouldKeepCompactHoverControlsOpen(), animate: false);
-        }
-
         _isMusicInfoTransitioning = false;
         if (restoreLyrics)
         {
@@ -8710,10 +8791,13 @@ public partial class MainWindow : Window
         }
         else
         {
-            SetCompactChromeVisible(true);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (UsesFloatingControls && !_isLyricsMode && ShouldKeepCompactHoverControlsOpen())
+                    SetCompactHoverControlsVisible(true, animate: animate);
+            }, DispatcherPriority.Background);
         }
 
-        if (restoreFullscreen) SetFullscreenMode(true, _restoreFullscreenLyricsAfterMusicInfo);
         _restoreFullscreenLyricsAfterMusicInfo = false;
     }
 
@@ -9062,7 +9146,7 @@ public partial class MainWindow : Window
 
         var settings = _settingsService.Settings.Behavior;
         if (!_isClosing && !_downloadsClosed && settings.EnableNotifications && settings.NotifyServiceRecovery)
-            ShowNotification(service, Loc.Get("BackOnline"), IconImageSource.LoadBestFitFrame(UpdateIcon, 64), wide: true);
+            ShowNotification(service, Loc.Get("BackOnline"), IconImageSource.LoadBestFrame(UpdateIcon), NotificationKind.Service);
     }
 
     private void ListenBrainzService_StateChanged(object? sender, EventArgs e)
@@ -9820,12 +9904,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        var placementLeft = _isMusicInfoMode && !_musicInfoCompactBounds.IsEmpty
+        var placementLeft = _isFullscreen ? _preFullscreenLeft : _isMusicInfoMode && !_musicInfoCompactBounds.IsEmpty
             ? UseCompactSideActionButtons
                 ? _musicInfoCompactBounds.Left - CompactSideRailWidth
                 : _musicInfoCompactBounds.Left
             : Left;
-        var placementTop = _isMusicInfoMode && !_musicInfoCompactBounds.IsEmpty
+        var placementTop = _isFullscreen ? _preFullscreenTop : _isMusicInfoMode && !_musicInfoCompactBounds.IsEmpty
             ? UseCompactSideActionButtons
                 ? _musicInfoCompactBounds.Top + CompactTitleRowHeight
                 : _musicInfoCompactBounds.Top
@@ -10245,15 +10329,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_isMusicInfoMode)
-        {
-            CloseMusicInfoMode(animate: false, restorePreviousMode: false);
-        }
-
         SetFullscreenMode(!_isFullscreen);
     }
 
-    private void SetFullscreenMode(bool isFullscreen, bool? restoreLyrics = null)
+    private void SetFullscreenMode(bool isFullscreen)
     {
         if (isFullscreen && _pendingMusicInfoPageAfterFullscreen is not null)
         {
@@ -10262,7 +10341,9 @@ public partial class MainWindow : Window
 
         if (isFullscreen && _isMusicInfoMode)
         {
-            CloseMusicInfoMode(animate: false, restorePreviousMode: false);
+            _restoreFullscreenAfterMusicInfo = true;
+            CloseMusicInfoMode();
+            return;
         }
 
         if (_isLeavingFullscreen || _isFullscreen == isFullscreen)
@@ -10276,9 +10357,18 @@ public partial class MainWindow : Window
             return;
         }
 
+        var screenArt = CapturePlayerReturnBounds();
+        SizeForFullscreen();
+        ShowFullscreenPlayer(screenArt, _preFullscreenLyrics);
+    }
+
+    // Information can lead straight into fullscreen. Save the player once,
+    // before either view replaces it, including any interrupted cover motion.
+    private Rect CapturePlayerReturnBounds()
+    {
         if (_isCollapsingExpanded) FinishExpandedCollapse();
         UpdateLayout();
-        var source = _isExpanded ? (FrameworkElement)ExpandedPanel : AlbumArtSurface;
+        var source = _isExpanded ? ExpandedPanel : AlbumArtFrame;
         var screenArt = ScreenBounds(source);
         // An interrupted expansion starts fullscreen at the moving cover, but
         // must return to the settled square even if the user exits immediately.
@@ -10293,16 +10383,29 @@ public partial class MainWindow : Window
         _preFullscreenTop = Top;
         _preFullscreenWidth = Width;
         _preFullscreenHeight = Height;
-        _preFullscreenState = WindowState;
         _preFullscreenExpanded = _isExpanded;
         _preFullscreenLyrics = _isLyricsMode;
         _preFullscreenSideRail = _isSideRailActive;
+        _fullscreenReturnArtScreen = returnArt;
+        return screenArt;
+    }
 
+    private void SizeForFullscreen()
+    {
         MinWidth = 0;
         MinHeight = 0;
         MaxWidth = double.PositiveInfinity;
         MaxHeight = double.PositiveInfinity;
-        ResizeAroundPlayer(() => WindowState = WindowState.Maximized);
+        // A maximize would first move the old layered bitmap to the
+        // monitor origin. Use the same borderless resize as Information.
+        var monitor = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).Bounds;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        ResizeWithPlayerFrame(new Rect(monitor.X / dpi.DpiScaleX, monitor.Y / dpi.DpiScaleY,
+            monitor.Width / dpi.DpiScaleX, monitor.Height / dpi.DpiScaleY));
+    }
+
+    private void ShowFullscreenPlayer(Rect screenArt, bool restoreLyrics)
+    {
         ResetExpandedMotion();
         _isFullscreen = true;
         ClearPausedScrollLighting();
@@ -10334,8 +10437,7 @@ public partial class MainWindow : Window
 
         SyncFullscreenPlaybackState();
         var hasLyrics = Lyrics.Status is LyricsStatus.Synced or LyricsStatus.Plain;
-        SetFullscreenLyricsVisible((restoreLyrics ?? _preFullscreenLyrics) && hasLyrics, entering: true);
-        _fullscreenReturnArt = LocalBounds(returnArt, FullscreenSurface);
+        SetFullscreenLyricsVisible(restoreLyrics && hasLyrics, entering: true);
         PlayerMotion.Move(FullscreenArtBorder, FullscreenSurface, 390, from: LocalBounds(screenArt, FullscreenSurface));
         PlayerMotion.Fade(FullscreenBackdrop, 1, 305, from: 0);
         PlayerMotion.Fade(FullscreenDetails, 1, 210, delay: 145, from: 0);
@@ -10353,6 +10455,12 @@ public partial class MainWindow : Window
         // it without making the thumbnail disappear at the native size change.
         MediaPanel.BeginAnimation(OpacityProperty, null);
         MediaPanel.Opacity = 1;
+        if (MediaPanel.Background is { IsFrozen: false } background)
+        {
+            var fade = PlayerMotion.Tween(0, 1, 150);
+            fade.FillBehavior = FillBehavior.Stop;
+            background.BeginAnimation(Brush.OpacityProperty, fade);
+        }
         PlayerMotion.Fade(CompactMetadataGrid, 1, 150, from: 0);
         PlayerMotion.Fade(PlayerCardBorder, 1, 150, from: 0);
     }
@@ -10364,17 +10472,51 @@ public partial class MainWindow : Window
         PlayerMotion.Fade(FullscreenDetails, 0, 145);
         PlayerMotion.Fade(FullscreenLyricsPanel, 0, 145);
         PlayerMotion.Fade(FullscreenBackdrop, 0, 245, delay: 65);
-        PlayerMotion.Move(FullscreenArtBorder, FullscreenSurface, 325, to: _fullscreenReturnArt,
-            completed: RestoreWindowAfterFullscreen);
+        var destination = _fullscreenReturnArtScreen;
+        var sheet = Rect.Empty;
+        if (_pendingMusicInfoPageAfterFullscreen is not null)
+        {
+            sheet = PlanMusicInfoWindow();
+            var hero = MusicInfoPanel.HeroArtworkFrame;
+            var bounds = new Rect(Canvas.GetLeft(hero), Canvas.GetTop(hero), hero.Width, hero.Height);
+            bounds.Scale(_musicInfoScale, _musicInfoScale);
+            bounds.Offset(sheet.Left, sheet.Top);
+            var pixels = VisualTreeHelper.GetDpi(this);
+            bounds.Scale(pixels.DpiScaleX, pixels.DpiScaleY);
+            destination = bounds;
+        }
+        PlayerMotion.Move(FullscreenArtBorder, FullscreenSurface, 325, to: LocalBounds(destination, FullscreenSurface),
+            completed: () => RestoreWindowAfterFullscreen(sheet));
     }
 
-    private void RestoreWindowAfterFullscreen()
+    private Rect GetPlayerBoundsAfterFullscreen()
     {
-        _preFullscreenExpanded &= Snapshot.CoverArt is not null;
         if (_preFullscreenExpanded)
+            return new Rect(_preFullscreenLeft, _preFullscreenTop, _preFullscreenWidth, _preFullscreenHeight);
+
+        var left = _preFullscreenLeft;
+        var top = _preFullscreenTop;
+        if (UseCompactSideActionButtons != _preFullscreenSideRail)
         {
-            ResizeAroundPlayer(() => WindowState = _preFullscreenState);
+            left += UseCompactSideActionButtons ? -CompactSideRailWidth : CompactSideRailWidth;
+            top += UseCompactSideActionButtons ? CompactTitleRowHeight : -CompactTitleRowHeight;
         }
+        var height = _preFullscreenLyrics ? CurrentCompactHeight + LyricsHeight - CompactHeight : CurrentCompactHeight;
+        var position = ConstrainToVirtualScreen(left, top, CurrentCompactWidth, height);
+        if (!_preFullscreenLyrics && Math.Abs(_preFullscreenHeight - ExpandedSize) <= 0.5) height = ExpandedSize;
+        return new Rect(position, new Size(CurrentCompactWidth, height));
+    }
+
+    private void RestoreWindowAfterFullscreen(Rect sheet)
+    {
+        var page = _pendingMusicInfoPageAfterFullscreen;
+        _pendingMusicInfoPageAfterFullscreen = null;
+        var openingInfo = page.HasValue && !sheet.IsEmpty && !_isClosing && IsVisible
+            && Snapshot.HasSession && !string.IsNullOrWhiteSpace(Snapshot.Title);
+        var landedArt = ScreenBounds(FullscreenArtBorder);
+        _preFullscreenExpanded &= Snapshot.CoverArt is not null;
+        var bounds = openingInfo ? sheet : GetPlayerBoundsAfterFullscreen();
+        ResizeWithPlayerFrame(bounds);
         _isFullscreen = false;
         _isFullscreenLyrics = false;
         _fullscreenLyricsInactivityTimer.Stop();
@@ -10405,38 +10547,21 @@ public partial class MainWindow : Window
         MaxWidth = MusicInfoSurfaceWidth;
         MaxHeight = 660;
 
-        if (returningToCompact)
+        _isLeavingFullscreen = false;
+        if (openingInfo)
         {
-            var retainedSquare = !_preFullscreenLyrics && Math.Abs(_preFullscreenHeight - ExpandedSize) <= 0.5;
-            if (retainedSquare) SizeCompactSurface();
-            WindowState = _preFullscreenState;
-            var targetLeft = _preFullscreenLeft;
-            var targetTop = _preFullscreenTop;
-            if (_isSideRailActive != _preFullscreenSideRail)
-            {
-                targetLeft += _isSideRailActive ? -CompactSideRailWidth : CompactSideRailWidth;
-                targetTop += _isSideRailActive ? CompactTitleRowHeight : -CompactTitleRowHeight;
-            }
-            var targetWidth = CurrentCompactWidth;
-            var targetHeight = _preFullscreenLyrics
-                ? CurrentCompactHeight + LyricsHeight - CompactHeight
-                : CurrentCompactHeight;
-            var constrained = ConstrainToVirtualScreen(targetLeft, targetTop, targetWidth, targetHeight);
-            Left = constrained.X;
-            Top = constrained.Y;
-            Width = targetWidth;
-            Height = retainedSquare ? ExpandedSize : targetHeight;
+            _restoreFullscreenAfterMusicInfo = true;
+            _restoreExpandedBehindLyricsAfterMusicInfo = _restoreExpandedAfterLyrics;
+            if (_isLyricsMode) CollapseLyricsImmediatelyForMusicInfo();
+            OpenMusicInfoSheet(page!.Value, landedArt, fadeCompact: false);
+            return;
         }
-        else
-        {
-            Left = _preFullscreenLeft;
-            Top = _preFullscreenTop;
-            Width = _preFullscreenWidth;
-            Height = _preFullscreenHeight;
-        }
+        _isMusicInfoTransitioning = false;
+        if (returningToCompact && !_preFullscreenLyrics && bounds.Height == ExpandedSize)
+            SizeCompactSurface();
 
         ApplyRoundedWindowRegion();
-        if (returningToCompact && _pendingMusicInfoPageAfterFullscreen is null) RevealCompactDetails();
+        if (returningToCompact) RevealCompactDetails();
 
         if (_preFullscreenLyrics)
         {
@@ -10452,19 +10577,6 @@ public partial class MainWindow : Window
         else
         {
             SetCompactChromeVisible(true);
-        }
-
-        _isLeavingFullscreen = false;
-        var pendingMusicInfoPage = _pendingMusicInfoPageAfterFullscreen;
-        _pendingMusicInfoPageAfterFullscreen = null;
-        if (pendingMusicInfoPage is { } page)
-        {
-            _isMusicInfoTransitioning = false;
-            if (!_isClosing && IsVisible && Snapshot.HasSession && !string.IsNullOrWhiteSpace(Snapshot.Title))
-            {
-                UpdateLayout();
-                ShowMusicInfoMode(page, restoreFullscreen: true);
-            }
         }
     }
 

@@ -14,8 +14,10 @@ The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystra
 vector graphics covered by the project's MIT license. The playback accent and
 text outline shaders and their compiled effects are also covered by that license.
 
-The update and recovery icon in `Resources/Images/UpdateSuccess.ico` is
-Microsoft Windows 7 artwork (imageres resource 106). Microsoft retains its
+The update and recovery icons in `Resources/Images/` are Microsoft Windows 7
+artwork. `UpdateAvailable.ico` uses shell32 resource 16739. `UpdateError.ico`,
+`UpdateSuccess.ico` and `UpdateWarning.ico` use imageres resources 105, 106
+and 107 respectively. Microsoft retains its
 rights in this artwork. Mystral grants no license to it. Check permissions
 before redistributing it.
 
