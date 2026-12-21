@@ -37,10 +37,20 @@ internal sealed class DownloadMetadataService(MusicBrainzService music, LyricsSe
 
     public async Task<bool> FetchMetadataAsync(MediaSnapshot track, string file, DateTime savedAt, CancellationToken token)
     {
+        var tags = new AudioTagService();
+        var draft = await tags.ReadAsync(file, token).ConfigureAwait(false);
+        var complete = await PopulateAsync(track, draft, token).ConfigureAwait(false);
+        await tags.ReplaceAsync(draft, savedAt, token).ConfigureAwait(false);
+        return complete;
+    }
+
+    internal async Task<bool> PopulateAsync(MediaSnapshot track, BurnTrackDraft draft, CancellationToken token,
+        bool refresh = false)
+    {
         track = AudioDownloadService.NormalizeTrack(track);
         // Independent providers. A release miss must not discard a good lyric match, or vice versa.
         var detailsTask = TryFetchAsync(() => LookupAsync(track, token), token);
-        var lyricsTask = TryFetchAsync<LyricsResult>(async () => await lyrics.GetLyricsAsync(track, token), token);
+        var lyricsTask = TryFetchAsync<LyricsResult>(async () => await lyrics.GetLyricsAsync(track, lyrics.Provider, token, refresh), token);
         var data = await detailsTask.ConfigureAwait(false);
         var result = await lyricsTask.ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
@@ -48,41 +58,34 @@ internal sealed class DownloadMetadataService(MusicBrainzService music, LyricsSe
         var haveLyrics = replacement.Unsynchronized.Length > 0 || replacement.Synchronized.Length > 0;
         if (data == null && !haveLyrics) throw new InvalidDataException();
 
-        var tags = new AudioTagService();
-        var draft = await tags.ReadAsync(file, token).ConfigureAwait(false);
         if (data != null)
         {
-            draft.Title = data.Title;
-            draft.Artist = data.Artist;
-            draft.Album = data.Album;
-            draft.Genre = data.Genre;
-            draft.Year = data.Year;
-            draft.TrackNumber = data.TrackNumber;
-            draft.TrackTotal = data.TrackTotal;
+            if (!string.IsNullOrWhiteSpace(data.Title)) draft.Title = data.Title;
+            if (!string.IsNullOrWhiteSpace(data.Artist)) draft.Artist = data.Artist;
+            if (!string.IsNullOrWhiteSpace(data.Album)) draft.Album = data.Album;
+            if (!string.IsNullOrWhiteSpace(data.Genre)) draft.Genre = data.Genre;
+            if (!string.IsNullOrWhiteSpace(data.Year)) draft.Year = data.Year;
+            if (!string.IsNullOrWhiteSpace(data.TrackNumber)) draft.TrackNumber = data.TrackNumber;
+            if (!string.IsNullOrWhiteSpace(data.TrackTotal)) draft.TrackTotal = data.TrackTotal;
             if (data.CoverArtwork is { Length: > 0 } art)
             {
-                draft.CoverArtwork = await TryFetchAsync<ArtworkAsset>(async () =>
+                var artwork = await TryFetchAsync<ArtworkAsset>(async () =>
                     await new ImageArtworkLoader().LoadAsync(art, token), token).ConfigureAwait(false);
-                draft.CoverArtworkChanged = draft.CoverArtwork != null;
+                if (artwork != null)
+                {
+                    draft.CoverArtwork = artwork;
+                    draft.CoverArtworkChanged = true;
+                }
             }
         }
         if (haveLyrics)
         {
-            draft.UnsynchronizedLyrics = replacement.Unsynchronized;
-            draft.SynchronizedLyrics = replacement.Synchronized;
+            if (replacement.Unsynchronized.Length > 0) draft.UnsynchronizedLyrics = replacement.Unsynchronized;
+            if (replacement.Synchronized.Length > 0) draft.SynchronizedLyrics = replacement.Synchronized;
             draft.LyricsChanged = true;
         }
 
-        var copy = Path.Combine(Path.GetDirectoryName(file)!, $".mystral-{Guid.NewGuid():N}{Path.GetExtension(file)}");
-        try
-        {
-            await tags.SaveCopyAsync(draft, copy, cancellationToken: token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (File.GetLastWriteTimeUtc(file) != savedAt) throw new IOException();
-            File.Replace(copy, file, null);
-            return data != null && (haveLyrics || result?.Status == LyricsStatus.Instrumental);
-        }
-        finally { File.Delete(copy); }
+        return data != null && (haveLyrics || result?.Status == LyricsStatus.Instrumental);
     }
 
     private static async Task<T?> TryFetchAsync<T>(Func<Task<T?>> fetch, CancellationToken token) where T : class

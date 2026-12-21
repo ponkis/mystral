@@ -105,14 +105,16 @@ internal sealed class DownloadOperation(MediaSnapshot track, YouTubeMatch video,
         notify(outcome, message);
     }
 
-    internal bool Reveal()
+    internal bool Reveal() => RevealFile(FilePath);
+
+    internal static bool RevealFile(string? path)
     {
-        if (FilePath == null || !File.Exists(FilePath)) return false;
+        if (!File.Exists(path)) return false;
         try
         {
             Process.Start(new ProcessStartInfo(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
-                { ArgumentList = { "/select,", FilePath } });
+                { ArgumentList = { "/select,", path } });
             return true;
         }
         catch (Exception) { return false; }

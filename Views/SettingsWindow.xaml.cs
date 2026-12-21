@@ -118,6 +118,7 @@ public partial class SettingsWindow : Window
         Closed += (s, e) =>
         {
             _isWindowClosed = true;
+            Library.Stop();
             (Application.Current.MainWindow as MainWindow)?.PreviewPlaybackTint(null);
             _mediaSourcesRefreshGeneration++;
             _cacheStatsRefreshGeneration++;
@@ -324,6 +325,9 @@ public partial class SettingsWindow : Window
         SocialPanel.Visibility = selectedItem == SocialCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         CachePanel.Visibility = selectedItem == CacheCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         DownloadsPanel.Visibility = selectedItem == DownloadsCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        Library.Visibility = selectedItem == LibraryCategoryItem ? Visibility.Visible : Visibility.Collapsed;
+        SectionScrollViewer.Visibility = selectedItem == LibraryCategoryItem ? Visibility.Collapsed : Visibility.Visible;
+        if (selectedItem != LibraryCategoryItem) Library.Stop();
         HistoryPanel.Visibility = selectedItem == HistoryCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         NotificationsPanel.Visibility = selectedItem == NotificationsCategoryItem ? Visibility.Visible : Visibility.Collapsed;
         UpdatesPanel.Visibility = selectedItem == UpdatesCategoryItem ? Visibility.Visible : Visibility.Collapsed;
@@ -389,6 +393,12 @@ public partial class SettingsWindow : Window
         {
             SettingsTitleText.Text = Loc.Get("Downloads");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/downloads.ico", 16);
+        }
+        else if (selectedItem == LibraryCategoryItem)
+        {
+            SettingsTitleText.Text = Loc.Get("Library");
+            SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/downloads.ico", 16);
+            _ = Library.LoadFolderAsync(_settingsService.Settings.Downloads);
         }
         else if (selectedItem == HistoryCategoryItem)
         {
@@ -579,6 +589,7 @@ public partial class SettingsWindow : Window
             }
 
             _settingsService.Save(settings);
+            if (Library.IsVisible) _ = Library.LoadFolderAsync(_settingsService.Settings.Downloads);
             // The saved settings now carry the chosen appearance; drop the
             // temporary preview so they are the single source of truth.
             (Application.Current.MainWindow as MainWindow)?.PreviewPlaybackTint(null);

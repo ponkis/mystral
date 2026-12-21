@@ -440,6 +440,22 @@ download starts and finishes, including sounds for completion, warnings
 and errors. **Tint playback controls** also tints the Turbo arrow
 and text.
 
+### Manage downloaded music
+
+Open **Settings → Library** to browse MP3 and WAV files in the folder saved
+under **Downloads**. With artist folders enabled, the list also includes files
+one level below it. This includes music you put there yourself. Click
+**Refresh** to pick up new files.
+
+- Search by title, artist, album or filename. Click a column to sort, or
+  select a track and choose **Open folder** to find it in Explorer.
+- Double-click a track or choose **Edit tags** to change its details and
+  plain or timed lyrics. **Re-fetch** looks up details, cover art and lyrics
+  using the title and artist. Check both tabs, then **Save** to update the
+  file in place or **Cancel** to discard the draft. The filename stays the same.
+- **Delete** asks you to confirm the file path and sends the file to the Windows
+  Recycle Bin where available.
+
 ## Burn Editor
 
 Use **Burn** to select one or more files, or **Burn folder…** from More or
@@ -570,7 +586,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
-- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folders, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
+- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folder scanning, search and in-place tag edits, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)

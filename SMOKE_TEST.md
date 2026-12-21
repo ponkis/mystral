@@ -231,6 +231,13 @@ For packaged development builds:
 - Test one start alert per transfer, completion, partial metadata and failure alerts with notifications enabled, then disabled. Check that the usual notification window and status sounds follow that switch. Skipping an existing Turbo file should not show a start alert.
 - Revoke acceptance, save and restart. Tool paths should clear and lookup alone should still work. Disable lookup and verify the arrow disappears.
 
+## Download library
+
+- Use disposable MP3 and WAV copies. Open Settings → Library with an empty save folder, add files and refresh. Check direct mode lists only the root, and artist mode includes one level of folders. Verify damaged files are skipped and the list stays responsive when switching categories mid-scan.
+- Sort and search by artist, album and filename. Check long titles scroll on hover, the selected path is correct and Open folder selects the file in Explorer. Double-click to edit tags and lyrics, save and verify playback and tags after reopening. Confirm Cancel leaves the file alone.
+- Re-fetch an untagged artist — title file. Check the proposed details, artwork and lyrics before saving. Try a missing artist, a partial match and closing during a lookup. Modify a file externally before saving or deleting and confirm Mystral asks you to refresh.
+- Cancel a deletion and verify the file remains. Confirm removal of one disposable copy on a local drive with the Recycle Bin enabled. Check the list updates, other files remain and the deleted copy can be restored.
+
 ## Burn Editor
 
 - Choose multiple audio files with Burn, then try Burn folder… from both More and the tray. Check that subfolders and non-audio files are ignored. Decline and then accept skipping a damaged audio file. Verify a single valid track still opens the original editor.

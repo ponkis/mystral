@@ -137,7 +137,8 @@ public sealed partial class LyricsService : IDisposable
     public async Task<LyricsResult> GetLyricsAsync(
         MediaSnapshot snapshot,
         PlayerLyricsProvider provider,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool refresh = false)
     {
         if (!Enum.IsDefined(provider))
         {
@@ -154,14 +155,14 @@ public sealed partial class LyricsService : IDisposable
         var cacheKey = $"{provider}|{key}";
         lock (_cacheSync)
         {
-            if (_cache.TryGetValue(cacheKey, out var cached))
+            if (!refresh && _cache.TryGetValue(cacheKey, out var cached))
             {
                 return cached;
             }
         }
 
         var diskKey = $"lyrics:{cacheKey}";
-        var diskCached = _assetCache?.TryGetJson<LyricsResult>(AssetCacheCategory.Lyrics, diskKey);
+        var diskCached = refresh ? null : _assetCache?.TryGetJson<LyricsResult>(AssetCacheCategory.Lyrics, diskKey);
         if (diskCached is not null && IsPersistableLyricsResult(diskCached))
         {
             // A cached track may have been fetched with a different UI language.
@@ -183,6 +184,8 @@ public sealed partial class LyricsService : IDisposable
         }
 
         var result = await FetchLyricsAsync(snapshot, provider, cancellationToken);
+        // A failed manual refresh must not evict a playable cached result.
+        if (refresh && !IsPersistableLyricsResult(result)) return result;
         lock (_cacheSync)
         {
             _cache[cacheKey] = result;

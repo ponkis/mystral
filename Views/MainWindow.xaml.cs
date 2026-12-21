@@ -8910,6 +8910,7 @@ public partial class MainWindow : Window
         {
             WindowStartupLocation = IsVisible ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
         };
+        settingsWindow.Library.Metadata = _downloadMetadata;
         _settingsWindow = settingsWindow;
         if (IsVisible)
         {
