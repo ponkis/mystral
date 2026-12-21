@@ -160,10 +160,11 @@ internal static class DownloadTests
     public static void Fetch()
     {
         using var temp = TempDir.Create();
-        using var lyrics = new LyricsService(new HttpClient(new FakeHttpMessageHandler(_ => Samples.JsonText("""
+        var lyricsHandler = new FakeHttpMessageHandler(_ => Samples.JsonText("""
             {"id":1,"trackName":"The river","artistName":"Mélody","albumName":"River","duration":180,
              "instrumental":false,"plainLyrics":"A line","syncedLyrics":"[00:01.00]A line"}
-            """))));
+            """));
+        using var lyrics = new LyricsService(new HttpClient(lyricsHandler));
         using var music = new MusicBrainzService(new HttpClient(new FakeHttpMessageHandler(_ =>
             Samples.JsonText("""{"recordings":[]}"""))));
         var metadata = new DownloadMetadataService(music, lyrics);
@@ -174,6 +175,28 @@ internal static class DownloadTests
         var tags = new AudioTagService().ReadAsync(path).GetAwaiter().GetResult();
         Check.Contains("A line", tags.UnsynchronizedLyrics);
         Check.Contains("[00:01.00]A line", tags.SynchronizedLyrics);
+        var before = File.ReadAllBytes(path);
+        var requests = lyricsHandler.Count;
+        var preview = tags.Copy();
+        preview.Genre = "Soul";
+        preview.SynchronizedLyrics = "";
+        Check.False(metadata.PopulateAsync(Track with { Album = "River" }, preview, default, refresh: true)
+            .GetAwaiter().GetResult());
+        Check.True(lyricsHandler.Count > requests);
+        Check.Contains("A line", preview.SynchronizedLyrics);
+        Check.Equal("Soul", preview.Genre);
+        Check.True(before.SequenceEqual(File.ReadAllBytes(path)));
+        var editor = new LibraryEditor(DownloadLibrary.Read(new FileInfo(path)), metadata, false);
+        editor.EditorTabs.DataContext = preview;
+        Check.Equal(2, editor.EditorTabs.Items.Count);
+        editor.Close();
+        var item = DownloadLibrary.Read(new FileInfo(path));
+        var batch = new LibraryEditor(item, metadata, false, [item, item]);
+        Check.Equal(Visibility.Collapsed, batch.LyricsTab.Visibility);
+        Check.Equal(Visibility.Collapsed, batch.TitleField.Visibility);
+        Check.Equal(Visibility.Visible, batch.AlbumArtistField.Visibility);
+        Check.True(batch.SaveButton.IsEnabled && !batch.RemoveCover.IsEnabled);
+        batch.Close();
         Check.Throws<IOException>(() => metadata.FetchMetadataAsync(Track with { Album = "River" }, path, DateTime.MinValue, default).GetAwaiter().GetResult());
 
         DownloadOutcome? reported = null;
@@ -188,6 +211,119 @@ internal static class DownloadTests
         Check.Equal(DownloadOutcome.Failed, reported);
         Check.Null(failure.FilePath);
         Check.Equal(1, Directory.GetFiles(temp.Path).Length);
+    }
+
+    public static void Library()
+    {
+        using var temp = TempDir.Create();
+        var settings = new DownloadSettings { Folder = temp.Path, UseLibrary = true };
+        var folder = Directory.CreateDirectory(AudioDownloadService.Folder(settings, Track));
+        var file = AudioDownloadService.TargetPath(folder.FullName, AudioDownloadService.FileName(Track), ".WAV", 2);
+        var audio = Samples.PcmWave(TimeSpan.FromSeconds(3));
+        File.WriteAllBytes(file, audio);
+        File.WriteAllBytes(Path.Combine(temp.Path, "flat.wav"), audio);
+        File.WriteAllBytes(Path.Combine(temp.Path, ".mystral-abc.wav"), audio);
+        File.WriteAllBytes(Path.Combine(temp.Path, ".flat.123.mystral.wav"), audio);
+        File.WriteAllBytes(Path.Combine(temp.Path, "other.flac"), audio);
+        File.WriteAllBytes(Path.Combine(folder.CreateSubdirectory("deeper").FullName, "extra.wav"), audio);
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(temp.Path, ".mystral-abc")).FullName,
+            "audio.wav"), audio);
+        File.WriteAllText(Path.Combine(temp.Path, "broken.mp3"), "broken");
+        var flat = DownloadLibrary.Scan(settings with { UseLibrary = false }, default);
+        Check.Equal("flat", flat.Tracks.Single().Title);
+        Check.Equal(1, flat.Skipped);
+        var result = DownloadLibrary.Scan(settings, default);
+        Check.Equal(2, result.Tracks.Count);
+        var row = result.Tracks.Single(t => t.SourcePath == file);
+        Check.Equal(Track.Artist, row.Artist);
+        Check.Equal(Track.Title, row.Title);
+        Check.True(row.Matches("RIVER") && row.Matches("(2).wav"));
+        Check.False(row.Matches("unrelated"));
+        Check.Throws<OperationCanceledException>(() => DownloadLibrary.Scan(settings, new CancellationToken(true)));
+
+        var tags = new AudioTagService();
+        var draft = tags.ReadAsync(file).GetAwaiter().GetResult();
+        draft.Title = "Edited";
+        draft.Artist = "New artist";
+        draft.Album = "New album";
+        draft.LyricsChanged = true;
+        draft.UnsynchronizedLyrics = "Keep these lyrics";
+        tags.ReplaceAsync(draft, row.SavedAt, default).GetAwaiter().GetResult();
+        var edited = DownloadLibrary.Read(new FileInfo(file));
+        Check.Equal("Edited", edited.Title);
+        Check.Equal("New artist", edited.Artist);
+        Check.True(edited.Matches("ALBUM"));
+        Check.Equal("Keep these lyrics", tags.ReadAsync(file).GetAwaiter().GetResult().UnsynchronizedLyrics);
+        File.SetLastWriteTimeUtc(file, edited.SavedAt.AddMinutes(-5));
+        Check.Throws<IOException>(edited.CheckUnchanged);
+        Check.Throws<IOException>(() => tags.ReplaceAsync(draft, edited.SavedAt, default).GetAwaiter().GetResult());
+        Check.Equal(1, folder.GetFiles().Length);
+
+        var image = Path.Combine(temp.Path, "new.png");
+        File.WriteAllBytes(image, Samples.Png(4, 2, Enumerable.Repeat((byte)255, 32).ToArray()));
+        var cover = ArtworkPicker.LoadAsync(new ImageArtworkLoader(), image, default).GetAwaiter().GetResult();
+        Check.Equal(2, cover.Preview.PixelWidth);
+        Check.Equal(2, cover.Preview.PixelHeight);
+        var overrides = new BurnTrackDraft
+        {
+            SourcePath = "", Album = "New album", Year = "2025", Artist = "  ",
+            Title = "Never shared", TrackNumber = "15", CoverArtwork = cover, CoverArtworkChanged = true
+        };
+        foreach (var entry in DownloadLibrary.Scan(settings, default).Tracks)
+        {
+            var original = tags.ReadAsync(entry.SourcePath).GetAwaiter().GetResult();
+            var updated = original.Copy();
+            Check.True(DownloadLibrary.ApplySharedEdits(updated, overrides));
+            tags.ReplaceAsync(updated, entry.SavedAt, default).GetAwaiter().GetResult();
+            var reread = tags.ReadAsync(entry.SourcePath).GetAwaiter().GetResult();
+            Check.Equal(original.Title, reread.Title);
+            Check.Equal(original.TrackNumber, reread.TrackNumber);
+            Check.Equal(original.Artist, reread.Artist);
+            Check.Equal(original.UnsynchronizedLyrics, reread.UnsynchronizedLyrics);
+            Check.Equal("2025", reread.Year);
+            Check.NotNull(reread.CoverArtwork);
+            Check.NotNull(DownloadLibrary.Read(new FileInfo(entry.SourcePath)).Cover);
+            reread.CoverArtwork = null;
+            reread.CoverArtworkChanged = true;
+            tags.ReplaceAsync(reread, File.GetLastWriteTimeUtc(entry.SourcePath), default).GetAwaiter().GetResult();
+            Check.Null(tags.ReadAsync(entry.SourcePath).GetAwaiter().GetResult().CoverArtwork);
+        }
+
+        var panel = new LibraryPanel();
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        Task? load = null;
+        bool showedWheel = false;
+        panel.Dispatcher.InvokeAsync(async () =>
+        {
+            load = panel.LoadFolderAsync(settings);
+            showedWheel = panel.Busy.Visibility == Visibility.Visible;
+            try { await load; }
+            finally { frame.Continue = false; }
+        });
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        load!.GetAwaiter().GetResult();
+        Check.True(showedWheel);
+        Check.Equal(Visibility.Collapsed, panel.Busy.Visibility);
+        panel.Measure(new Size(432, 310));
+        panel.Arrange(new Rect(0, 0, 432, 310));
+        panel.UpdateLayout();
+        Check.Equal(2, panel.Tracks.Items.Count);
+        Check.True(panel.Tracks.IsReadOnly && !panel.Actions.IsEnabled);
+        Check.Equal(System.Windows.Controls.DataGridSelectionMode.Extended, panel.Tracks.SelectionMode);
+        panel.Tracks.SelectAll();
+        Check.Equal(2, panel.Tracks.SelectedItems.Count);
+        Check.True(panel.Actions.IsEnabled && !panel.RevealButton.IsEnabled);
+        Check.Equal(Loc.Get("Selected", 2), panel.PathText.Text);
+        panel.SearchBox.Text = "Edited";
+        Check.Equal(1, panel.Tracks.SelectedItems.Count);
+        Check.True(panel.RevealButton.IsEnabled);
+        Check.Equal(1, panel.Tracks.Items.Count);
+        panel.Tracks.SelectedIndex = 0;
+        Check.True(panel.Actions.IsEnabled);
+        Check.Equal(file, panel.PathText.Text);
+        panel.SearchBox.Text = "nothing here";
+        Check.Equal(0, panel.Tracks.Items.Count);
+        Check.False(panel.Actions.IsEnabled);
     }
 
     public static void Windows()

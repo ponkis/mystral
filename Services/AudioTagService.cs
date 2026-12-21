@@ -24,6 +24,26 @@ public sealed class AudioTagService
         ATL.Settings.NullAbsentValues = true;
     }
 
+    internal static ATL.Track OpenTrack(string path, CancellationToken cancellationToken = default)
+    {
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan))
+        {
+            var reader = AudioDataIOFactory.GetInstance().GetFromStream(stream);
+            if (reader.AudioFormat.DataFormat.ID == ATL.Format.UNKNOWN_FORMAT.ID)
+            {
+                throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotHaveA"));
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var track = new ATL.Track(path);
+        if (track.TechnicalInformation.AudioDataSize <= 0 || track.DurationMs <= 0)
+        {
+            throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotContainValid"));
+        }
+        return track;
+    }
+
     public Task<BurnTrackDraft> ReadAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -144,6 +164,20 @@ public sealed class AudioTagService
         }
     }
 
+    internal async Task ReplaceAsync(BurnTrackDraft draft, DateTime savedAt, CancellationToken token)
+    {
+        var file = draft.SourcePath;
+        var copy = Path.Combine(Path.GetDirectoryName(file)!, $".mystral-{Guid.NewGuid():N}{Path.GetExtension(file)}");
+        try
+        {
+            await SaveCopyAsync(draft, copy, cancellationToken: token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (File.GetLastWriteTimeUtc(file) != savedAt) throw new IOException(Loc.Get("DownloadChanged"));
+            File.Replace(copy, file, null);
+        }
+        finally { File.Delete(copy); }
+    }
+
     private BurnTrackDraft Read(string path, CancellationToken cancellationToken)
     {
         try
@@ -154,22 +188,7 @@ public sealed class AudioTagService
                 throw new FileNotFoundException(Loc.Get("TheSelectedAudioFileNoLongerExists"), path);
             }
 
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBufferSize, FileOptions.SequentialScan))
-            {
-                var reader = AudioDataIOFactory.GetInstance().GetFromStream(stream);
-                if (reader.AudioFormat.DataFormat.ID == ATL.Format.UNKNOWN_FORMAT.ID)
-                {
-                    throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotHaveA"));
-                }
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            var track = new ATL.Track(path);
-            if (track.TechnicalInformation.AudioDataSize <= 0 || track.DurationMs <= 0)
-            {
-                throw new InvalidDataException(Loc.Get("TheSelectedFileDoesNotContainValid"));
-            }
-
+            var track = OpenTrack(path, cancellationToken);
             var cover = LoadEmbeddedArtwork(
                 track,
                 ATL.PictureInfo.PIC_TYPE.Front,
@@ -232,6 +251,10 @@ public sealed class AudioTagService
             or NullReferenceException;
     }
 
+    internal static ATL.PictureInfo? FindPicture(ATL.Track track, ATL.PictureInfo.PIC_TYPE type, bool fallbackToAnyPicture) =>
+        track.EmbeddedPictures.FirstOrDefault(item => item.PicType == type)
+        ?? (fallbackToAnyPicture ? track.EmbeddedPictures.FirstOrDefault(item => item.PicType != ATL.PictureInfo.PIC_TYPE.CD) : null);
+
     private static ArtworkAsset? LoadEmbeddedArtwork(
         ATL.Track track,
         ATL.PictureInfo.PIC_TYPE type,
@@ -240,11 +263,7 @@ public sealed class AudioTagService
         out ATL.PictureInfo.PIC_TYPE? loadedPictureType)
     {
         loadedPictureType = null;
-        var picture = track.EmbeddedPictures.FirstOrDefault(item => item.PicType == type);
-        if (picture is null && fallbackToAnyPicture)
-        {
-            picture = track.EmbeddedPictures.FirstOrDefault(item => item.PicType != ATL.PictureInfo.PIC_TYPE.CD);
-        }
+        var picture = FindPicture(track, type, fallbackToAnyPicture);
 
         if (picture?.PictureData is not { Length: > 0 } data)
         {
@@ -341,7 +360,7 @@ public sealed class AudioTagService
         track.Album = draft.Album.Trim();
         track.TrackNumberStr = draft.TrackNumber.Trim();
         track.TrackTotal = ParseTrackTotal(draft.TrackTotal, draft.TrackNumber);
-        ApplyYear(track, draft.Year);
+        if (FormatYear(track) != draft.Year.Trim()) ApplyYear(track, draft.Year);
 
         if (draft.CoverArtworkChanged || draft.CoverArtworkWasCropped)
         {

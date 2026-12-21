@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:loc="clr-namespace:Mystral"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Mystral.Views"
         xmlns:controls="clr-namespace:Mystral.Controls"
         xmlns:gif="https://github.com/XamlAnimatedGif/XamlAnimatedGif"
         Title="{loc:Translate Settings}"
@@ -22,6 +23,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml" />
+                <ResourceDictionary Source="TrackTable.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <Style x:Key="CategoryListBoxItemStyle" TargetType="{x:Type ListBoxItem}">
@@ -83,7 +85,8 @@
                 <Setter Property="Foreground" Value="#333333" />
             </Style>
 
-            <ContextMenu x:Key="HistoryItemContextMenu">
+            <ContextMenu x:Key="HistoryItemContextMenu"
+                         DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                 <MenuItem Header="{loc:Translate Remove}" Click="RemoveHistoryItem_Click">
                     <MenuItem.Icon>
                         <Image Width="16"
@@ -129,6 +132,7 @@
             <ListBoxItem x:Name="SocialCategoryItem" Height="28" Content="{loc:Translate Social}" />
             <ListBoxItem x:Name="CacheCategoryItem" Height="28" Content="{loc:Translate Cache}" />
             <ListBoxItem x:Name="DownloadsCategoryItem" Height="28" Content="{loc:Translate Downloads}" />
+            <ListBoxItem x:Name="LibraryCategoryItem" Height="28" Content="{loc:Translate Library}" />
             <ListBoxItem x:Name="HistoryCategoryItem" Height="28" Content="{loc:Translate History}" />
         </ListBox>
 
@@ -153,6 +157,8 @@
                            Foreground="#111111"
                            Text="{loc:Translate Settings}" />
             </StackPanel>
+
+            <views:LibraryPanel x:Name="Library" Grid.Row="1" Visibility="Collapsed" />
 
             <!-- The sections scroll when they're taller than the window. -->
             <ScrollViewer x:Name="SectionScrollViewer"
@@ -355,6 +361,7 @@
                                    IsHitTestVisible="False"
                                    Visibility="Collapsed"
                                    Text="{loc:Translate NoActiveMediaOrAudioAppsFound}" />
+                        <controls:LoadingMessage x:Name="SourcesBusy" Margin="1" Text="{loc:Translate LoadingSources}" />
                     </Grid>
 
                     <Grid Margin="0,8,0,0">
@@ -731,13 +738,7 @@
                                 Content="{loc:Translate BrowseDownload}" Tag="deno" Click="ChooseTool_Click" />
                         <Button x:Name="DetectTools" Grid.Row="3" Grid.Column="2" Height="23" MinWidth="75" Padding="8,0" Margin="8,0,0,0"
                                 Content="{loc:Translate Autodetect}" Click="DetectTools_Click" />
-                        <DockPanel Grid.Row="3" Grid.ColumnSpan="2">
-                            <Grid Width="16" Height="16" Margin="0,0,6,0">
-                                <Image x:Name="DetectIcon" Width="12" Height="12" RenderOptions.BitmapScalingMode="HighQuality" />
-                                <controls:BusyWheelImage x:Name="DetectWheel" Width="16" Height="16" Visibility="Collapsed" />
-                            </Grid>
-                            <controls:MarqueeText x:Name="DetectMessage" VerticalAlignment="Center" Foreground="DimGray" Text="FFmpeg, Deno" />
-                        </DockPanel>
+                        <controls:OperationStatus x:Name="DetectStatus" Grid.Row="3" Grid.ColumnSpan="2" />
                     </Grid>
                 </StackPanel>
                 <StackPanel x:Name="HistoryPanel"
@@ -764,38 +765,35 @@
                                 Click="ClearHistoryButton_Click" />
                     </Grid>
 
-                    <ListView x:Name="HistoryListView"
-                              Height="180"
-                              BorderThickness="1"
-                              BorderBrush="#7F9DB9"
-                              Background="White"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto">
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="ContextMenu" Value="{StaticResource HistoryItemContextMenu}" />
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                        <ListView.View>
-                            <GridView>
-                                <GridViewColumn Header="" Width="30">
-                                    <GridViewColumn.HeaderContainerStyle>
-                                        <Style TargetType="{x:Type GridViewColumnHeader}">
-                                            <Setter Property="IsEnabled" Value="False" />
-                                        </Style>
-                                    </GridViewColumn.HeaderContainerStyle>
-                                    <GridViewColumn.CellTemplate>
+                    <Grid Height="180">
+                        <DataGrid x:Name="HistoryListView" Style="{StaticResource TrackTable}" SelectionMode="Extended"
+                                  AutomationProperties.Name="{loc:Translate PlaybackHistory}"
+                                  BorderThickness="1" BorderBrush="#7F9DB9">
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow" BasedOn="{StaticResource TrackRowStyle}">
+                                    <Setter Property="ContextMenu" Value="{StaticResource HistoryItemContextMenu}" />
+                                </Style>
+                            </DataGrid.RowStyle>
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Width="30" CanUserSort="False">
+                                    <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                            <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                      AutomationProperties.Name="{Binding Title}"
+                                                      IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                         </DataTemplate>
-                                    </GridViewColumn.CellTemplate>
-                                </GridViewColumn>
-                                <GridViewColumn Header="{loc:Translate Title}" Width="135" DisplayMemberBinding="{Binding Title}" />
-                                <GridViewColumn Header="{loc:Translate Artist}" Width="110" DisplayMemberBinding="{Binding Artist}" />
-                                <GridViewColumn Header="{loc:Translate Time}" Width="125" DisplayMemberBinding="{Binding FormattedTime}" />
-                            </GridView>
-                        </ListView.View>
-                    </ListView>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <controls:MarqueeTextColumn Header="{loc:Translate Title}" Width="1.25*" MinWidth="80"
+                                                            Binding="{Binding Title}" ElementStyle="{StaticResource TrackText}" />
+                                <controls:MarqueeTextColumn Header="{loc:Translate Artist}" Width="*" MinWidth="70"
+                                                            Binding="{Binding Artist}" ElementStyle="{StaticResource TrackText}" />
+                                <controls:MarqueeTextColumn Header="{loc:Translate Time}" Width="134" SortMemberPath="Timestamp"
+                                                            Binding="{Binding FormattedTime}" ElementStyle="{StaticResource TrackText}" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <controls:LoadingMessage x:Name="HistoryBusy" Margin="1,27,1,1" Text="{loc:Translate LoadingHistory}" />
+                    </Grid>
 
                     <Button x:Name="ExportHistoryButton"
                             Content="{loc:Translate ExportFullHistoryCSV}"
@@ -839,75 +837,78 @@
                             BorderBrush="#7F9DB9"
                             Background="White"
                             Padding="8,7">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <controls:MarqueeText x:Name="CacheUsageText"
-                                           FontWeight="SemiBold"
-                                           Foreground="#111111"
-                                           Text="{loc:Translate CheckingCache}" />
-                                <TextBlock x:Name="CacheTotalCountText"
-                                           Grid.Column="1"
-                                           Margin="8,0,0,0"
-                                           VerticalAlignment="Center"
+                        <Grid>
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:MarqueeText x:Name="CacheUsageText"
+                                               FontWeight="SemiBold"
+                                               Foreground="#111111"
+                                               Text="{loc:Translate CheckingCache}" />
+                                    <TextBlock x:Name="CacheTotalCountText"
+                                               Grid.Column="1"
+                                               Margin="8,0,0,0"
+                                               VerticalAlignment="Center"
+                                               FontSize="11"
+                                               Foreground="#555555" />
+                                </Grid>
+
+                                <ProgressBar x:Name="CacheUsageProgressBar"
+                                             Height="11"
+                                             Margin="0,5,0,4"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Value="0" />
+
+                                <controls:MarqueeText x:Name="CacheSessionSummaryText"
                                            FontSize="11"
-                                           Foreground="#555555" />
-                            </Grid>
+                                           Foreground="#666666" />
 
-                            <ProgressBar x:Name="CacheUsageProgressBar"
-                                         Height="11"
-                                         Margin="0,5,0,4"
-                                         Minimum="0"
-                                         Maximum="100"
-                                         Value="0" />
+                                <Border Height="1"
+                                        Margin="0,6,0,5"
+                                        Background="#E2E8F0" />
 
-                            <controls:MarqueeText x:Name="CacheSessionSummaryText"
-                                       FontSize="11"
-                                       Foreground="#666666" />
-
-                            <Border Height="1"
-                                    Margin="0,6,0,5"
-                                    Background="#E2E8F0" />
-
-                            <ItemsControl x:Name="CacheCategoriesItemsControl"
-                                          Focusable="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid Margin="0,2">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="64" />
-                                            </Grid.ColumnDefinitions>
-                                            <CheckBox Grid.Column="0"
-                                                      VerticalAlignment="Center"
-                                                      Margin="0,0,6,0"
-                                                      IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                      Click="CacheCategoryCheckBox_Click" />
-                                            <controls:MarqueeText Grid.Column="1"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="#111111"
-                                                       Text="{Binding DisplayName}" />
-                                            <TextBlock Grid.Column="2"
-                                                       Margin="8,0,8,0"
-                                                       VerticalAlignment="Center"
-                                                       FontSize="11"
-                                                       Foreground="#666666"
-                                                       Text="{Binding CountText}" />
-                                            <TextBlock Grid.Column="3"
-                                                       VerticalAlignment="Center"
-                                                       HorizontalAlignment="Right"
-                                                       Foreground="#222222"
-                                                       Text="{Binding SizeText}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
+                                <ItemsControl x:Name="CacheCategoriesItemsControl"
+                                              Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="64" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,6,0"
+                                                          IsChecked="{Binding IsSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          Click="CacheCategoryCheckBox_Click" />
+                                                <controls:MarqueeText Grid.Column="1"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="#111111"
+                                                           Text="{Binding DisplayName}" />
+                                                <TextBlock Grid.Column="2"
+                                                           Margin="8,0,8,0"
+                                                           VerticalAlignment="Center"
+                                                           FontSize="11"
+                                                           Foreground="#666666"
+                                                           Text="{Binding CountText}" />
+                                                <TextBlock Grid.Column="3"
+                                                           VerticalAlignment="Center"
+                                                           HorizontalAlignment="Right"
+                                                           Foreground="#222222"
+                                                           Text="{Binding SizeText}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <controls:LoadingMessage x:Name="CacheBusy" Text="{loc:Translate CheckingCache}" />
+                        </Grid>
                     </Border>
 
                     <Grid Margin="0,8,0,0">

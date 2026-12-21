@@ -46,9 +46,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         IconImageSource.LoadSiteImage("Resources/Images/cd_thing.png");
     private static readonly TimeSpan LookupRetryCooldown = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ArtistPhotoRetryCooldown = TimeSpan.FromMinutes(2);
-    private const int InformationTransitionDurationMilliseconds = 340;
+    private const int InformationTransitionDurationMilliseconds = 360;
     internal const int InformationShellFadeDurationMilliseconds = 240;
-    internal const int InformationEntranceShellDelayMilliseconds = 45;
     private const int MaxArtistPhotoCacheEntries = 24;
     private const long MaxArtistPhotoCachePixels = 16_000_000;
     private const int MaxArtistGalleryCacheEntries = 12;
@@ -169,7 +168,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         AttachGlobeService(globeConnectionService);
     }
 
-    internal void Activate(MediaSnapshot snapshot, MusicInfoPage page, Rect artworkOrigin, Action completed)
+    internal void Activate(MediaSnapshot snapshot, MusicInfoPage page, Rect artworkOrigin, Rect? glassOrigin, Action completed)
     {
         if (_musicBrainzService is null)
         {
@@ -183,7 +182,7 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _isActive = true;
         ShowArtworkHero(snapshot.CoverArt);
         UpdateLayout();
-        PlayEntranceAnimation(artworkOrigin, completed);
+        PlayEntranceAnimation(artworkOrigin, glassOrigin, completed);
         if (_isLoaded)
         {
             _ = _trackInfo is null ? LoadTrackAsync() : EnsureSelectedPageLoadedAsync();
@@ -253,6 +252,8 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         HideArtistPictureLoading(immediately: true);
         _isHeroTransitioning = false;
         _animationGeneration++;
+        InfoShell.RenderTransform = Transform.Identity;
+        InfoDetails.Clip = null;
         HeroArtworkFrame.RenderTransform = Transform.Identity;
         HeroArtworkFrame.BeginAnimation(OpacityProperty, null);
         ArtistTransitionCover.BeginAnimation(OpacityProperty, null);
@@ -265,11 +266,13 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistEnrichmentInFlightId = string.Empty;
     }
 
-    internal void PlayExitAnimation(Rect? artworkTarget, BitmapSource? compactArtwork, Action completed)
+    internal void PlayExitAnimation(Rect? artworkTarget, Rect? glassTarget, BitmapSource? compactArtwork, Action completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
         var generation = ++_animationGeneration;
-        var leavingArtist = !_isHeroTransitioning && InfoTabs.SelectedItem == ArtistTab && compactArtwork is not null;
+        var duration = ExitDuration(glassTarget);
+        var leavingArtist = InfoTabs.SelectedItem == ArtistTab && compactArtwork is not null
+            && (!_isHeroTransitioning || ArtistTransitionCover.Source is not null);
         _isHeroTransitioning = true;
         if (leavingArtist)
         {
@@ -281,10 +284,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
             ShowArtworkHero(compactArtwork);
         }
         UpdateLayout();
-        PlayerMotion.Fade(InfoShell, 0, InformationShellFadeDurationMilliseconds);
+        AnimateSheet(glassTarget, opening: false, duration);
         // Keep the cover opaque over the transparent shell handoff.
-        PlayerMotion.Move(HeroArtworkFrame, this,
-            artworkTarget.HasValue ? InformationTransitionDurationMilliseconds : InformationShellFadeDurationMilliseconds,
+        PlayerMotion.Move(HeroArtworkFrame, this, duration,
             to: artworkTarget ?? PlayerMotion.Bounds(HeroArtworkFrame, this), completed: () =>
             {
                 if (generation == _animationGeneration) completed();
@@ -301,23 +303,71 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         }
     }
 
-    private void PlayEntranceAnimation(Rect artworkOrigin, Action completed)
+    private int ExitDuration(Rect? glassTarget)
+    {
+        if (glassTarget is not { } target) return InformationShellFadeDurationMilliseconds;
+        if (!_isHeroTransitioning) return InformationTransitionDurationMilliseconds;
+
+        // Escape during entry should take less time when the sheet has only
+        // just begun to open. Measure both corners to include size changes.
+        static double Distance(Rect a, Rect b) =>
+            (a.TopLeft - b.TopLeft).Length + (a.BottomRight - b.BottomRight).Length;
+        var full = Distance(PlayerMotion.Bounds(SheetLayout, this), target);
+        var remaining = Distance(PlayerMotion.Bounds(InfoShell, this), target);
+        var fraction = Math.Clamp(remaining / Math.Max(1, full), 0, 1);
+        return (int)Math.Round(InformationTransitionDurationMilliseconds * (0.5 + 0.5 * fraction));
+    }
+
+    private void AnimateSheet(Rect? playerGlass, bool opening, int duration)
+    {
+        // The glass and the cover travel on the same clock. Reveal the
+        // details through the moving edge at their final size and location.
+        // Fullscreen already delivers the cover to the hero slot.
+        if (playerGlass is { } glass)
+        {
+            PlayerMotion.Move(InfoShell, this, duration,
+                from: opening ? glass : null, to: opening ? null : glass);
+            InfoDetails.Clip = new RectangleGeometry(new Rect(InfoShell.RenderSize), 9, 9)
+            {
+                Transform = InfoShell.RenderTransform
+            };
+        }
+
+        if (opening)
+        {
+            PlayerMotion.Fade(InfoShell, 1, playerGlass.HasValue ? 110 : 175, from: 0);
+            var generation = _animationGeneration;
+            PlayerMotion.Fade(InfoDetails, 1, 135, delay: playerGlass.HasValue ? 105 : 45, from: 0,
+                completed: () =>
+                {
+                    // Blend the portrait into the moving frame during the
+                    // final stretch, while the album cover still fills it.
+                    if (generation != _animationGeneration || !_isHeroTransitioning ||
+                        InfoTabs.SelectedItem != ArtistTab || _snapshot.CoverArt is not { } cover) return;
+                    ArtistTransitionCover.Source = cover;
+                    UpdateHeroForSelectedPage(preparingArtist: true);
+                    PlayerMotion.Fade(ArtistTransitionCover, 0, 125, from: 1,
+                        completed: () => ArtistTransitionCover.Source = null);
+                });
+        }
+        else
+        {
+            PlayerMotion.Fade(InfoDetails, 0, 115);
+            PlayerMotion.Fade(InfoShell, 0, 145, delay: duration - 145);
+        }
+    }
+
+    private void PlayEntranceAnimation(Rect artworkOrigin, Rect? glassOrigin, Action completed)
     {
         var generation = ++_animationGeneration;
         HeroArtworkFrame.Opacity = 1;
-        PlayerMotion.Fade(InfoShell, 1, InformationShellFadeDurationMilliseconds,
-            delay: InformationEntranceShellDelayMilliseconds, from: 0);
+        AnimateSheet(glassOrigin, opening: true, InformationTransitionDurationMilliseconds);
         PlayerMotion.Move(HeroArtworkFrame, this, InformationTransitionDurationMilliseconds,
             from: artworkOrigin, completed: () =>
             {
                 if (generation != _animationGeneration || !_isActive) return;
                 _isHeroTransitioning = false;
-                if (InfoTabs.SelectedItem == ArtistTab && _snapshot.CoverArt is { } cover)
-                {
-                    ArtistTransitionCover.Source = cover;
-                    PlayerMotion.Fade(ArtistTransitionCover, 0, 155, from: 1,
-                        completed: () => ArtistTransitionCover.Source = null);
-                }
+                InfoDetails.Clip = null;
                 UpdateHeroForSelectedPage();
                 completed();
             });
@@ -1970,9 +2020,9 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         UpdateHeaderFromSnapshot(_snapshot);
     }
 
-    private void UpdateHeroForSelectedPage()
+    private void UpdateHeroForSelectedPage(bool preparingArtist = false)
     {
-        if (_isHeroTransitioning)
+        if (_isHeroTransitioning && !preparingArtist)
         {
             return;
         }

@@ -97,13 +97,10 @@ public partial class DownloadWindow : Window
         var token = loading.Token;
         var selected = Math.Clamp(Results.SelectedIndex, 0, Math.Max(0, _count - 1));
         Results.ItemsSource = null;
-        Busy.Visibility = Visibility.Visible;
         try
         {
-            var buffer = Task.Delay(350, token);
-            var rows = await Task.WhenAll(Matches.Take(_count).Select(async video =>
-                new DownloadRow(video, await _search.ThumbnailAsync(video.Id, token))));
-            await buffer;
+            var rows = await Busy.ShowWhileAsync(() => Task.WhenAll(Matches.Take(_count).Select(async video =>
+                new DownloadRow(video, await _search.ThumbnailAsync(video.Id, token)))), token);
             token.ThrowIfCancellationRequested();
             Results.ItemsSource = rows;
             if (rows.Length > 0)
@@ -115,11 +112,7 @@ public partial class DownloadWindow : Window
         catch (OperationCanceledException) { }
         finally
         {
-            if (_loading == loading)
-            {
-                _loading = null;
-                Busy.Visibility = Visibility.Collapsed;
-            }
+            if (_loading == loading) _loading = null;
         }
     }
 

@@ -25,6 +25,7 @@ public partial class BurningWindow
     {
         public BurnTrackDraft Track => track;
         public int Number => int.Parse(track.TrackNumber);
+        public string SourcePath => track.SourcePath;
         public string FileName => Path.GetFileName(track.SourcePath);
         public string Title => track.Title.Length == 0 ? Path.GetFileNameWithoutExtension(track.SourcePath) : track.Title;
         public BitmapSource Cover => track.CoverArtwork?.Preview ?? placeholder;

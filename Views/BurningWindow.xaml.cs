@@ -361,17 +361,8 @@ public partial class BurningWindow : GlassToolWindow
             return;
         }
 
-        var dialog = new OpenFileDialog
-        {
-            Title = isDiscArtwork ? Loc.Get("ChooseCDArtwork") : Loc.Get("ChooseCoverArtwork"),
-            CheckFileExists = true,
-            Multiselect = false,
-            Filter = Loc.Get("ImageFiles") + "|*.png;*.jpg;*.jpeg;*.jfif;*.bmp;*.gif;*.tif;*.tiff;*.webp|" + Loc.Get("AllFiles") + "|*.*"
-        };
-        if (dialog.ShowDialog(this) != true)
-        {
-            return;
-        }
+        var path = ArtworkPicker.Choose(this, isDiscArtwork);
+        if (path == null) return;
 
         BeginOperation();
         var cancellationToken = _operationCts!.Token;
@@ -379,7 +370,7 @@ public partial class BurningWindow : GlassToolWindow
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            var artwork = await _artworkLoader.LoadFileAsync(dialog.FileName, cancellationToken);
+            var artwork = await ArtworkPicker.LoadAsync(_artworkLoader, path, cancellationToken, isDiscArtwork);
             if (isDiscArtwork)
             {
                 _draft.DiscArtwork = artwork;
@@ -387,7 +378,7 @@ public partial class BurningWindow : GlassToolWindow
             }
             else
             {
-                _draft.CoverArtwork = await Task.Run(() => ImageArtworkLoader.CropCover(artwork), cancellationToken);
+                _draft.CoverArtwork = artwork;
                 _coverArtworkHash = HashArtwork(_draft.CoverArtwork);
             }
 

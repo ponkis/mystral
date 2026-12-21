@@ -26,6 +26,10 @@
         <param name="Local" value="results.htm">
     </OBJECT>
     <LI> <OBJECT type="text/sitemap">
+        <param name="Name" value="Library management">
+        <param name="Local" value="results.htm">
+    </OBJECT>
+    <LI> <OBJECT type="text/sitemap">
         <param name="Name" value="Lyrics">
         <param name="Local" value="tags.htm">
     </OBJECT>

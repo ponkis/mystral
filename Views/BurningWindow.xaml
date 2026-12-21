@@ -27,6 +27,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml" />
+                <ResourceDictionary Source="TrackTable.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
             <DropShadowEffect x:Key="CardShadow"
@@ -328,69 +329,22 @@
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
-                                <DataGrid x:Name="TrackList" AutomationProperties.Name="{loc:Translate CDTracks}" AutoGenerateColumns="False"
-                                          IsReadOnly="True" IsSynchronizedWithCurrentItem="False" HeadersVisibility="Column"
-                                          SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="TrackList_SelectionChanged"
-                                          Sorting="TrackList_Sorting" CanUserResizeRows="False" CanUserReorderColumns="True"
-                                          Background="White" Foreground="#122538" BorderThickness="0" RowHeight="24"
-                                          ColumnHeaderHeight="26" GridLinesVisibility="Vertical" VerticalGridLinesBrush="#DFEAF5">
+                                <DataGrid x:Name="TrackList" AutomationProperties.Name="{loc:Translate CDTracks}"
+                                          Style="{StaticResource TrackTable}" SelectionChanged="TrackList_SelectionChanged"
+                                          Sorting="TrackList_Sorting">
                                     <DataGrid.Resources>
                                         <ContextMenu x:Key="TrackHeaderMenu" Opened="TrackHeaderMenu_Opened" />
-                                        <Style x:Key="TrackText" TargetType="controls:MarqueeText">
-                                            <Setter Property="Margin" Value="6,0" />
-                                            <Setter Property="VerticalAlignment" Value="Center" />
-                                            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
-                                        </Style>
-                                        <Style x:Key="TrackValue" TargetType="controls:MarqueeText" BasedOn="{StaticResource TrackText}">
-                                            <Setter Property="TextAlignment" Value="Right" />
-                                        </Style>
                                     </DataGrid.Resources>
                                     <DataGrid.ColumnHeaderStyle>
-                                        <Style TargetType="DataGridColumnHeader">
-                                            <Setter Property="Padding" Value="6,0" />
-                                            <Setter Property="Foreground" Value="#214C78" />
+                                        <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource TrackHeader}">
                                             <Setter Property="ContextMenu" Value="{StaticResource TrackHeaderMenu}" />
                                         </Style>
                                     </DataGrid.ColumnHeaderStyle>
-                                    <DataGrid.RowStyle>
-                                        <Style TargetType="DataGridRow">
-                                            <Setter Property="Background" Value="White" />
-                                            <Style.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="#EFF7FF" />
-                                                </Trigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter Property="Background" Value="#D6ECFF" />
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </DataGrid.RowStyle>
-                                    <DataGrid.CellStyle>
-                                        <Style TargetType="DataGridCell">
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="Foreground" Value="#122538" />
-                                            <Setter Property="BorderBrush" Value="Transparent" />
-                                            <Style.Triggers>
-                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                                    <Setter Property="BorderBrush" Value="#77A9D7" />
-                                                </Trigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </DataGrid.CellStyle>
                                     <DataGrid.Columns>
                                         <controls:MarqueeTextColumn x:Name="NumberColumn" Header="#" Width="40" MinWidth="36"
                                                             Binding="{Binding Number}" ElementStyle="{StaticResource TrackValue}" />
-                                        <DataGridTemplateColumn x:Name="TitleColumn" Header="{loc:Translate Title}" SortMemberPath="Title" Width="2*" MinWidth="120">
-                                            <DataGridTemplateColumn.CellTemplate>
-                                                <DataTemplate>
-                                                    <DockPanel ToolTip="{Binding Track.SourcePath}" Margin="5,0">
-                                                        <Image Source="{Binding Cover}" Width="18" Height="18" Margin="0,0,5,0"
-                                                               Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                        <controls:MarqueeText Text="{Binding Title}" VerticalAlignment="Center" />
-                                                    </DockPanel>
-                                                </DataTemplate>
-                                            </DataGridTemplateColumn.CellTemplate>
-                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn x:Name="TitleColumn" Header="{loc:Translate Title}" SortMemberPath="Title" Width="2*" MinWidth="120"
+                                                                CellTemplate="{StaticResource TrackTitleCell}" />
                                         <controls:MarqueeTextColumn Header="{loc:Translate Artist}" Width="*" MinWidth="85" Binding="{Binding Track.Artist}"
                                                             ElementStyle="{StaticResource TrackText}" />
                                         <controls:MarqueeTextColumn Header="{loc:Translate Album}" Width="*" MinWidth="85" Binding="{Binding Track.Album}"
