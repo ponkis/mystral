@@ -49,7 +49,6 @@ public partial class MusicInfoPanel : UserControl, IDisposable
     private const int InformationTransitionDurationMilliseconds = 340;
     internal const int InformationShellFadeDurationMilliseconds = 240;
     internal const int InformationEntranceShellDelayMilliseconds = 45;
-    internal Transform SheetMotion => InfoShellSlide;
     private const int MaxArtistPhotoCacheEntries = 24;
     private const long MaxArtistPhotoCachePixels = 16_000_000;
     private const int MaxArtistGalleryCacheEntries = 12;
@@ -255,8 +254,10 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _isHeroTransitioning = false;
         _animationGeneration++;
         HeroArtworkFrame.RenderTransform = Transform.Identity;
-        InfoShellSlide.BeginAnimation(TranslateTransform.YProperty, null);
-        InfoShellSlide.Y = 0;
+        HeroArtworkFrame.BeginAnimation(OpacityProperty, null);
+        ArtistTransitionCover.BeginAnimation(OpacityProperty, null);
+        ArtistTransitionCover.Opacity = 0;
+        ArtistTransitionCover.Source = null;
         CancelLookups();
         _trackLookupInFlightKey = string.Empty;
         _artistLookupInFlightId = string.Empty;
@@ -264,19 +265,27 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         _artistEnrichmentInFlightId = string.Empty;
     }
 
-    internal void PlayExitAnimation(Rect artworkTarget, BitmapSource? compactArtwork, Action completed)
+    internal void PlayExitAnimation(Rect? artworkTarget, BitmapSource? compactArtwork, Action completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
         var generation = ++_animationGeneration;
+        var leavingArtist = !_isHeroTransitioning && InfoTabs.SelectedItem == ArtistTab && compactArtwork is not null;
         _isHeroTransitioning = true;
-        ShowArtworkHero(compactArtwork);
+        if (leavingArtist)
+        {
+            ArtistTransitionCover.Source = compactArtwork;
+            PlayerMotion.Fade(ArtistTransitionCover, 1, 145);
+        }
+        else
+        {
+            ShowArtworkHero(compactArtwork);
+        }
         UpdateLayout();
         PlayerMotion.Fade(InfoShell, 0, InformationShellFadeDurationMilliseconds);
-        InfoShellSlide.BeginAnimation(TranslateTransform.YProperty,
-            PlayerMotion.Tween(InfoShellSlide.Y, -14, InformationShellFadeDurationMilliseconds));
         // Keep the cover opaque over the transparent shell handoff.
-        PlayerMotion.Move(HeroArtworkFrame, this, InformationTransitionDurationMilliseconds,
-            to: artworkTarget, completed: () =>
+        PlayerMotion.Move(HeroArtworkFrame, this,
+            artworkTarget.HasValue ? InformationTransitionDurationMilliseconds : InformationShellFadeDurationMilliseconds,
+            to: artworkTarget ?? PlayerMotion.Bounds(HeroArtworkFrame, this), completed: () =>
             {
                 if (generation == _animationGeneration) completed();
             });
@@ -298,13 +307,17 @@ public partial class MusicInfoPanel : UserControl, IDisposable
         HeroArtworkFrame.Opacity = 1;
         PlayerMotion.Fade(InfoShell, 1, InformationShellFadeDurationMilliseconds,
             delay: InformationEntranceShellDelayMilliseconds, from: 0);
-        InfoShellSlide.BeginAnimation(TranslateTransform.YProperty,
-            PlayerMotion.Tween(-14, 0, InformationTransitionDurationMilliseconds));
         PlayerMotion.Move(HeroArtworkFrame, this, InformationTransitionDurationMilliseconds,
             from: artworkOrigin, completed: () =>
             {
                 if (generation != _animationGeneration || !_isActive) return;
                 _isHeroTransitioning = false;
+                if (InfoTabs.SelectedItem == ArtistTab && _snapshot.CoverArt is { } cover)
+                {
+                    ArtistTransitionCover.Source = cover;
+                    PlayerMotion.Fade(ArtistTransitionCover, 0, 155, from: 1,
+                        completed: () => ArtistTransitionCover.Source = null);
+                }
                 UpdateHeroForSelectedPage();
                 completed();
             });

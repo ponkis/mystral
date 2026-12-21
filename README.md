@@ -329,9 +329,12 @@ leaves song metadata, lyrics and provider content in their original language.
 
 While a track is playing, open `More` and choose `Track information`, `Artist
 information`, or `Album information`. The player unfolds into an attached Aero
-information surface. The cover moves into the large artwork tile as the sheet,
-window controls and timeline slide into place together. When you close the
-sheet, the cover returns to the player. The existing playback pill stays in its
+information surface. The sheet, title strip, and timeline fade in place
+as the cover moves from the compact card into the large artwork tile.
+On the Artist page, the cover fades into the portrait or initials. When you close the sheet, the glass and track details
+return around the moving cover. You can also move directly between fullscreen
+and Music Information while keeping your fullscreen lyrics setting.
+The existing playback pill stays in its
 upper-right position, while the playback timeline moves into
 the open space directly beneath the details without a surrounding panel,
 divider, or a large empty footer. Equal 12-DIP spacing separates the timeline
@@ -555,6 +558,7 @@ dotnet restore .\tests\Mystral.Tests\Mystral.Tests.csproj --source "$env:USERPRO
 
 The test suite covers the vital headless app logic:
 
+- artwork pixels during window resizes at 100% and 150% scaling, mid-animation reversals, and Music Information transitions with either control layout
 - language preferences, bundled translations, formatting placeholders, playback tooltips, personal overrides and English fallback
 - LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
@@ -609,7 +613,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.2.4</VersionPrefix>
+<VersionPrefix>4.2.5</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

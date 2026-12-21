@@ -53,6 +53,8 @@ internal static class Program
             ("Globe music info and ratings support artist, album, and track with per-entity restrictions", GlobeConnectionServiceTests.FetchesMusicInfoAndRatesArtistAlbumAndTrack),
             ("player resize preserves the outgoing layout and cover position across intermediate frames", PlayerMotionTests.HoldsLayoutDuringResize),
             ("player motion starts at the rendered cover and reverses without resizing layout", PlayerMotionTests.ReversesInPlace),
+            ("resize bitmap preserves artwork on screen when growing or cropping a window", PlayerMotionTests.ResizesWithArtwork),
+            ("information leaves the thumbnail and compact glass aligned at either rail width", PlayerMotionTests.AlignsInformationCard),
             ("regular lyrics layout anchors the shared card and fits the work area", PlaybackPillTests.RegularLyricsLayout),
             ("lyrics glow and highlight extend past both text edges in every player view", PlaybackPillTests.LyricsGlow),
             ("playback pill centers transport and reflects available media commands", PlaybackPillTests.RendersSessionStateAndCentersTransport),
@@ -2559,6 +2561,60 @@ static class PlayerMotionTests
         Check.Equal(new System.Windows.Size(352, 352), surface.RenderSize);
         Check.True(ReferenceEquals(slide, surface.RenderTransform));
         Check.Equal(new System.Windows.Rect(144, 144, 64, 64), PlayerMotion.Bounds(cover, host));
+    }
+
+    public static void ResizesWithArtwork()
+    {
+        // Offset the cover within a card and place the window on a monitor
+        // left of the primary. Verify the pixels supplied for the native
+        // resize, independently of where WPF arranges the following frame.
+        var window = new Wpf.Canvas();
+        var cover = new Wpf.Border { Background = Brushes.Red, Width = 64, Height = 64 };
+        window.Children.Add(cover);
+        var compact = new System.Windows.Rect(-480, 300, 352, 172);
+        var fullscreen = new System.Windows.Rect(-1920, 0, 1920, 1080);
+        foreach (var scale in new[] { 1.0, 1.5 })
+        foreach (var (from, to) in new[] { (compact, fullscreen), (fullscreen, compact) })
+        {
+            Wpf.Canvas.SetLeft(cover, compact.Left - from.Left + 16);
+            Wpf.Canvas.SetTop(cover, compact.Top - from.Top + 38);
+            window.Measure(from.Size);
+            window.Arrange(new System.Windows.Rect(from.Size));
+            var origin = new System.Windows.Point(from.Left * scale, from.Top * scale);
+            var frame = PlayerWindowFrame.Capture(window, origin, to, new System.Windows.DpiScale(scale, scale), [cover])!;
+            var stride = frame.Pixels.PixelWidth * 4;
+            var pixels = new byte[stride * frame.Pixels.PixelHeight];
+            frame.Pixels.CopyPixels(pixels, stride, 0);
+            var x = (int)((compact.Left + 16 - to.Left) * scale) - frame.Offset.X;
+            var y = (int)((compact.Top + 38 - to.Top) * scale) - frame.Offset.Y;
+            var side = (int)(64 * scale);
+            byte Alpha(int dx, int dy) => pixels[(y + dy) * stride + (x + dx) * 4 + 3];
+            Check.Equal((byte)255, Alpha(0, 0));
+            Check.Equal((byte)255, Alpha(side - 1, side - 1));
+            Check.Equal((byte)0, Alpha(-1, 0));
+            Check.Equal((byte)0, Alpha(0, side));
+        }
+    }
+
+    public static void AlignsInformationCard()
+    {
+        foreach (var side in new[] { false, true })
+        foreach (var scale in new[] { 1.0, 0.75, 0.6 })
+        {
+            var card = new System.Windows.Rect(side ? 34 : 0, side ? 0 : 25, 352, 90);
+            var thumbnail = new System.Windows.Rect(card.X + 15, card.Y + 13, 66, 66);
+            var target = new System.Windows.Rect(371, 48, 66, 66);
+            target.Scale(1 / scale, 1 / scale);
+            var transform = PlayerMotion.AlignFrame(thumbnail, target);
+            var frame = transform.TransformBounds(thumbnail);
+            var glass = transform.TransformBounds(card);
+            frame.Scale(scale, scale);
+            glass.Scale(scale, scale);
+            Check.True((frame.TopLeft - new System.Windows.Point(371, 48)).Length < 0.001);
+            Check.True((frame.BottomRight - new System.Windows.Point(437, 114)).Length < 0.001);
+            Check.True((glass.TopLeft - new System.Windows.Point(356, 35)).Length < 0.001);
+            Check.True((glass.BottomRight - new System.Windows.Point(708, 125)).Length < 0.001);
+        }
     }
 
     public static void ReversesInPlace()

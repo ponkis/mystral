@@ -202,9 +202,6 @@
             <Border.Background>
                 <SolidColorBrush x:Name="InfoShellBaseBrush" Color="#20232B30" />
             </Border.Background>
-            <Border.RenderTransform>
-                <TranslateTransform x:Name="InfoShellSlide" />
-            </Border.RenderTransform>
             <Grid x:Name="InfoShellSurface"
                   ClipToBounds="True"
                   SizeChanged="RoundedSurface_SizeChanged">
@@ -646,6 +643,13 @@
                            RenderOptions.BitmapScalingMode="HighQuality" />
                 </Grid>
 
+                <!-- Keep the moving cover above the portrait or initials while
+                     the Artist page hands the frame back to the player. -->
+                <Image x:Name="ArtistTransitionCover"
+                       IsHitTestVisible="False"
+                       Stretch="UniformToFill"
+                       Opacity="0"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
                 <Rectangle Height="62"
                            VerticalAlignment="Top"
                            Opacity="0.36"

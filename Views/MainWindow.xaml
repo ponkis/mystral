@@ -679,7 +679,8 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0"
+                    <Border x:Name="AlbumArtFrame"
+                            Grid.Column="0"
                             Width="66"
                             Height="66"
                             CornerRadius="5"
