@@ -190,6 +190,13 @@ internal static class DownloadTests
         editor.EditorTabs.DataContext = preview;
         Check.Equal(2, editor.EditorTabs.Items.Count);
         editor.Close();
+        var item = DownloadLibrary.Read(new FileInfo(path));
+        var batch = new LibraryEditor(item, metadata, false, [item, item]);
+        Check.Equal(Visibility.Collapsed, batch.LyricsTab.Visibility);
+        Check.Equal(Visibility.Collapsed, batch.TitleField.Visibility);
+        Check.Equal(Visibility.Visible, batch.AlbumArtistField.Visibility);
+        Check.True(batch.SaveButton.IsEnabled && !batch.RemoveCover.IsEnabled);
+        batch.Close();
         Check.Throws<IOException>(() => metadata.FetchMetadataAsync(Track with { Album = "River" }, path, DateTime.MinValue, default).GetAwaiter().GetResult());
 
         DownloadOutcome? reported = null;
@@ -252,23 +259,64 @@ internal static class DownloadTests
         Check.Throws<IOException>(() => tags.ReplaceAsync(draft, edited.SavedAt, default).GetAwaiter().GetResult());
         Check.Equal(1, folder.GetFiles().Length);
 
+        var image = Path.Combine(temp.Path, "new.png");
+        File.WriteAllBytes(image, Samples.Png(4, 2, Enumerable.Repeat((byte)255, 32).ToArray()));
+        var cover = ArtworkPicker.LoadAsync(new ImageArtworkLoader(), image, default).GetAwaiter().GetResult();
+        Check.Equal(2, cover.Preview.PixelWidth);
+        Check.Equal(2, cover.Preview.PixelHeight);
+        var overrides = new BurnTrackDraft
+        {
+            SourcePath = "", Album = "New album", Year = "2025", Artist = "  ",
+            Title = "Never shared", TrackNumber = "15", CoverArtwork = cover, CoverArtworkChanged = true
+        };
+        foreach (var entry in DownloadLibrary.Scan(settings, default).Tracks)
+        {
+            var original = tags.ReadAsync(entry.SourcePath).GetAwaiter().GetResult();
+            var updated = original.Copy();
+            Check.True(DownloadLibrary.ApplySharedEdits(updated, overrides));
+            tags.ReplaceAsync(updated, entry.SavedAt, default).GetAwaiter().GetResult();
+            var reread = tags.ReadAsync(entry.SourcePath).GetAwaiter().GetResult();
+            Check.Equal(original.Title, reread.Title);
+            Check.Equal(original.TrackNumber, reread.TrackNumber);
+            Check.Equal(original.Artist, reread.Artist);
+            Check.Equal(original.UnsynchronizedLyrics, reread.UnsynchronizedLyrics);
+            Check.Equal("2025", reread.Year);
+            Check.NotNull(reread.CoverArtwork);
+            Check.NotNull(DownloadLibrary.Read(new FileInfo(entry.SourcePath)).Cover);
+            reread.CoverArtwork = null;
+            reread.CoverArtworkChanged = true;
+            tags.ReplaceAsync(reread, File.GetLastWriteTimeUtc(entry.SourcePath), default).GetAwaiter().GetResult();
+            Check.Null(tags.ReadAsync(entry.SourcePath).GetAwaiter().GetResult().CoverArtwork);
+        }
+
         var panel = new LibraryPanel();
         var frame = new System.Windows.Threading.DispatcherFrame();
         Task? load = null;
+        bool showedWheel = false;
         panel.Dispatcher.InvokeAsync(async () =>
         {
             load = panel.LoadFolderAsync(settings);
+            showedWheel = panel.Busy.Visibility == Visibility.Visible;
             try { await load; }
             finally { frame.Continue = false; }
         });
         System.Windows.Threading.Dispatcher.PushFrame(frame);
         load!.GetAwaiter().GetResult();
+        Check.True(showedWheel);
+        Check.Equal(Visibility.Collapsed, panel.Busy.Visibility);
         panel.Measure(new Size(432, 310));
         panel.Arrange(new Rect(0, 0, 432, 310));
         panel.UpdateLayout();
         Check.Equal(2, panel.Tracks.Items.Count);
         Check.True(panel.Tracks.IsReadOnly && !panel.Actions.IsEnabled);
-        panel.SearchBox.Text = "New album";
+        Check.Equal(System.Windows.Controls.DataGridSelectionMode.Extended, panel.Tracks.SelectionMode);
+        panel.Tracks.SelectAll();
+        Check.Equal(2, panel.Tracks.SelectedItems.Count);
+        Check.True(panel.Actions.IsEnabled && !panel.RevealButton.IsEnabled);
+        Check.Equal(Loc.Get("Selected", 2), panel.PathText.Text);
+        panel.SearchBox.Text = "Edited";
+        Check.Equal(1, panel.Tracks.SelectedItems.Count);
+        Check.True(panel.RevealButton.IsEnabled);
         Check.Equal(1, panel.Tracks.Items.Count);
         panel.Tracks.SelectedIndex = 0;
         Check.True(panel.Actions.IsEnabled);

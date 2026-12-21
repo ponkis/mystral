@@ -4,15 +4,20 @@
         xmlns:loc="clr-namespace:Mystral"
         xmlns:controls="clr-namespace:Mystral.Controls"
         Title="{loc:Translate LibraryEdit}" WindowStartupLocation="CenterOwner"
-        ResizeMode="NoResize" ShowInTaskbar="False" Width="464" SizeToContent="Height"
+        ResizeMode="NoResize" ShowInTaskbar="False" Width="540" SizeToContent="Height"
         Background="#F0F0F0" FontFamily="Segoe UI" UseLayoutRounding="True">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/PresentationFramework.Aero;component/themes/Aero.NormalColor.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BitmapImage x:Key="UnknownCover" UriSource="pack://siteoforigin:,,,/Resources/Images/unknown.png" DecodePixelWidth="344" />
+            <Style x:Key="TagLabel" TargetType="TextBlock">
+                <Setter Property="Margin" Value="0,0,0,3" />
+            </Style>
             <Style TargetType="TextBox">
                 <Setter Property="Padding" Value="3,2" />
+                <Setter Property="MinHeight" Value="24" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
             </Style>
         </ResourceDictionary>
@@ -20,42 +25,93 @@
     <StackPanel Margin="12">
         <controls:MarqueeText x:Name="FilePath" Margin="0,0,0,10" Foreground="#555555"
                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
-        <TabControl x:Name="EditorTabs" Height="265" IsEnabled="False">
+        <TabControl x:Name="EditorTabs" Height="286" IsEnabled="False">
             <TabItem Header="{loc:Translate Details}">
-                <Grid Margin="9">
+                <Grid Margin="10">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="114" />
+                        <ColumnDefinition Width="172" />
+                        <ColumnDefinition Width="14" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Margin="0,0,12,0">
-                        <Border Background="#EFF7FF" BorderBrush="#B6C8DA" BorderThickness="1" Height="102">
-                            <Image Source="{Binding CoverArtwork.Preview}" Stretch="Uniform"
-                                   AutomationProperties.Name="{loc:Translate CoverArtwork}" />
-                        </Border>
-                        <TextBlock Text="{loc:Translate Year}" Margin="0,8,0,3" />
-                        <TextBox Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=Year}" MaxLength="4" AutomationProperties.Name="{loc:Translate Year}" />
-                        <TextBlock Text="{loc:Translate TrackNumber}" Margin="0,6,0,3" />
-                        <DockPanel>
-                            <TextBox Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=TrackNumber}" Width="43" MaxLength="4"
-                                     AutomationProperties.Name="{loc:Translate TrackNumber}" />
-                            <TextBlock Text="/" Margin="5,0" VerticalAlignment="Center" />
-                            <TextBox Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=TrackTotal}" MaxLength="4"
-                                     AutomationProperties.Name="{loc:Translate TrackCount}" />
-                        </DockPanel>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="{loc:Translate Title}" Margin="0,0,0,3" />
-                        <TextBox x:Name="TitleBox" Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=Title}" AutomationProperties.Name="{loc:Translate Title}" />
-                        <TextBlock Text="{loc:Translate Artist}" Margin="0,9,0,3" />
-                        <TextBox x:Name="ArtistBox" Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=Artist}" AutomationProperties.Name="{loc:Translate Artist}" />
-                        <TextBlock Text="{loc:Translate Album}" Margin="0,9,0,3" />
-                        <TextBox Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=Album}" AutomationProperties.Name="{loc:Translate Album}" />
-                        <TextBlock Text="{loc:Translate Genre}" Margin="0,9,0,3" />
-                        <TextBox Text="{Binding UpdateSourceTrigger=PropertyChanged, Path=Genre}" AutomationProperties.Name="{loc:Translate Genre}" />
-                    </StackPanel>
+                    <Grid Margin="0,0,0,5">
+                        <Grid.RowDefinitions>
+                            <RowDefinition />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Button Padding="0" BorderThickness="0" Background="Transparent" Cursor="Hand"
+                                ToolTip="{loc:Translate ChooseCoverArtwork}" Click="ChooseCover_Click"
+                                AutomationProperties.Name="{loc:Translate ChooseCoverArtwork}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                            <Border BorderBrush="#B6C8DA" BorderThickness="1" Background="#EFF7FF">
+                                <Image Source="{Binding CoverArtwork.Preview, TargetNullValue={StaticResource UnknownCover}, FallbackValue={StaticResource UnknownCover}}"
+                                       Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Border>
+                        </Button>
+                        <Button Grid.Row="1" Height="24" Margin="0,7,0,0" Click="ChooseCover_Click"
+                                Content="{loc:Translate UploadCover}" />
+                        <Button Grid.Row="2" Height="24" Margin="0,6,0,0" Click="RemoveCover_Click"
+                                x:Name="RemoveCover" Content="{loc:Translate DeleteArtwork}" />
+                    </Grid>
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                            <RowDefinition />
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="TitleField">
+                            <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate Title}" />
+                            <TextBox x:Name="TitleBox" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="{loc:Translate Title}" />
+                        </StackPanel>
+                        <StackPanel x:Name="AlbumArtistField" Visibility="Collapsed">
+                            <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate AlbumArtist}" />
+                            <TextBox Text="{Binding AlbumArtist, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="{loc:Translate AlbumArtist}" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1">
+                            <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate Artist}" />
+                            <TextBox x:Name="ArtistBox" Text="{Binding Artist, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="{loc:Translate Artist}" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="2">
+                            <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate Album}" />
+                            <TextBox Text="{Binding Album, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="{loc:Translate Album}" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="3">
+                            <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate Genre}" />
+                            <TextBox Text="{Binding Genre, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="{loc:Translate Genre}" />
+                        </StackPanel>
+                        <Grid Grid.Row="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="62" />
+                                <ColumnDefinition />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="YearField">
+                                <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate Year}" />
+                                <TextBox Text="{Binding Year, UpdateSourceTrigger=PropertyChanged}" MaxLength="4"
+                                         AutomationProperties.Name="{loc:Translate Year}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="8,0,0,0" x:Name="NumberField">
+                                <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate TrackNumber}" />
+                                <TextBox Text="{Binding TrackNumber, UpdateSourceTrigger=PropertyChanged}" MaxLength="4"
+                                         AutomationProperties.Name="{loc:Translate TrackNumber}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Margin="8,0,0,0" x:Name="TotalField">
+                                <TextBlock Style="{StaticResource TagLabel}" Text="{loc:Translate TrackCount}" />
+                                <TextBox Text="{Binding TrackTotal, UpdateSourceTrigger=PropertyChanged}" MaxLength="4"
+                                         AutomationProperties.Name="{loc:Translate TrackCount}" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
                 </Grid>
             </TabItem>
-            <TabItem Header="{loc:Translate Lyrics}">
+            <TabItem x:Name="LyricsTab" Header="{loc:Translate Lyrics}">
                 <Grid Margin="8">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -74,12 +130,14 @@
                 </Grid>
             </TabItem>
         </TabControl>
-        <TextBlock x:Name="Status" Margin="0,8" MinHeight="32" Foreground="#555555" TextWrapping="Wrap" />
+        <controls:OperationStatus x:Name="Status" Margin="0,10" />
         <DockPanel>
             <Button DockPanel.Dock="Right" Content="{loc:Translate Cancel}" MinWidth="76" Height="24"
                     Margin="6,0,0,0" IsCancel="True" x:Name="CancelButton" />
             <Button DockPanel.Dock="Right" x:Name="SaveButton" IsEnabled="False" Content="{loc:Translate Save}"
                     MinWidth="76" Height="24" Click="Save_Click" />
+            <Button x:Name="SkipButton" DockPanel.Dock="Right" Margin="0,0,6,0" MinWidth="68" Height="24"
+                    Content="{loc:Translate LibrarySkip}" Visibility="Collapsed" Click="Skip_Click" />
             <Button x:Name="FetchButton" Content="{loc:Translate FetchSongData}" Padding="10,0" Height="24"
                     HorizontalAlignment="Left" IsEnabled="False" Click="Fetch_Click" />
         </DockPanel>

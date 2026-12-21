@@ -1,6 +1,12 @@
 {
   "Name": "Português (Brasil)",
   "Strings": {
+    "LoadingHistory": "Carregando histórico de reprodução…",
+    "LoadingSources": "Procurando aplicativos de mídia…",
+    "LibraryDeleteMany": "Mover os {0} arquivos de áudio selecionados para a Lixeira?\n\n{1}",
+    "LibraryShared": "Só os campos preenchidos e a nova capa serão aplicados.",
+    "LibrarySkip": "Pular",
+    "LibraryStopped": "Foram processados {0} de {1} arquivos. As alterações salvas foram mantidas.",
     "Library": "Biblioteca",
     "LibrarySearch": "Pesquisar",
     "LibraryEdit": "Editar tags",

@@ -21,6 +21,17 @@
         <Setter Property="Padding" Value="6,0" />
         <Setter Property="Foreground" Value="#214C78" />
     </Style>
+    <Style x:Key="TrackRowStyle" TargetType="DataGridRow">
+        <Setter Property="Background" Value="White" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="#EFF7FF" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="#D6ECFF" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="TrackTable" TargetType="DataGrid">
         <Setter Property="AutoGenerateColumns" Value="False" />
         <Setter Property="IsReadOnly" Value="True" />
@@ -38,21 +49,7 @@
         <Setter Property="ColumnHeaderStyle" Value="{StaticResource TrackHeader}" />
         <Setter Property="GridLinesVisibility" Value="Vertical" />
         <Setter Property="VerticalGridLinesBrush" Value="#DFEAF5" />
-        <Setter Property="RowStyle">
-            <Setter.Value>
-                <Style TargetType="DataGridRow">
-                    <Setter Property="Background" Value="White" />
-                    <Style.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Background" Value="#EFF7FF" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Background" Value="#D6ECFF" />
-                        </Trigger>
-                    </Style.Triggers>
-                </Style>
-            </Setter.Value>
-        </Setter>
+        <Setter Property="RowStyle" Value="{StaticResource TrackRowStyle}" />
         <Setter Property="CellStyle">
             <Setter.Value>
                 <Style TargetType="DataGridCell">

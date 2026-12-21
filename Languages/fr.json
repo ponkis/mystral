@@ -1,6 +1,12 @@
 {
   "Name": "Français",
   "Strings": {
+    "LoadingHistory": "Chargement de l’historique…",
+    "LoadingSources": "Recherche d’applications multimédias…",
+    "LibraryDeleteMany": "Déplacer les {0} fichiers audio sélectionnés vers la corbeille ?\n\n{1}",
+    "LibraryShared": "Seuls les champs remplis et la nouvelle pochette seront appliqués.",
+    "LibrarySkip": "Passer",
+    "LibraryStopped": "Arrêt après le traitement de {0} fichiers sur {1}. Les modifications enregistrées sont conservées.",
     "Library": "Bibliothèque",
     "LibrarySearch": "Rechercher",
     "LibraryEdit": "Modifier les tags",

@@ -219,6 +219,14 @@ from flashing without leaving the old cover behind. Animated covers are
 resolved through the `artwork.m8tec.top` lookup service and stored in Mystral's
 asset cache.
 
+In **Settings → History**, click Title, Artist or Time to sort your plays.
+Right-click a play and choose **Remove** to delete it. To remove several,
+check their boxes and right-click one of them. **Export Full History (CSV)**
+always includes all plays. **Clear History** asks for confirmation.
+
+Library, History, Cache and Sources show the Downloads loading wheel while
+refreshing.
+
 Under `Cache`, Mystral caches downloaded album covers, animated covers, artist
 photos and galleries, lyrics, music information, and profile pictures on disk
 so revisiting tracks, albums, and artists loads faster across sessions. You can
@@ -328,11 +336,12 @@ leaves song metadata, lyrics and provider content in their original language.
 ## Music Information
 
 While a track is playing, open `More` and choose `Track information`, `Artist
-information`, or `Album information`. The player unfolds into an attached Aero
-information surface. The sheet, title strip, and timeline fade in place
-as the cover moves from the compact card into the large artwork tile.
-On the Artist page, the cover fades into the portrait or initials. When you close the sheet, the glass and track details
-return around the moving cover. You can also move directly between fullscreen
+information`, or `Album information`. The player's glass expands into the
+information sheet as the cover moves into the large artwork tile. The
+details appear inside the growing glass while the title strip and timeline
+fade in at their final positions. On the Artist page, the cover blends into
+the portrait or initials as it settles. Closing the sheet folds the glass
+back around the returning cover. You can also move directly between fullscreen
 and Music Information while keeping your fullscreen lyrics setting.
 The existing playback pill stays in its
 upper-right position, while the playback timeline moves into
@@ -453,7 +462,15 @@ one level below it. This includes music you put there yourself. Click
   plain or timed lyrics. **Re-fetch** looks up details, cover art and lyrics
   using the title and artist. Check both tabs, then **Save** to update the
   file in place or **Cancel** to discard the draft. The filename stays the same.
-- **Delete** asks you to confirm the file path and sends the file to the Windows
+- Click the cover or **Upload cover** to choose a picture. Mystral crops it to
+  a square. **Delete artwork** removes the cover when you save.
+- Use **Ctrl+click** or **Shift+click** to select several tracks. **Edit tags**
+  applies only the shared fields you fill in and any cover you choose. **Clear**
+  discards a proposed shared cover. Titles, track numbers and lyrics stay
+  separate. Stopping a batch keeps changes already saved.
+- With several tracks selected, **Re-fetch** opens each result in table order.
+  Save or skip each track, or cancel to stop.
+- **Delete** asks you to confirm the selected files and requests the Windows
   Recycle Bin where available.
 
 ## Burn Editor
@@ -586,7 +603,7 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
-- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library folder scanning, search and in-place tag edits, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
+- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library scanning, loading indicators, multi-selection, shared tags and cover round trips, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
@@ -628,7 +645,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.2.5</VersionPrefix>
+<VersionPrefix>4.2.6</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

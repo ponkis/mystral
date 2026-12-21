@@ -27,7 +27,7 @@ internal static class Program
             ("downloads preserve combined artist and album and reject unrelated releases", DownloadTests.Album),
             ("downloads gate tools, restrict audio and preserve existing files", DownloadTests.Audio),
             ("downloads keep lyrics on release misses and skip Turbo duplicates", DownloadTests.Fetch),
-            ("library scans saved folders, filters tracks and guards in-place edits", DownloadTests.Library),
+            ("library filters selections, applies shared covers and guards in-place edits", DownloadTests.Library),
             ("download windows and pill support lookup without a downloader", DownloadTests.Windows),
             ("LRC parser handles empty, invalid, repeated, and ordered lines", LrcParserTests.ParseCoversImportantCases),
             ("LRC parser splits background vocals and reads enhanced word timing", LrcParserTests.ParseSplitsBackgroundVocalsAndWordTiming),

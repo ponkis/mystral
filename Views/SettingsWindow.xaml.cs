@@ -36,6 +36,7 @@ public partial class SettingsWindow : Window
     private readonly List<CacheCategoryDisplayItem> _cacheCategoryItems = [];
     private AssetCacheStats? _latestCacheStats;
     private int _cacheStatsRefreshGeneration;
+    private int _historyRefreshGeneration;
     private bool _isClearingCache;
     private string _cacheActionFeedback = string.Empty;
     private bool _cacheActionFeedbackIsWarning;
@@ -283,7 +284,7 @@ public partial class SettingsWindow : Window
         TurboMode.IsChecked = settings.Downloads.TurboMode;
         ResultCount.ItemsSource = Enumerable.Range(1, 15);
         ResultCount.SelectedItem = settings.Downloads.ResultCount;
-        DetectIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+        DetectStatus.Show("FFmpeg, Deno");
         FetchDownloadData.IsChecked = settings.Downloads.FetchMetadata;
         PopulateCacheLimitComboBox(settings.Cache.MaxSizeMegabytes);
         UpdateCacheStatusMessage();
@@ -404,7 +405,7 @@ public partial class SettingsWindow : Window
         {
             SettingsTitleText.Text = Loc.Get("PlaybackHistory");
             SettingsHeaderIcon.Source = IconImageSource.LoadBestFitFrame("Resources/history.ico", 16);
-            LoadHistory();
+            _ = LoadHistoryAsync();
         }
         else if (selectedItem == NotificationsCategoryItem)
         {
@@ -874,7 +875,7 @@ public partial class SettingsWindow : Window
         ImageSource[] icons;
         try
         {
-            (discovered, icons) = await Task.Run(() =>
+            (discovered, icons) = await SourcesBusy.ShowWhileAsync(() => Task.Run(() =>
             {
                 var apps = _mediaAppDiscoveryService.DiscoverApps(
                     _mediaSessionService,
@@ -887,7 +888,7 @@ public partial class SettingsWindow : Window
                 }
 
                 return (apps, resolvedIcons);
-            });
+            }));
         }
         catch
         {
@@ -2507,38 +2508,37 @@ public partial class SettingsWindow : Window
             && settings.MediaSource.IsValid;
     }
 
-    private void LoadHistory()
+    private async Task LoadHistoryAsync()
     {
+        var generation = ++_historyRefreshGeneration;
+        ClearHistoryButton.IsEnabled = ExportHistoryButton.IsEnabled = HistoryListView.IsEnabled = false;
         try
         {
-            var records = LocalScrobbleCacheService.Instance.LoadAllRecords();
+            var records = await HistoryBusy.ShowWhileAsync(() =>
+                Task.Run(LocalScrobbleCacheService.Instance.LoadAllRecords));
+            if (_isWindowClosed || generation != _historyRefreshGeneration) return;
             HistoryListView.ItemsSource = records;
-
-            bool hasHistory = records != null && records.Count > 0;
-            ClearHistoryButton.IsEnabled = hasHistory;
-            ExportHistoryButton.IsEnabled = hasHistory;
+            ClearHistoryButton.IsEnabled = ExportHistoryButton.IsEnabled = records.Count > 0;
         }
-        catch
+        finally
         {
-            ClearHistoryButton.IsEnabled = false;
-            ExportHistoryButton.IsEnabled = false;
+            if (!_isWindowClosed && generation == _historyRefreshGeneration) HistoryListView.IsEnabled = true;
         }
     }
 
     private void LocalScrobbleCache_ScrobbleAdded(object? sender, ScrobbleRecord record)
     {
-        Dispatcher.Invoke(() =>
+        // The event is raised under the history file lock. Never block its writer on the UI.
+        Dispatcher.InvokeAsync(() =>
         {
-            if (CategoriesListBox.SelectedItem == HistoryCategoryItem)
-            {
-                LoadHistory();
-            }
+            if (!_isWindowClosed && CategoriesListBox.SelectedItem == HistoryCategoryItem)
+                _ = LoadHistoryAsync();
         });
     }
 
     private void RefreshHistoryButton_Click(object sender, RoutedEventArgs e)
     {
-        LoadHistory();
+        _ = LoadHistoryAsync();
     }
 
     private void ClearHistoryButton_Click(object sender, RoutedEventArgs e)
@@ -2552,7 +2552,7 @@ public partial class SettingsWindow : Window
         {
             if (LocalScrobbleCacheService.Instance.ClearHistory())
             {
-                LoadHistory();
+                _ = LoadHistoryAsync();
                 AppDialogWindow.ShowInformation(
                     this,
                     Loc.Get("HistoryCleared"),
@@ -2590,7 +2590,7 @@ public partial class SettingsWindow : Window
                     if (result == MessageBoxResult.Yes)
                     {
                         LocalScrobbleCacheService.Instance.RemoveRecords(selectedRecords);
-                        LoadHistory();
+                        _ = LoadHistoryAsync();
                     }
                 }
                 else
@@ -2603,7 +2603,7 @@ public partial class SettingsWindow : Window
                     if (result == MessageBoxResult.Yes)
                     {
                         LocalScrobbleCacheService.Instance.RemoveRecord(record);
-                        LoadHistory();
+                        _ = LoadHistoryAsync();
                     }
                 }
             }
@@ -2828,7 +2828,8 @@ public partial class SettingsWindow : Window
         SetCacheStatus(Loc.Get("ClearingCache"), isWarning: false);
         try
         {
-            var result = await _assetCacheService.ClearAsync(selectedCategories);
+            CacheBusy.Text = Loc.Get("ClearingCache");
+            var result = await CacheBusy.ShowWhileAsync(() => _assetCacheService.ClearAsync(selectedCategories));
             if (_isWindowClosed)
             {
                 return;
@@ -2895,6 +2896,7 @@ public partial class SettingsWindow : Window
     private async Task RefreshCacheStatsAsync()
     {
         var generation = ++_cacheStatsRefreshGeneration;
+        CacheBusy.Text = Loc.Get("CheckingCache");
         if (_latestCacheStats is null)
         {
             CacheUsageText.Text = Loc.Get("CheckingCache");
@@ -2903,7 +2905,7 @@ public partial class SettingsWindow : Window
 
         try
         {
-            var stats = await _assetCacheService.GetStatsAsync();
+            var stats = await CacheBusy.ShowWhileAsync(() => _assetCacheService.GetStatsAsync());
             if (_isWindowClosed || generation != _cacheStatsRefreshGeneration)
             {
                 return;

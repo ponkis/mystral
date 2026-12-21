@@ -25,7 +25,7 @@
             <TextBox x:Name="SearchBox" Height="23" VerticalContentAlignment="Center" TextChanged="Search_Changed" />
         </DockPanel>
         <Grid Grid.Row="1">
-            <DataGrid x:Name="Tracks" Style="{StaticResource TrackTable}" BorderThickness="1" BorderBrush="#7F9DB9"
+            <DataGrid x:Name="Tracks" SelectionMode="Extended" Style="{StaticResource TrackTable}" BorderThickness="1" BorderBrush="#7F9DB9"
                       AutomationProperties.Name="{loc:Translate Library}" SelectionChanged="Tracks_SelectionChanged"
                       MouseDoubleClick="Tracks_MouseDoubleClick" PreviewKeyDown="Tracks_KeyDown">
                 <DataGrid.Columns>
@@ -39,6 +39,7 @@
                                                 Binding="{Binding Length}" ElementStyle="{StaticResource TrackValue}" />
                 </DataGrid.Columns>
             </DataGrid>
+            <controls:LoadingMessage x:Name="Busy" Margin="1,27,1,1" Text="{loc:Translate LoadingTrackDetailsAndArtwork}" />
             <TextBlock x:Name="EmptyMessage" Foreground="#555555" Margin="18,28,18,0" TextWrapping="Wrap"
                        VerticalAlignment="Center" TextAlignment="Center" IsHitTestVisible="False" />
         </Grid>
@@ -51,7 +52,7 @@
             <Button Content="{loc:Translate LibraryEdit}" Click="Edit_Click" Margin="0,0,3,0" />
             <Button Content="{loc:Translate LibraryFetch}" Click="Fetch_Click" Margin="3,0"
                     ToolTip="{loc:Translate FetchSongData}" />
-            <Button Content="{loc:Translate OpenFolder}" Click="Reveal_Click" Margin="3,0" />
+            <Button x:Name="RevealButton" Content="{loc:Translate OpenFolder}" Click="Reveal_Click" Margin="3,0" />
             <Button Content="{loc:Translate LibraryDelete}" Click="Delete_Click" Margin="3,0,0,0" />
         </UniformGrid>
     </Grid>

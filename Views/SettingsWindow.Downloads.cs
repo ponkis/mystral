@@ -1,6 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media.Imaging;
+using Mystral.Controls;
 using Microsoft.Win32;
 using Mystral.Services;
 
@@ -17,8 +17,7 @@ public partial class SettingsWindow
         if (_isLoadingSettings) return;
         if ((sender == FFmpegBox || sender == DenoBox) && DetectTools.IsEnabled)
         {
-            DetectMessage.Text = "FFmpeg, Deno";
-            DetectIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+            DetectStatus.Show("FFmpeg, Deno");
         }
         RefreshDirtyState();
     }
@@ -37,8 +36,7 @@ public partial class SettingsWindow
         {
             DownloaderBox.Text = FFmpegBox.Text = DenoBox.Text = "";
             TurboMode.IsChecked = false;
-            DetectMessage.Text = "FFmpeg, Deno";
-            DetectIcon.Source = IconImageSource.LoadBestFitFrame("Resources/Images/info.ico", 16);
+            DetectStatus.Show("FFmpeg, Deno");
         }
         RefreshDirtyState();
     }
@@ -57,9 +55,7 @@ public partial class SettingsWindow
     {
         if (AcceptDownloads.IsChecked != true || !DetectTools.IsEnabled) return;
         DetectTools.IsEnabled = false;
-        DetectIcon.Visibility = Visibility.Collapsed;
-        DetectWheel.Visibility = Visibility.Visible;
-        DetectMessage.Text = Loc.Get("DetectingTools");
+        DetectStatus.Show(Loc.Get("DetectingTools"), StatusKind.Busy);
         var oldDeno = DenoBox.Text;
         var oldFFmpeg = FFmpegBox.Text;
         try
@@ -73,24 +69,17 @@ public partial class SettingsWindow
             var missing = new List<string>();
             if (tools.FFmpeg.Length == 0) missing.Add("FFmpeg");
             if (tools.Deno.Length == 0) missing.Add("Deno");
-            // The checkmark is an overlay in the lower-left quadrant of its ICO frame.
-            DetectIcon.Source = missing.Count == 0
-                ? new CroppedBitmap((BitmapSource)IconImageSource.LoadBestFitFrame("Resources/checkmark.ico", 32),
-                    new Int32Rect(0, 16, 16, 16))
-                : IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png");
-            DetectMessage.Text = missing.Count == 0 ? Loc.Get("ToolsFound") : Loc.Get("ToolsMissing", string.Join(", ", missing));
+            if (missing.Count == 0) DetectStatus.Show(Loc.Get("ToolsFound"), StatusKind.Success);
+            else DetectStatus.Show(Loc.Get("ToolsMissing", string.Join(", ", missing)), StatusKind.Warning);
             RefreshDirtyState();
         }
         catch (Exception)
         {
-            DetectIcon.Source = IconImageSource.LoadSiteImage("Resources/Images/WarningIcon.png");
-            DetectMessage.Text = Loc.Get("ToolsMissing", "FFmpeg, Deno");
+            DetectStatus.Show(Loc.Get("ToolsMissing", "FFmpeg, Deno"), StatusKind.Warning);
         }
         finally
         {
             DetectTools.IsEnabled = true;
-            DetectWheel.Visibility = Visibility.Collapsed;
-            DetectIcon.Visibility = Visibility.Visible;
         }
     }
 

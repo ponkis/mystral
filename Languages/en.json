@@ -1,6 +1,12 @@
 {
   "Name": "English",
   "Strings": {
+    "LoadingHistory": "Loading playback history…",
+    "LoadingSources": "Looking for media apps…",
+    "LibraryDeleteMany": "Move {0} selected audio files to the Recycle Bin?\n\n{1}",
+    "LibraryShared": "Only filled fields and a new cover apply to all selected files.",
+    "LibrarySkip": "Skip",
+    "LibraryStopped": "Stopped after processing {0} of {1} files. Saved changes were kept.",
     "Library": "Library",
     "LibrarySearch": "Search",
     "LibraryEdit": "Edit tags",

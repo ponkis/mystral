@@ -189,11 +189,9 @@
             Width="720"
             Height="520"
             ClipToBounds="False">
-        <Border x:Name="InfoShell"
-                Canvas.Left="38"
-                Canvas.Top="116"
-                Width="670"
-                Height="394"
+        <Grid x:Name="SheetLayout" Canvas.Left="38" Canvas.Top="116" Width="670" Height="394">
+            <!-- The glass can change shape without scaling the tab contents. -->
+            <Border x:Name="InfoShell"
                 CornerRadius="9"
                 BorderBrush="#9BCFE2E8"
                 BorderThickness="1,0,1,1"
@@ -293,8 +291,11 @@
                             Background="#30FFFFFF"
                             IsHitTestVisible="False" />
                 </Grid>
+            </Grid>
+            </Border>
 
-                <Grid>
+            <Grid x:Name="InfoDetails" Opacity="0">
+                <Grid Margin="{Binding BorderThickness, ElementName=InfoShell}">
                     <Grid.RowDefinitions>
                         <!-- Keep the lifted artwork/header above details and reserve the timeline footer. -->
                         <RowDefinition Height="90" />
@@ -516,10 +517,9 @@
                             </Grid>
                         </TabItem>
                     </TabControl>
-
                 </Grid>
             </Grid>
-        </Border>
+        </Grid>
 
         <Border x:Name="HeroArtworkFrame"
                 Canvas.Left="18"

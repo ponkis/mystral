@@ -1,6 +1,12 @@
 {
   "Name": "Español",
   "Strings": {
+    "LoadingHistory": "Cargando historial de reproducción…",
+    "LoadingSources": "Buscando aplicaciones multimedia…",
+    "LibraryDeleteMany": "¿Mover los {0} archivos de audio seleccionados a la papelera de reciclaje?\n\n{1}",
+    "LibraryShared": "Solo se aplican los campos rellenados y la nueva portada.",
+    "LibrarySkip": "Omitir",
+    "LibraryStopped": "Se procesaron {0} de {1} archivos. Se conservaron los cambios guardados.",
     "Library": "Biblioteca",
     "LibrarySearch": "Buscar",
     "LibraryEdit": "Editar etiquetas",

@@ -34,20 +34,22 @@ public partial class LibraryPanel : UserControl
         _settings = settings;
         Stop();
         using var scan = _scan = new CancellationTokenSource();
-        var selected = (Tracks.SelectedItem as LibraryTrack)?.SourcePath;
+        var selected = SelectedPaths();
+        Tracks.UnselectAll();
         _tracks.Clear();
         _view.Refresh();
         UpdateSelection();
         CountText.Text = "";
-        EmptyMessage.Text = Loc.Get("LoadingTrackDetailsAndArtwork");
+        EmptyMessage.Text = "";
         try
         {
-            var result = await Task.Run(() => DownloadLibrary.Scan(settings, scan.Token), scan.Token);
+            var result = await Busy.ShowWhileAsync(
+                () => Task.Run(() => DownloadLibrary.Scan(settings, scan.Token), scan.Token), scan.Token);
             if (scan.IsCancellationRequested) return;
             _skipped = result.Skipped;
             _tracks.AddRange(result.Tracks);
             _view.Refresh();
-            Select(_tracks.FirstOrDefault(t => t.SourcePath == selected));
+            RestoreSelection(selected);
         }
         catch (OperationCanceledException) when (scan.IsCancellationRequested) { }
         catch (Exception)
@@ -63,17 +65,23 @@ public partial class LibraryPanel : UserControl
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         var query = SearchBox.Text.Trim();
+        var selected = SelectedPaths();
+        Tracks.UnselectAll();
         _view.Filter = query.Length == 0 ? null : item => ((LibraryTrack)item).Matches(query);
-        if (_scan == null) UpdateSummary();
+        if (_scan == null) RestoreSelection(selected);
     }
 
-    private void Select(LibraryTrack? track)
+    private HashSet<string> SelectedPaths() =>
+        Tracks.SelectedItems.Cast<LibraryTrack>().Select(t => t.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    private void RestoreSelection(HashSet<string> paths)
     {
-        if (track != null && _view.Contains(track))
+        if (paths.Count > 0)
         {
-            Tracks.SelectedItem = track;
-            Tracks.ScrollIntoView(track);
+            foreach (LibraryTrack track in _view)
+                if (paths.Contains(track.SourcePath)) Tracks.SelectedItems.Add(track);
         }
+        if (Tracks.SelectedItem != null) Tracks.ScrollIntoView(Tracks.SelectedItem);
         UpdateSelection();
         UpdateSummary();
     }
@@ -90,9 +98,11 @@ public partial class LibraryPanel : UserControl
 
     private void UpdateSelection()
     {
-        var selected = Tracks.SelectedItem as LibraryTrack;
-        Actions.IsEnabled = selected != null;
-        PathText.Text = selected?.SourcePath ?? DownloadLibrary.Root(_settings);
+        var count = Tracks.SelectedItems.Count;
+        Actions.IsEnabled = count > 0;
+        RevealButton.IsEnabled = count == 1;
+        PathText.Text = count > 1 ? Loc.Get("Selected", count)
+            : (Tracks.SelectedItem as LibraryTrack)?.SourcePath ?? DownloadLibrary.Root(_settings);
     }
 
     private void Tracks_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -112,7 +122,8 @@ public partial class LibraryPanel : UserControl
 
     private void Reveal_Click(object sender, RoutedEventArgs e)
     {
-        if (Tracks.SelectedItem is LibraryTrack track && !DownloadOperation.RevealFile(track.SourcePath))
+        if (Tracks.SelectedItems.Count == 1 && Tracks.SelectedItem is LibraryTrack track
+            && !DownloadOperation.RevealFile(track.SourcePath))
             AppDialogWindow.ShowWarning(Window.GetWindow(this), Loc.Get("Library"), Loc.Get("CouldNotOpenFolder"));
     }
 
@@ -121,38 +132,82 @@ public partial class LibraryPanel : UserControl
 
     private void Edit(bool fetch)
     {
-        if (Tracks.SelectedItem is not LibraryTrack track) return;
-        var editor = new LibraryEditor(track, Metadata, fetch) { Owner = Window.GetWindow(this) };
-        if (editor.ShowDialog() != true) return;
-        var index = _tracks.IndexOf(track);
-        if (index < 0) return;
-        if (editor.SavedTrack == null) { _ = LoadFolderAsync(_settings); return; }
-        _tracks[index] = editor.SavedTrack;
+        var selected = SelectedPaths();
+        var tracks = _view.Cast<LibraryTrack>().Where(t => selected.Contains(t.SourcePath)).ToArray();
+        if (tracks.Length == 0) return;
+        var owner = Window.GetWindow(this);
+        if (tracks.Length > 1 && !fetch)
+        {
+            var batch = new LibraryEditor(tracks[0], Metadata, false, tracks) { Owner = owner };
+            if (batch.ShowDialog() == true) _ = LoadFolderAsync(_settings);
+            return;
+        }
+
+        // Review one lookup at a time, in visible order. Cancel stops the queue.
+        var updates = new Dictionary<string, LibraryTrack>();
+        var rescan = false;
+        for (var i = 0; i < tracks.Length; i++)
+        {
+            var track = tracks[i];
+            var editor = new LibraryEditor(track, Metadata, fetch) { Owner = owner };
+            if (tracks.Length > 1)
+            {
+                editor.Title += " — " + Loc.Get("TrackProgressLabel", i + 1, tracks.Length);
+                editor.SkipButton.Visibility = Visibility.Visible;
+            }
+            if (editor.ShowDialog() != true)
+            {
+                if (editor.Skipped) continue;
+                break;
+            }
+            if (editor.SavedTrack == null) rescan = true;
+            else updates[track.SourcePath] = editor.SavedTrack;
+        }
+        if (rescan) { _ = LoadFolderAsync(_settings); return; }
+        if (updates.Count == 0) return;
+        Tracks.UnselectAll();
+        for (var i = 0; i < _tracks.Count; i++)
+            if (updates.TryGetValue(_tracks[i].SourcePath, out var edited)) _tracks[i] = edited;
         _view.Refresh();
-        Select(editor.SavedTrack);
+        RestoreSelection(selected);
     }
 
     private void Delete_Click(object sender, RoutedEventArgs e) => DeleteSelected();
 
     private void DeleteSelected()
     {
-        if (Tracks.SelectedItem is not LibraryTrack track) return;
+        var tracks = Tracks.SelectedItems.Cast<LibraryTrack>().ToArray();
+        if (tracks.Length == 0) return;
         var owner = Window.GetWindow(this);
-        if (AppDialogWindow.ShowQuestion(owner, Loc.Get("LibraryDelete"),
-            Loc.Get("LibraryDeletePrompt", track.SourcePath), "Resources/delete.ico") != MessageBoxResult.Yes) return;
+        var paths = string.Join(Environment.NewLine, tracks.Take(5).Select(t => t.SourcePath));
+        if (tracks.Length > 5) paths += Environment.NewLine + "…";
+        var message = tracks.Length == 1 ? Loc.Get("LibraryDeletePrompt", paths)
+            : Loc.Get("LibraryDeleteMany", tracks.Length, paths);
+        if (AppDialogWindow.ShowQuestion(owner, Loc.Get("LibraryDelete"), message,
+            "Resources/delete.ico") != MessageBoxResult.Yes) return;
+
+        var deleted = new HashSet<LibraryTrack>();
         try
         {
-            track.CheckUnchanged();
-            FileSystem.DeleteFile(track.SourcePath, UIOption.AllDialogs, RecycleOption.SendToRecycleBin,
-                UICancelOption.ThrowException);
-            _tracks.Remove(track);
-            _view.Refresh();
-            UpdateSummary();
+            foreach (var track in tracks)
+            {
+                track.CheckUnchanged();
+                FileSystem.DeleteFile(track.SourcePath, UIOption.AllDialogs, RecycleOption.SendToRecycleBin,
+                    UICancelOption.ThrowException);
+                deleted.Add(track);
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
             AppDialogWindow.ShowWarning(owner, Loc.Get("LibraryDelete"), ex.Message);
+        }
+        finally
+        {
+            _tracks.RemoveAll(deleted.Contains);
+            _view.Refresh();
+            UpdateSelection();
+            UpdateSummary();
         }
     }
 }

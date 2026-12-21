@@ -60,10 +60,7 @@
             <ListBox x:Name="Results" ItemTemplate="{StaticResource VideoRow}" ItemContainerStyle="{StaticResource MatchItem}"
                      BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      ScrollViewer.CanContentScroll="True" SelectionChanged="Selection_Changed" />
-            <StackPanel x:Name="Busy" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <controls:BusyWheelImage Width="21" Height="21" />
-                <TextBlock Text="{loc:Translate LoadingMatches}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="#214B75" />
-            </StackPanel>
+            <controls:LoadingMessage x:Name="Busy" Text="{loc:Translate LoadingMatches}" />
         </Grid>
     </DockPanel>
 </Window>

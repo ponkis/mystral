@@ -72,6 +72,33 @@ internal static class DownloadLibrary
         }
     }
 
+    // A batch draft contains only shared overrides. Keep each song's identity,
+    // lyrics, track numbers, ratings and original picture unless explicitly changed.
+    internal static bool ApplySharedEdits(BurnTrackDraft draft, BurnTrackDraft changes)
+    {
+        var changed = false;
+        draft.CoverArtworkWasCropped = false;
+        draft.AlbumArtist = Merge(draft.AlbumArtist, changes.AlbumArtist);
+        draft.Artist = Merge(draft.Artist, changes.Artist);
+        draft.Album = Merge(draft.Album, changes.Album);
+        draft.Genre = Merge(draft.Genre, changes.Genre);
+        draft.Year = Merge(draft.Year, changes.Year);
+        if (changes.CoverArtworkChanged)
+        {
+            draft.CoverArtwork = changes.CoverArtwork;
+            draft.CoverArtworkChanged = true;
+            changed = true;
+        }
+        return changed;
+
+        string Merge(string original, string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || original == value.Trim()) return original;
+            changed = true;
+            return value.Trim();
+        }
+    }
+
     internal static LibraryTrack Read(FileInfo file)
     {
         var savedAt = file.LastWriteTimeUtc;
