@@ -558,7 +558,6 @@ dotnet restore .\tests\Mystral.Tests\Mystral.Tests.csproj --source "$env:USERPRO
 
 The test suite covers the vital headless app logic:
 
-- artwork pixels during window resizes at 100% and 150% scaling, mid-animation reversals, and Music Information transitions with either control layout
 - language preferences, bundled translations, formatting placeholders, playback tooltips, personal overrides and English fallback
 - LRC parsing (including enhanced word timing and background vocals), word-timing handling, and lyric result handling
 - Last.fm metadata cleanup, filtering, API requests, signatures, caching, scrobbling paths, and rejected API keys
