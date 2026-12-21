@@ -10,6 +10,8 @@
     "Library": "音乐库",
     "LibrarySearch": "搜索",
     "LibraryEdit": "编辑标签",
+    "LibraryEditAction": "编辑标签",
+    "LibraryFolderAction": "打开文件夹",
     "LibraryFetch": "重新获取",
     "LibraryDelete": "删除",
     "LibraryDeletePrompt": "将此音频文件移到回收站吗？\n\n{0}",

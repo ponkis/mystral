@@ -7,7 +7,43 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="TrackTable.xaml" />
+                <ResourceDictionary Source="../Controls/PillStyles.xaml" />
+                <ResourceDictionary Source="LibraryGlyphs.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="LibraryAction" TargetType="Button" BasedOn="{StaticResource PillButton}">
+                <Setter Property="ToolTip" Value="{Binding Content, RelativeSource={RelativeSource Self}}" />
+                <Setter Property="Foreground" Value="White" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Highlight" Background="{TemplateBinding Background}" CornerRadius="4"
+                                    BorderThickness="1" BorderBrush="Transparent" Padding="1,0">
+                                <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Image Source="{TemplateBinding Tag}" Width="21" Height="21" Margin="0,0,3,0" />
+                                    <controls:MarqueeText VerticalAlignment="Center" FontWeight="SemiBold"
+                                                          Text="{TemplateBinding Content}" />
+                                </DockPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Highlight" Property="BorderBrush" Value="#C5ECFF" />
+                                </Trigger>
+                                <Trigger Property="Name" Value="EditButton">
+                                    <Setter TargetName="Highlight" Property="CornerRadius" Value="13,4,4,13" />
+                                </Trigger>
+                                <Trigger Property="Name" Value="DeleteButton">
+                                    <Setter TargetName="Highlight" Property="CornerRadius" Value="4,13,13,4" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.60" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid Margin="0,0,4,0">
@@ -18,8 +54,6 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,8">
-            <Button DockPanel.Dock="Right" Content="{loc:Translate Refresh}" Click="Refresh_Click"
-                    MinWidth="72" Height="23" Padding="6,0" Margin="8,0,0,0" />
             <Label Target="{Binding ElementName=SearchBox}" Content="{loc:Translate LibrarySearch}"
                    Padding="0" VerticalAlignment="Center" Margin="0,0,8,0" />
             <TextBox x:Name="SearchBox" Height="23" VerticalContentAlignment="Center" TextChanged="Search_Changed" />
@@ -48,12 +82,72 @@
             <controls:MarqueeText x:Name="PathText" Foreground="#555555"
                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
         </DockPanel>
-        <UniformGrid x:Name="Actions" Grid.Row="3" Rows="1" IsEnabled="False" Height="25">
-            <Button Content="{loc:Translate LibraryEdit}" Click="Edit_Click" Margin="0,0,3,0" />
-            <Button Content="{loc:Translate LibraryFetch}" Click="Fetch_Click" Margin="3,0"
-                    ToolTip="{loc:Translate FetchSongData}" />
-            <Button x:Name="RevealButton" Content="{loc:Translate OpenFolder}" Click="Reveal_Click" Margin="3,0" />
-            <Button Content="{loc:Translate LibraryDelete}" Click="Delete_Click" Margin="3,0,0,0" />
-        </UniformGrid>
+        <Grid Grid.Row="3" Height="51" SizeChanged="Pill_SizeChanged" KeyboardNavigation.TabNavigation="Local"
+              RenderOptions.BitmapScalingMode="HighQuality" UseLayoutRounding="False">
+            <Path x:Name="PillShell" Stroke="#465969">
+                <Path.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#9EBDD9" Offset="0.20" />
+                        <GradientStop Color="#536D88" Offset="0.30" />
+                        <GradientStop Color="#405D79" Offset="0.48" />
+                        <GradientStop Color="#21384F" Offset="0.51" />
+                        <GradientStop Color="#365571" Offset="0.73" />
+                        <GradientStop Color="#7199B9" Offset="0.81" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+            </Path>
+            <Grid x:Name="Actions" Margin="3,0" IsEnabled="False">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="2" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="52" />
+                    <ColumnDefinition Width="1.04*" />
+                    <ColumnDefinition Width="2" />
+                    <ColumnDefinition Width="0.96*" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="EditButton" TabIndex="0" Style="{StaticResource LibraryAction}" Tag="{StaticResource EditGlyph}"
+                        Content="{loc:Translate LibraryEditAction}" ToolTip="{loc:Translate LibraryEdit}" Click="Edit_Click" />
+                <Border Grid.Column="1" Height="19" Background="#50FFFFFF" BorderBrush="#55000000" BorderThickness="1,0,0,0" />
+                <Button Grid.Column="2" TabIndex="1" Style="{StaticResource LibraryAction}" Tag="{StaticResource FetchGlyph}"
+                        Content="{loc:Translate LibraryFetch}" ToolTip="{loc:Translate FetchSongData}" Click="Fetch_Click" />
+                <Button Grid.Column="4" x:Name="RevealButton" TabIndex="3" Style="{StaticResource LibraryAction}" Tag="{StaticResource FolderGlyph}"
+                        Content="{loc:Translate LibraryFolderAction}" ToolTip="{loc:Translate OpenFolder}" Click="Reveal_Click" />
+                <Border Grid.Column="5" Height="19" Background="#50FFFFFF" BorderBrush="#55000000" BorderThickness="1,0,0,0" />
+                <Button Grid.Column="6" x:Name="DeleteButton" TabIndex="4" Tag="{StaticResource DeleteGlyph}"
+                        Content="{loc:Translate LibraryDelete}" Click="Delete_Click">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource LibraryAction}">
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="#AFC33C30" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter Property="Background" Value="#BE81231C" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
+            <Button x:Name="RefreshButton" TabIndex="2" HorizontalAlignment="Center" Style="{StaticResource CenterTransportButton}"
+                    ToolTip="{loc:Translate Refresh}" Click="Refresh_Click">
+                <Button.FocusVisualStyle>
+                    <Style TargetType="Control">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate>
+                                    <Ellipse Width="42" Height="42" Stroke="White" StrokeThickness="2" />
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Button.FocusVisualStyle>
+                <Canvas>
+                    <Image Canvas.Left="-78" Style="{StaticResource TransportSkin}" />
+                    <Image Canvas.Left="9" Canvas.Top="12" Width="26" Height="26" Source="{StaticResource RefreshGlyph}" />
+                </Canvas>
+            </Button>
+        </Grid>
     </Grid>
 </UserControl>

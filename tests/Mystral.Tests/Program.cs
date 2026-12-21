@@ -40,7 +40,7 @@ internal static class Program
             ("Apple scrobble duration requires a matching song and falls back on errors", ScrobblingTests.Duration),
             ("settings service protects and migrates Last.fm credentials", AppSettingsServiceTests.ProtectsMigratesNormalizesAndFallsBack),
             ("DPAPI store protects current-user credentials at rest", DpapiCredentialStoreTests.ProtectsRoundTripsAndDeletes),
-            ("desktop activation accepts only the environment-specific Social route", DesktopActivationServiceTests.ValidatesProtocolRoute),
+            ("desktop activation isolates startup entries and Social routes by environment", DesktopActivationServiceTests.ValidatesProtocolRoute),
             ("Globe service links, refreshes profiles, shares idempotently, and unlinks", GlobeConnectionServiceTests.LinksSharesAndUnlinks),
             ("Globe service detects revoked tokens once and disables sharing", GlobeConnectionServiceTests.DetectsRevocationOnce),
             ("Globe service caches profiles, survives outages, and recovers", GlobeConnectionServiceTests.CachesProfileAndSurvivesOutages),
@@ -323,10 +323,12 @@ static class DesktopActivationServiceTests
         var scheme = DesktopActivationService.ProtocolScheme;
 #if APP_ENVIRONMENT_DEVELOPMENT
         Check.Equal("Development", Mystral.Configuration.AppMetadata.EnvironmentName);
+        Check.Equal("Mystral Development", DesktopActivationService.StartupValueName);
         Check.Equal("mystral-dev", scheme);
         Check.True(DesktopActivationService.CanSelfRegisterProtocol);
 #else
         Check.Equal("Production", Mystral.Configuration.AppMetadata.EnvironmentName);
+        Check.Equal("Mystral", DesktopActivationService.StartupValueName);
         Check.Equal("mystral", scheme);
         Check.False(DesktopActivationService.CanSelfRegisterProtocol);
 #endif

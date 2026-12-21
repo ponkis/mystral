@@ -10,6 +10,8 @@
     "Library": "Library",
     "LibrarySearch": "Search",
     "LibraryEdit": "Edit tags",
+    "LibraryEditAction": "Edit tags",
+    "LibraryFolderAction": "Open folder",
     "LibraryFetch": "Re-fetch",
     "LibraryDelete": "Delete",
     "LibraryDeletePrompt": "Move this audio file to the Recycle Bin?\n\n{0}",

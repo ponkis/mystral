@@ -1,0 +1,64 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="../Resources/Images/Playback/PlaybackGlyphs.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+    <DrawingImage x:Key="EditGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H25 V25 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PlaybackBlue}" Pen="{StaticResource PlaybackEdge}"
+                                 Geometry="M4,21 L5.2,15.3 L16.7,3.8 Q18,2.5 19.3,3.8 L21.2,5.7 Q22.5,7 21.2,8.3 L9.7,19.8 Z" />
+                <GeometryDrawing Brush="White" Geometry="M5.8,19.2 L6.6,15.7 L9.3,18.4 Z M14.6,6.5 L15.6,5.5 L19.5,9.4 L18.5,10.4 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="FetchGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H25 V25 H0 Z" />
+                <GeometryDrawing Brush="{StaticResource PlaybackBlue}" Pen="{StaticResource PlaybackEdge}"
+                                 Geometry="M6,17 A4,4 0 0 1 5.5,9 A6.5,6.5 0 0 1 18,8 A4.5,4.5 0 0 1 18,17 Z" />
+                <GeometryDrawing Brush="White" Geometry="M10.5,10 H14.5 V15 H18 L12.5,21 L7,15 H10.5 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="FolderGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H25 V25 H0 Z" />
+                <GeometryDrawing Brush="#E5A13F" Pen="{StaticResource PlaybackEdge}"
+                                 Geometry="M2.5,19 V5 H10 L12.5,7.5 H20 V19 Z" />
+                <GeometryDrawing Pen="{StaticResource PlaybackEdge}" Geometry="M2.5,19.5 L5,10 H23 L20.5,19.5 Z">
+                    <GeometryDrawing.Brush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FFFFDB" Offset="0" />
+                            <GradientStop Color="#FFDA72" Offset="0.4" />
+                            <GradientStop Color="#E39F36" Offset="1" />
+                        </LinearGradientBrush>
+                    </GeometryDrawing.Brush>
+                </GeometryDrawing>
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="DeleteGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H25 V25 H0 Z" />
+                <GeometryDrawing Brush="#FC7770" Pen="{StaticResource PlaybackEdge}"
+                                 Geometry="M5,7 V5 H10 V3 H15 V5 H20 V7 Z M6.5,9 H18.5 L17.5,21 H7.5 Z" />
+                <GeometryDrawing Brush="#AD3538" Geometry="M9,11 H10.5 V19 H9 Z M12,11 H13.5 V19 H12 Z M15,11 H16.5 V19 H15 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+    <DrawingImage x:Key="RefreshGlyph">
+        <DrawingImage.Drawing>
+            <DrawingGroup>
+                <GeometryDrawing Brush="Transparent" Geometry="M0,0 H26 V26 H0 Z" />
+                <GeometryDrawing Brush="White"
+                                 Geometry="M3,12 A10,10 0 0 1 20,6 L23,3 V11 H15 L18,8 A7,7 0 0 0 6,12 Z
+                                           M23,14 A10,10 0 0 1 6,20 L3,23 V15 H11 L8,18 A7,7 0 0 0 20,14 Z" />
+            </DrawingGroup>
+        </DrawingImage.Drawing>
+    </DrawingImage>
+</ResourceDictionary>

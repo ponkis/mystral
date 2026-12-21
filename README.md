@@ -108,7 +108,8 @@ compilation, a remix, or another artist's song with the same name, the media
 app's cover stays. Under `Behavior`, enabling `Start Mystral with Windows`
 defaults to `Start in tray` (launching silently into the system tray with
 `--start-in-tray` without opening the window at Windows login; uncheck `Start in
-tray` to open the window on login).
+tray` to open the window on login). Development and production builds have
+separate Windows startup entries, so you can enable either one independently.
 
 When the track changes, the player keeps the previous cover, grayed and dimmed
 under a busy wheel, until the new cover is ready, then fades to it. This covers
@@ -453,8 +454,10 @@ and text.
 
 Open **Settings → Library** to browse MP3 and WAV files in the folder saved
 under **Downloads**. With artist folders enabled, the list also includes files
-one level below it. This includes music you put there yourself. Click
-**Refresh** to pick up new files.
+one level below it. This includes music you put there yourself. The action bar
+below the list puts **Edit tags** and **Re-fetch** on the left and **Open folder**
+and **Delete** on the right. Click the blue **Refresh** button in the center
+to pick up new files, even when the list is empty.
 
 - Search by title, artist, album or filename. Click a column to sort, or
   select a track and choose **Open folder** to find it in Explorer.
@@ -547,6 +550,8 @@ update and a green shield indicates a verified installer. Click the ready
 label or open **About → Install update** to install it now.
 
 Installed copies apply a ready update on the next normal or tray launch.
+Shutting down Windows leaves the installer ready. If **Start Mystral with
+Windows** is enabled, the next sign-in can start setup automatically.
 Windows may ask for administrator approval. Setup reopens Mystral in the
 same launch mode. Closing to the tray keeps Mystral running, so use **Exit**
 for a full restart. Portable and development copies require manual confirmation
@@ -603,14 +608,14 @@ The test suite covers the vital headless app logic:
 - local scrobble history add, remove, clear, corrupt file, and 10,000 item cap
 - media-session timestamp projection, stale-position filtering, seek reconciliation, and loop-restart detection
 - player transition geometry, resize alignment and reversal, regular lyrics placement, glow and highlights in all three lyric views, playback pill layout, optional control tinting, Lyrics and More icons and hover shapes, and media command availability
-- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library scanning, loading indicators, multi-selection, shared tags and cover round trips, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
+- YouTube parsing and ranking, album and artist matching, artwork fallback, permission checks, MP3 and WAV arguments, library scanning, action bar layout and availability, loading indicators, multi-selection, shared tags and cover round trips, duplicate handling, embedded lyrics, result limits, Turbo text contrast and WPF controls
 - playback color effects, including highlights, dark and light colors, transparency, and the original blue fallback
 - model defaults and artwork tint edge cases
 - when a track change's new cover replaces the previous one (stand-in, stale, missing, same-album, and pending online covers)
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
 - CD folder export and reopening, rating and artwork round trips, pane resizing limits, column sorting and restoration, track ordering, interactive row ratings, artwork permissions and square cover cropping, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), independent Burn and Download HTML Help extraction and first-time tracking, lyric-tag round trips, and preservation of the source audio
-- update defaults, release validation, staging, interrupted downloads, failure alerts, tamper detection and partial-file cleanup
+- separate Windows startup entries, tray launch commands, update defaults, release validation, staging, interrupted downloads, failure alerts, tamper detection and partial-file cleanup
 - service recovery alerts after outages
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.
@@ -645,7 +650,7 @@ settings are loaded successfully.
 The project version is centralized in `Directory.Build.props`:
 
 ```xml
-<VersionPrefix>4.2.6</VersionPrefix>
+<VersionPrefix>4.2.7</VersionPrefix>
 ```
 
 To bump the app version, edit `VersionPrefix`. Debug builds automatically use a `-dev` suffix. Release builds use the plain version.

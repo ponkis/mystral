@@ -12,8 +12,10 @@ Microsoft Windows artwork converted from bitmap resources to PNG. Microsoft
 retains its rights in these images. Mystral grants no license to them.
 Check permissions before redistributing them.
 
-The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystral
-vector graphics covered by the project's MIT license. The playback accent and
+The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` and the action
+icons in `LibraryGlyphs.xaml` are original Mystral vector graphics covered by
+the project's MIT license. The Library refresh button uses the same Windows
+Media Player PNGs as the playback controls. The playback accent and
 text outline shaders and their compiled effects are also covered by that license.
 
 The update and recovery icons in `Resources/Images/` are Microsoft Windows 7
