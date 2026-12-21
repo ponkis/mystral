@@ -516,9 +516,6 @@ public partial class MainWindow : Window
 
         _hasStartedBackgroundServices = true;
         ConfigureUpdates();
-        SetStartup(
-            _settingsService.Settings.Behavior.StartWithWindows,
-            _settingsService.Settings.Behavior.StartWithWindowsInTray);
         _assetCacheService.StartBackgroundMaintenance();
         _mediaPollTimer.Start();
         _ = StartGlobeConnectionAsync();
@@ -6893,10 +6890,6 @@ public partial class MainWindow : Window
 
     private void SetTopmostUi()
     {
-        SetStartup(
-            _settingsService.Settings.Behavior.StartWithWindows,
-            _settingsService.Settings.Behavior.StartWithWindowsInTray);
-
         var alwaysOnTop = _settingsService.Settings.Behavior.AlwaysOnTop;
         TopmostButton.Opacity = alwaysOnTop
             ? 1
@@ -9067,7 +9060,7 @@ public partial class MainWindow : Window
             _ = _mediaService.RefreshAsync();
         }
 
-        SetStartup(
+        DesktopActivationService.SetStartup(
             _settingsService.Settings.Behavior.StartWithWindows,
             _settingsService.Settings.Behavior.StartWithWindowsInTray);
 
@@ -10787,36 +10780,4 @@ public partial class MainWindow : Window
             }
         }
     }
-
-    private static void SetStartup(bool enable, bool startInTray)
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
-            if (key is null)
-            {
-                return;
-            }
-
-            if (!enable)
-            {
-                key.DeleteValue("Mystral", throwOnMissingValue: false);
-                return;
-            }
-
-            var command = DesktopActivationService.BuildStartupCommand(
-                Environment.ProcessPath,
-                System.Reflection.Assembly.GetEntryAssembly()?.Location,
-                startInTray);
-            if (!string.IsNullOrWhiteSpace(command))
-            {
-                key.SetValue("Mystral", command);
-            }
-        }
-        catch
-        {
-            // Suppress registry errors
-        }
-    }
-
 }

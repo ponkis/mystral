@@ -64,6 +64,10 @@ public partial class App : Application
 
         var settings = new AppSettingsService();
         Loc.Initialize(settings.Settings.Language, overrides: Loc.UserDirectory);
+        // Repair the sign-in command even when this launch hands off to setup before creating a player.
+        DesktopActivationService.SetStartup(settings.Settings.Behavior.StartWithWindows,
+            settings.Settings.Behavior.StartWithWindowsInTray);
+
         // Leave protocol activations intact and never run setup from a second instance.
         Exception? updateFailure = null;
         if ((e.Args.Length == 0 || startInTray) && AppUpdateService.Installed

@@ -48,6 +48,36 @@ internal static class DesktopActivationService
                 StringComparison.OrdinalIgnoreCase);
     }
 
+    // Keep the installed application's existing Windows startup preference.
+    // Development has its own settings, so it must own a separate Run value too.
+    internal static string StartupValueName => AppMetadata.NameForEnvironment(AppMetadata.EnvironmentName);
+
+    internal static void SetStartup(bool enable, bool startInTray)
+    {
+        try
+        {
+            const string run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+            using var key = enable ? Registry.CurrentUser.CreateSubKey(run)
+                : Registry.CurrentUser.OpenSubKey(run, writable: true);
+            if (key == null) return;
+            if (!enable)
+            {
+                key.DeleteValue(StartupValueName, throwOnMissingValue: false);
+                return;
+            }
+
+            var command = BuildStartupCommand(Environment.ProcessPath,
+                Assembly.GetEntryAssembly()?.Location, startInTray);
+            if (command != null && !string.Equals(key.GetValue(StartupValueName) as string, command, StringComparison.Ordinal))
+                key.SetValue(StartupValueName, command);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            // Startup registration is best-effort. Keep the player usable under registry restrictions.
+            Debug.WriteLine($"Could not update Mystral startup registration: {ex.Message}");
+        }
+    }
+
     internal static string? BuildStartupCommand(
         string? processPath,
         string? entryAssemblyPath,

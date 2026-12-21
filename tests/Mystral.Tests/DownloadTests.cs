@@ -309,10 +309,16 @@ internal static class DownloadTests
         panel.UpdateLayout();
         Check.Equal(2, panel.Tracks.Items.Count);
         Check.True(panel.Tracks.IsReadOnly && !panel.Actions.IsEnabled);
+        Check.True(panel.RefreshButton.IsEnabled && !panel.EditButton.IsEnabled && !panel.DeleteButton.IsEnabled);
+        Check.Equal(Loc.Get("Refresh"), panel.RefreshButton.ToolTip);
+        var center = panel.RefreshButton.TranslatePoint(new Point(22, 25), panel.PillShell);
+        Check.True(Math.Abs(center.X - panel.PillShell.ActualWidth / 2) < 1);
+        Check.True(panel.PillShell.Data.FillContains(center));
         Check.Equal(System.Windows.Controls.DataGridSelectionMode.Extended, panel.Tracks.SelectionMode);
         panel.Tracks.SelectAll();
         Check.Equal(2, panel.Tracks.SelectedItems.Count);
         Check.True(panel.Actions.IsEnabled && !panel.RevealButton.IsEnabled);
+        Check.True(panel.EditButton.IsEnabled && panel.DeleteButton.IsEnabled && panel.RefreshButton.IsEnabled);
         Check.Equal(Loc.Get("Selected", 2), panel.PathText.Text);
         panel.SearchBox.Text = "Edited";
         Check.Equal(1, panel.Tracks.SelectedItems.Count);
@@ -324,6 +330,7 @@ internal static class DownloadTests
         panel.SearchBox.Text = "nothing here";
         Check.Equal(0, panel.Tracks.Items.Count);
         Check.False(panel.Actions.IsEnabled);
+        Check.True(panel.RefreshButton.IsEnabled);
     }
 
     public static void Windows()

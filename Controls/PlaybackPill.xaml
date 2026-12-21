@@ -5,115 +5,62 @@
              Height="51" MinWidth="328" MaxWidth="402" Focusable="False"
              RenderOptions.BitmapScalingMode="HighQuality">
     <UserControl.Resources>
-        <Style x:Key="PillButton" TargetType="Button">
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Height" Value="25" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
-            <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="4">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#4492DCFF" />
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="#60004D96" />
-                </Trigger>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Cursor" Value="No" />
-                    <Setter Property="Opacity" Value="0.42" />
-                </Trigger>
-            </Style.Triggers>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="PillStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BitmapImage x:Key="Play" UriSource="../Resources/Images/Playback/play.png" />
+            <BitmapImage x:Key="Pause" UriSource="../Resources/Images/Playback/pause.png" />
+            <BitmapImage x:Key="Muted" UriSource="../Resources/Images/Playback/muted.png" />
+            <BitmapImage x:Key="Low" UriSource="../Resources/Images/Playback/low.png" />
+            <BitmapImage x:Key="Mid" UriSource="../Resources/Images/Playback/mid.png" />
+            <BitmapImage x:Key="High" UriSource="../Resources/Images/Playback/high.png" />
 
-        <!-- The 2x strip is registered to the same origin for all three buttons.
-             Clip each button to its own section so its neighbors keep their state. -->
-        <Style x:Key="TransportSkin" TargetType="Image">
-            <Setter Property="Width" Value="169" />
-            <Setter Property="Height" Value="51" />
-            <Setter Property="Source" Value="../Resources/Images/Playback/transport.png" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
-                    <Setter Property="Source" Value="../Resources/Images/Playback/transport_hover.png" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsPressed, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
-                    <Setter Property="Source" Value="../Resources/Images/Playback/transport_pressed.png" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style x:Key="TransportButton" TargetType="Button" BasedOn="{StaticResource PillButton}">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Height" Value="51" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Grid Background="Transparent">
-                            <ContentPresenter />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <BitmapImage x:Key="Play" UriSource="../Resources/Images/Playback/play.png" />
-        <BitmapImage x:Key="Pause" UriSource="../Resources/Images/Playback/pause.png" />
-        <BitmapImage x:Key="Muted" UriSource="../Resources/Images/Playback/muted.png" />
-        <BitmapImage x:Key="Low" UriSource="../Resources/Images/Playback/low.png" />
-        <BitmapImage x:Key="Mid" UriSource="../Resources/Images/Playback/mid.png" />
-        <BitmapImage x:Key="High" UriSource="../Resources/Images/Playback/high.png" />
-
-        <ControlTemplate x:Key="VolumeTrack" TargetType="Slider">
-            <Grid Background="Transparent">
-                <Border Height="4" Margin="5,0" CornerRadius="2" Background="#78000000"
-                        BorderBrush="#70FFFFFF" BorderThickness="1" />
-                <Track x:Name="PART_Track">
-                    <Track.DecreaseRepeatButton>
-                        <RepeatButton IsTabStop="False" Command="Slider.DecreaseLarge">
-                            <RepeatButton.Template>
-                                <ControlTemplate TargetType="RepeatButton">
-                                    <Border Height="2" Margin="6,0,-6,0" CornerRadius="1">
-                                        <Border.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                                <GradientStop Color="#014CB6" Offset="0" />
-                                                <GradientStop Color="#70C6FF" Offset="1" />
-                                            </LinearGradientBrush>
-                                        </Border.Background>
-                                    </Border>
-                                </ControlTemplate>
-                            </RepeatButton.Template>
-                        </RepeatButton>
-                    </Track.DecreaseRepeatButton>
-                    <Track.IncreaseRepeatButton>
-                        <RepeatButton IsTabStop="False" Command="Slider.IncreaseLarge" Opacity="0" />
-                    </Track.IncreaseRepeatButton>
-                    <Track.Thumb>
-                        <Thumb Width="12" Height="17" Cursor="Hand">
-                            <Thumb.Template>
-                                <ControlTemplate TargetType="Thumb">
-                                    <Image x:Name="Knob" Source="../Resources/Images/Playback/thumb.png" />
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Knob" Property="Source" Value="../Resources/Images/Playback/thumb_hover.png" />
-                                        </Trigger>
-                                        <Trigger Property="IsDragging" Value="True">
-                                            <Setter TargetName="Knob" Property="Source" Value="../Resources/Images/Playback/thumb_pressed.png" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Thumb.Template>
-                        </Thumb>
-                    </Track.Thumb>
-                </Track>
-            </Grid>
-        </ControlTemplate>
+            <ControlTemplate x:Key="VolumeTrack" TargetType="Slider">
+                <Grid Background="Transparent">
+                    <Border Height="4" Margin="5,0" CornerRadius="2" Background="#78000000"
+                            BorderBrush="#70FFFFFF" BorderThickness="1" />
+                    <Track x:Name="PART_Track">
+                        <Track.DecreaseRepeatButton>
+                            <RepeatButton IsTabStop="False" Command="Slider.DecreaseLarge">
+                                <RepeatButton.Template>
+                                    <ControlTemplate TargetType="RepeatButton">
+                                        <Border Height="2" Margin="6,0,-6,0" CornerRadius="1">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                    <GradientStop Color="#014CB6" Offset="0" />
+                                                    <GradientStop Color="#70C6FF" Offset="1" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                        </Border>
+                                    </ControlTemplate>
+                                </RepeatButton.Template>
+                            </RepeatButton>
+                        </Track.DecreaseRepeatButton>
+                        <Track.IncreaseRepeatButton>
+                            <RepeatButton IsTabStop="False" Command="Slider.IncreaseLarge" Opacity="0" />
+                        </Track.IncreaseRepeatButton>
+                        <Track.Thumb>
+                            <Thumb Width="12" Height="17" Cursor="Hand">
+                                <Thumb.Template>
+                                    <ControlTemplate TargetType="Thumb">
+                                        <Image x:Name="Knob" Source="../Resources/Images/Playback/thumb.png" />
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Knob" Property="Source" Value="../Resources/Images/Playback/thumb_hover.png" />
+                                            </Trigger>
+                                            <Trigger Property="IsDragging" Value="True">
+                                                <Setter TargetName="Knob" Property="Source" Value="../Resources/Images/Playback/thumb_pressed.png" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Thumb.Template>
+                            </Thumb>
+                        </Track.Thumb>
+                    </Track>
+                </Grid>
+            </ControlTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
 
     <Grid SizeChanged="Shell_SizeChanged">
@@ -189,10 +136,7 @@
                         <Image Canvas.Left="-3" Canvas.Top="13" Width="53" Height="25" Source="../Resources/Images/Playback/next.png" />
                     </Canvas>
                 </Button>
-                <Button x:Name="PlayPauseButton" Canvas.Left="46" Width="44" Style="{StaticResource TransportButton}">
-                    <Button.Clip>
-                        <EllipseGeometry Center="22,25" RadiusX="21" RadiusY="21" />
-                    </Button.Clip>
+                <Button x:Name="PlayPauseButton" Canvas.Left="46" Style="{StaticResource CenterTransportButton}">
                     <Canvas>
                         <Image Canvas.Left="-78" Style="{StaticResource TransportSkin}" />
                         <Image x:Name="PlayPauseIcon" Canvas.Left="1" Canvas.Top="4" Width="42" Height="43" />

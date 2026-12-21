@@ -19,9 +19,13 @@ public static class AppMetadata
     public const string EnvironmentName = "Production";
 #endif
 
+    // Directory and Windows startup names must stay aligned for side-by-side installs.
+    internal static string NameForEnvironment(string environment) =>
+        environment == "Production" ? Name : $"{Name} {environment}";
+
     public static string LocalApplicationDataDirectory { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        EnvironmentName == "Production" ? Name : $"{Name} {EnvironmentName}");
+        NameForEnvironment(EnvironmentName));
 
     /// <summary>
     /// Per-environment persistent cache directory for downloaded covers,
@@ -37,7 +41,7 @@ public static class AppMetadata
     /// </summary>
     public static string TemporaryDirectory { get; } = Path.Combine(
         Path.GetTempPath(),
-        EnvironmentName == "Production" ? Name : $"{Name} {EnvironmentName}");
+        NameForEnvironment(EnvironmentName));
 
     public static Uri GlobeBaseUri { get; } = ResolveGlobeBaseUri();
     public static Uri? GlobeAvatarCdnBaseUri { get; } = ResolveGlobeAvatarCdnBaseUri();

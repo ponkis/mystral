@@ -18,11 +18,14 @@ public partial class PlaybackPill : UserControl
         // Keep the end caps and raised bezel circular as the wings grow in fullscreen.
         var width = e.NewSize.Width;
         if (width < 32) return;
-        Shell.Data = Geometry.Combine(
+        Shell.Data = CreateShellGeometry(width);
+    }
+
+    internal static Geometry CreateShellGeometry(double width) =>
+        Geometry.Combine(
             new RectangleGeometry(new Rect(0.5, 10.5, width - 1, 30), 15, 15),
             new EllipseGeometry(new Point(width / 2, 25.5), 23.5, 23.5),
             GeometryCombineMode.Union, null);
-    }
 
     internal void ShowDownload(bool show)
     {

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using Microsoft.VisualBasic.FileIO;
+using Mystral.Controls;
 using Mystral.Models;
 using Mystral.Services;
 
@@ -23,6 +24,11 @@ public partial class LibraryPanel : UserControl
         InitializeComponent();
         _view = new ListCollectionView(_tracks);
         Tracks.ItemsSource = _view;
+    }
+
+    private void Pill_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width >= 32) PillShell.Data = PlaybackPill.CreateShellGeometry(e.NewSize.Width);
     }
 
     internal void Stop() => _scan?.Cancel();

@@ -10,6 +10,8 @@
     "Library": "Bibliothèque",
     "LibrarySearch": "Rechercher",
     "LibraryEdit": "Modifier les tags",
+    "LibraryEditAction": "Modifier",
+    "LibraryFolderAction": "Dossier",
     "LibraryFetch": "Rechercher",
     "LibraryDelete": "Supprimer",
     "LibraryDeletePrompt": "Déplacer ce fichier audio vers la corbeille ?\n\n{0}",

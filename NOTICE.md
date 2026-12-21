@@ -10,8 +10,10 @@ The MIT grant covers Mystral's own source code. It does **not** extend to third-
 
 Some bundled visual assets are, or appear to be derived from, Microsoft Windows user-interface artwork. Microsoft retains its rights in these images; Mystral grants no license to them. These include:
 
-The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` are original Mystral
-vector graphics covered by the project's MIT license. The playback accent and
+The Lyrics, More and Download icons in `PlaybackGlyphs.xaml` and the action
+icons in `LibraryGlyphs.xaml` are original Mystral vector graphics covered by
+the project's MIT license. The Library refresh button uses the same Windows
+Media Player PNGs as the playback controls. The playback accent and
 text outline shaders and their compiled effects are also covered by that license.
 
 The update and recovery icons in `Resources/Images/` are Microsoft Windows 7
