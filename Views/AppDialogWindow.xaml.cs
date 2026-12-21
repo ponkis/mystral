@@ -207,13 +207,15 @@ public partial class AppDialogWindow : Window
         return ShowDialog(owner, dialog);
     }
 
-    public static MessageBoxResult ShowQuestion(Window owner, string title, string message)
+    public static MessageBoxResult ShowQuestion(Window owner, string title, string message, string? iconPath = null)
     {
         return ShowDialog(
             owner,
             title,
             message,
-            FromSystemIcon(System.Drawing.SystemIcons.Question),
+            iconPath is null
+                ? FromSystemIcon(System.Drawing.SystemIcons.Question)
+                : IconImageSource.LoadBestFitFrame(iconPath, 32),
             [
                 new DialogButtonSpec(Loc.Get("Yes"), MessageBoxResult.Yes, IsDefault: true, IsCancel: false),
                 new DialogButtonSpec(Loc.Get("No"), MessageBoxResult.No, IsDefault: false, IsCancel: false),
@@ -222,13 +224,15 @@ public partial class AppDialogWindow : Window
             "confirmation.wav");
     }
 
-    internal static MessageBoxResult ShowRetryCancel(Window owner, string title, string message)
+    internal static MessageBoxResult ShowRetryCancel(Window owner, string title, string message, string? iconPath = null)
     {
         return ShowDialog(
             owner,
             title,
             message,
-            FromSystemIcon(System.Drawing.SystemIcons.Warning),
+            iconPath is null
+                ? FromSystemIcon(System.Drawing.SystemIcons.Warning)
+                : IconImageSource.LoadBestFitFrame(iconPath, 32),
             [
                 new DialogButtonSpec(Loc.Get("Retry"), MessageBoxResult.Yes, IsDefault: true, IsCancel: false),
                 new DialogButtonSpec(Loc.Get("Cancel"), MessageBoxResult.Cancel, IsDefault: false, IsCancel: true)

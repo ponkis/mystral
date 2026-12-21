@@ -2215,14 +2215,14 @@ public partial class MainWindow : Window
         });
     }
 
-    private void ShowNotification(string title, string artist, ImageSource? coverArt, bool wide = false)
+    private void ShowNotification(string title, string artist, ImageSource? coverArt, NotificationKind kind = NotificationKind.Track)
     {
         if (!_settingsService.Settings.Behavior.EnableNotifications)
         {
             return;
         }
 
-        var popup = new TrackNotificationWindow(title, artist, coverArt, wide);
+        var popup = new TrackNotificationWindow(title, artist, coverArt, kind);
         popup.Show();
     }
 
@@ -2245,7 +2245,7 @@ public partial class MainWindow : Window
                 // Update any existing notification popups with the latest cover art / tint when they settle
                 foreach (var popup in Application.Current.Windows.OfType<TrackNotificationWindow>().ToArray())
                 {
-                    if (popup.TrackTitleText.Text == snapshot.Title &&
+                    if (popup.Kind == NotificationKind.Track && popup.TrackTitleText.Text == snapshot.Title &&
                         popup.TrackArtistText.Text == snapshot.Description)
                     {
                         popup.UpdateArtwork(notificationArt);
@@ -9062,7 +9062,7 @@ public partial class MainWindow : Window
 
         var settings = _settingsService.Settings.Behavior;
         if (!_isClosing && !_downloadsClosed && settings.EnableNotifications && settings.NotifyServiceRecovery)
-            ShowNotification(service, Loc.Get("BackOnline"), IconImageSource.LoadBestFitFrame(UpdateIcon, 64), wide: true);
+            ShowNotification(service, Loc.Get("BackOnline"), IconImageSource.LoadBestFrame(UpdateIcon), NotificationKind.Service);
     }
 
     private void ListenBrainzService_StateChanged(object? sender, EventArgs e)

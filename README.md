@@ -503,10 +503,12 @@ from the Burn Editor by pressing `F1`.
 ## Updates
 
 By default, Mystral checks GitHub for updates at startup (including tray startup)
-and every six hours. A small animated label near the player shows download
-progress. Once the installer is verified, click the ready label or open
-**About → Install update** to install it now. With notifications enabled,
-Mystral also tells you when the update is ready.
+and every six hours. With notifications enabled, Mystral announces each new
+version once per session, even when background downloads are on. A small
+animated label near the player shows download progress. A second notification
+appears when the installer is verified. Blue arrows indicate an available
+update and a green shield indicates a verified installer. Click the ready
+label or open **About → Install update** to install it now.
 
 Installed copies apply a ready update on the next normal or tray launch.
 Windows may ask for administrator approval. Setup reopens Mystral in the
@@ -520,6 +522,13 @@ or turn off scheduled checks altogether. **About → Check for updates** still
 works manually and offers progress, Cancel and Retry. The green confirmation
 after an upgrade links to the changes between the two releases.
 
+If an automatic check, download or installation attempt fails, the alert
+identifies the problem and suggests a next step. An amber shield indicates
+a temporary issue or postponed installation. A red shield indicates a failure
+such as an invalid installer or insufficient disk space. If you decline
+Windows approval, retry with **About → Install update**.
+
+Update and service icons appear without the album artwork frame.
 **Enable notifications** also controls service recovery alerts. Turn off
 **Notify me when services come back online** to mute just these alerts. By
 default, Mystral reports recovery once after a Last.fm, Discord or connected
@@ -565,7 +574,7 @@ The test suite covers the vital headless app logic:
 - matching the playing app to its audio sessions for per-app volume, locking listening to selected media apps (rule normalization, session priority, and live app discovery merging), how paused lyrics dim, per-track lyric offset persistence/parsing/timeline math, taskbar thumbnail playback button states and themed native glyphs, and hover-triggered marquee scrolling for truncated track text
 - MusicBrainz recording, recording credits/works, artist relations/discography/image-relation, and multi-disc release mapping, confidence selection, online cover release matching, multi-photo artist gallery filtering and large preview bounds, Wikipedia/Wikidata summary parsing, HTTPS link/description entity linking, optional Last.fm info enrichments, artist/release artwork security bounds, outcomes, and failure handling
 - CD folder export and reopening, rating and artwork round trips, pane resizing limits, column sorting and restoration, track ordering, interactive row ratings, artwork permissions and square cover cropping, automatic fetch merge rules, burn metadata validation, multi-field precision lookup (year, genre, track number/total, titleless combinations, and ISRC fallback), independent Burn and Download HTML Help extraction and first-time tracking, lyric-tag round trips, and preservation of the source audio
-- update defaults, release validation, staging, interrupted downloads, tamper detection and partial-file cleanup
+- update defaults, release validation, staging, interrupted downloads, failure alerts, tamper detection and partial-file cleanup
 - service recovery alerts after outages
 
 Before a release, also run the Windows-only checklist in `SMOKE_TEST.md`: WPF window states, tray behavior, media session controls, per-app volume controls, notifications, and installer output.

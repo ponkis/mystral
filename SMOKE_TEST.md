@@ -153,7 +153,7 @@ For packaged development builds:
 - Enable notifications in settings.
 - Change tracks and confirm one track notification appears.
 - Disable notifications and confirm no new notification appears.
-- With both notification options on, simulate a Last.fm request outage, a Discord health check outage and a connected scrobbling server outage. Confirm one Back online popup for each recovery and none on initial connection, rejected credentials or repeated successful checks.
+- With both notification options on, simulate a Last.fm request outage, a Discord health check outage and a connected scrobbling server outage. Confirm one frameless Back online icon for each recovery and none on initial connection, rejected credentials or repeated successful checks.
 - Turn off only recovery alerts, repeat a disconnect and reconnect, then confirm track notifications still work.
 - With a custom player theme selected, confirm track notifications still derive their tint from the track artwork rather than the custom player color.
 
@@ -263,7 +263,9 @@ For packaged development builds:
 ## Updates
 
 - Use an older installed build. Confirm all three update options default on under Behavior. Start normally and in the tray. Verify one background transfer with animated text near the player or in the work area. Move the player and run an audio transfer concurrently. Both labels should remain legible.
-- Verify the ready notification describes the next launch, respects Enable notifications and appears only once. Click the ready label or use About → Install update to confirm immediate installation without a second download.
+- With background downloads on, confirm one Update available alert per version per session before download and one ready alert after verification. Check the version and next-launch message. Both icons should appear without the album border, background or gloss. Track notifications should retain their frame.
+- Check the blue arrows for availability and the green shield for readiness. Test offline checks, a timeout, denied file access, low disk space and invalid release data. Verify a single alert for each repeated problem and a useful explanation. Confirm a canceled Windows approval shows an amber postponed alert, a corrupted installer shows a red verification error, and Mystral stays usable.
+- Disable notifications and verify both alerts stay hidden while download progress still appears. Click the ready label or use About → Install update to confirm immediate installation without a second download.
 - Exit fully, restart offline and allow elevation. Verify the new version opens once in the requested player or tray mode. Decline elevation on another run and verify the player still starts with manual installation available.
 - Turn off installation on launch and check the staged update remains manual across restarts. Disable background downloads and verify an availability alert only. Disable checks and verify there is no scheduled transfer. Check that portable copies never start setup automatically.
 - Interrupt a background transfer and confirm no partial file runs on restart. Change a byte of a completed test installer and verify it is rejected.

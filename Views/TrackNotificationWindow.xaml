@@ -136,7 +136,7 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Cover Art Glossy Border Container -->
-                    <Border Grid.Column="0"
+                    <Border x:Name="CoverFrame" Grid.Column="0"
                             Width="66"
                             Height="66"
                             CornerRadius="5"
@@ -175,6 +175,10 @@
                             </Rectangle>
                         </Grid>
                     </Border>
+
+                    <Image x:Name="StatusIcon" Grid.Column="0" Visibility="Collapsed"
+                           Width="64" Height="64" Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
 
                     <!-- Text Metadata -->
                     <StackPanel Grid.Column="2" VerticalAlignment="Center">

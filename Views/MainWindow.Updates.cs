@@ -9,6 +9,7 @@ namespace Mystral.Views;
 
 public partial class MainWindow
 {
+    private const string AvailabilityIcon = "Resources/Images/UpdateAvailable.ico";
     private const string UpdateIcon = "Resources/Images/UpdateSuccess.ico";
     private readonly AppUpdateService _updates = AppUpdateService.Current;
     private UpdateRelease? _readyUpdate = AppUpdateService.Current.Pending();
@@ -17,6 +18,17 @@ public partial class MainWindow
     private (bool Enabled, bool Download)? _updateMode;
     private bool _checkingUpdates;
     private string? _announcedVersion;
+    private UpdateFailure? _lastUpdateFailure;
+
+    internal void NotifyUpdateFailure(UpdateStage stage, Exception error)
+    {
+        if (_downloadsClosed || !_settingsService.Settings.Behavior.EnableNotifications) return;
+        var failure = UpdateFailure.Describe(stage, error);
+        if (failure == _lastUpdateFailure) return;
+        _lastUpdateFailure = failure;
+        ShowNotification(Loc.Get(failure.TitleKey), Loc.Get(failure.DetailKey),
+            IconImageSource.LoadBestFrame(failure.IconPath), NotificationKind.Update);
+    }
 
     private void ConfigureUpdates()
     {
@@ -66,6 +78,7 @@ public partial class MainWindow
         }
 
         _checkingUpdates = true;
+        var stage = UpdateStage.Check;
         if (button != null)
         {
             button.IsEnabled = false;
@@ -85,8 +98,10 @@ public partial class MainWindow
             var update = await AppUpdateService.CheckAsync(client, token);
             token.ThrowIfCancellationRequested();
             if (_downloadsClosed || manual && !owner.IsVisible) return;
+            if (_lastUpdateFailure?.TitleKey == "UpdateCheckFailed") _lastUpdateFailure = null;
             if (update is null)
             {
+                _lastUpdateFailure = null;
                 if (manual) AppDialogWindow.ShowInformation(owner, Loc.Get("NoUpdatesFound"),
                     Loc.Get("MystralIsUpToDate", AppMetadata.Version));
                 return;
@@ -96,25 +111,28 @@ public partial class MainWindow
             if (button != null)
             {
                 if (AppDialogWindow.ShowQuestion(owner, Loc.Get("UpdateAvailable"),
-                    Loc.Get("MystralIsAvailableDownloadAndRunThe", update.Version)) != MessageBoxResult.Yes) return;
+                    Loc.Get("MystralIsAvailableDownloadAndRunThe", update.Version), AvailabilityIcon) != MessageBoxResult.Yes) return;
                 button.Content = Loc.Get("Downloading");
+                stage = UpdateStage.Download;
                 if (!DownloadInteractively(owner, client, update)) return;
                 button.Content = Loc.Get("Launching");
-                LaunchUpdate(update);
+                LaunchUpdate(owner, update);
                 return;
             }
 
-            if (!_settingsService.Settings.Behavior.AutoDownloadUpdates)
+            var behavior = _settingsService.Settings.Behavior;
+            if (behavior.EnableNotifications && _announcedVersion != update.Version)
             {
-                if (_announcedVersion != update.Version && _settingsService.Settings.Behavior.EnableNotifications)
-                {
-                    ShowNotification(Loc.Get("UpdateAvailable"), Loc.Get("UpdateViaAbout", update.Version),
-                        IconImageSource.LoadBestFrame("Resources/ico.ico"), wide: true);
-                    _announcedVersion = update.Version;
-                }
-                return;
+                var detail = behavior.AutoDownloadUpdates
+                    ? $"{AppMetadata.Name} {update.Version}"
+                    : Loc.Get("UpdateViaAbout", update.Version);
+                ShowNotification(Loc.Get("UpdateAvailable"), detail,
+                    IconImageSource.LoadBestFrame(AvailabilityIcon), NotificationKind.Update);
+                _announcedVersion = update.Version;
             }
+            if (!behavior.AutoDownloadUpdates) return;
 
+            stage = UpdateStage.Download;
             _updatePopup?.Close();
             var popup = new TurboDownloadWindow(_downloadTint, _playbackAccent);
             _updatePopup = popup;
@@ -128,19 +146,25 @@ public partial class MainWindow
                 (bytes, _) => progress.Report(bytes), token), token);
             _readyUpdate = update;
             token.ThrowIfCancellationRequested();
+            _lastUpdateFailure = null;
             var ready = Loc.Get("UpdateReady", update.Version);
             _updatePopup?.FinishUpdate(ready, () => InstallReadyUpdate(this));
             var nextLaunch = AppUpdateService.Installed && AppUpdateService.AutoInstall(_settingsService.Settings.Behavior);
             ShowNotification(ready, nextLaunch ? Loc.Get("UpdateNextLaunch") : Loc.Get("InstallFromAbout"),
-                IconImageSource.LoadBestFitFrame(UpdateIcon, 64), wide: true);
+                IconImageSource.LoadBestFrame(UpdateIcon), NotificationKind.Update);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (manual && owner.IsVisible)
-                AppDialogWindow.ShowWarning(owner, Loc.Get("UpdateCheckFailed"), Loc.Get("CouldNotCheckGitHubReleases", ex.Message));
-            else if (!manual && !token.IsCancellationRequested && _updatePopup?.Running == true)
-                _updatePopup.FinishUpdate(Loc.Get("UpdateDownloadFailed"), null);
+            if (token.IsCancellationRequested || _downloadsClosed) return;
+            if (manual)
+            {
+                if (owner.IsVisible) ShowUpdateProblem(owner, stage, ex);
+                return;
+            }
+            if (stage == UpdateStage.Download && _updatePopup?.Running == true)
+                _updatePopup.FinishUpdate(Loc.Get(UpdateFailure.Describe(stage, ex).TitleKey), null);
+            NotifyUpdateFailure(stage, ex);
         }
         finally
         {
@@ -181,8 +205,10 @@ public partial class MainWindow
             error ??= progress.CancellationError;
             if (error is null && _readyUpdate == update) return true;
             error ??= new IOException(Loc.Get("TheUpdateDownloadEndedWithoutProducingAn"));
-            if (AppDialogWindow.ShowRetryCancel(owner, Loc.Get("UpdateDownloadFailed"),
-                Loc.Get("UpdateDownloadFailure", update.Version, AppUpdateService.DescribeUpdateDownloadFailure(error)))
+            var problem = UpdateFailure.Describe(UpdateStage.Download, error);
+            var details = Loc.Get("UpdateDownloadFailure", update.Version,
+                AppUpdateService.DescribeUpdateDownloadFailure(error));
+            if (AppDialogWindow.ShowRetryCancel(owner, Loc.Get(problem.TitleKey), details, problem.IconPath)
                 != MessageBoxResult.Yes) return false;
         }
     }
@@ -190,19 +216,28 @@ public partial class MainWindow
     private void InstallReadyUpdate(Window owner)
     {
         if (_readyUpdate is not { } update || _downloadsClosed) return;
-        if (AppDialogWindow.ShowQuestion(owner, Loc.Get("InstallUpdate"), Loc.Get("ConfirmInstallUpdate", update.Version))
+        if (AppDialogWindow.ShowQuestion(owner, Loc.Get("InstallUpdate"), Loc.Get("ConfirmInstallUpdate", update.Version), UpdateIcon)
             != MessageBoxResult.Yes) return;
-        try { LaunchUpdate(update); }
-        catch (Exception ex) { AppDialogWindow.ShowWarning(owner, Loc.Get("InstallUpdate"), ex.Message); }
+        LaunchUpdate(owner, update);
     }
 
-    private void LaunchUpdate(UpdateRelease update)
+    private static void ShowUpdateProblem(Window owner, UpdateStage stage, Exception error)
+    {
+        var problem = UpdateFailure.Describe(stage, error);
+        var message = Loc.Get(problem.DetailKey);
+        if (problem.TitleKey != "UpdatePostponed")
+            message += "\n\n" + AppUpdateService.DescribeUpdateDownloadFailure(error);
+        AppDialogWindow.ShowWarningWithIcon(owner, Loc.Get(problem.TitleKey), message, problem.IconPath);
+    }
+
+    private void LaunchUpdate(Window owner, UpdateRelease update)
     {
         try { _updates.Launch(update, tray: false); }
-        catch
+        catch (Exception ex)
         {
             _readyUpdate = _updates.Pending();
-            throw;
+            ShowUpdateProblem(owner, UpdateStage.Install, ex);
+            return;
         }
         Application.Current.Shutdown();
     }

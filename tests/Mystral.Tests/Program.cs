@@ -115,6 +115,7 @@ internal static class Program
             ("MusicBrainz reports artwork outcomes and records failure diagnostics", MusicBrainzServiceTests.ReportsArtworkOutcomesAndDiagnostics),
             ("artwork diagnostics write a bounded, rotating, failure-tolerant log", ArtworkDiagnosticsTests.WritesAndRotatesBoundedLog),
             ("GitHub update links compare valid release tags safely", GitHubReleaseLinksTests.BuildsSafeCompareUris),
+            ("update failures distinguish stages, temporary errors and canceled elevation", UpdateDownloadTests.FailureStates),
             ("automatic updates persist only verified releases and honor opt-outs", UpdateDownloadTests.AutomaticUpdates),
             ("Last.fm recovery fires once per outage", UpdateDownloadTests.LastFmRecovery),
             ("update downloads reject interrupted files and preserve useful failure causes", UpdateDownloadTests.ValidatesInterruptedDownloadsAndFailureMessages),
@@ -8487,6 +8488,30 @@ static class GitHubReleaseLinksTests
 
 static class UpdateDownloadTests
 {
+    public static void FailureStates()
+    {
+        var offline = UpdateFailure.Describe(UpdateStage.Check, new HttpRequestException("private URL"));
+        Check.Equal("UpdateCheckFailed", offline.TitleKey);
+        Check.Equal("UpdateCheckConnection", offline.DetailKey);
+        Check.True(offline.Warning);
+        var timeout = UpdateFailure.Describe(UpdateStage.Download, new TaskCanceledException());
+        Check.Equal("UpdateDownloadFailed", timeout.TitleKey);
+        Check.Equal("UpdateTimeout", timeout.DetailKey);
+        Check.Equal("UpdateDiskFull", UpdateFailure.Describe(UpdateStage.Download,
+            new IOException("no space", unchecked((int)0x80070070))).DetailKey);
+        Check.Equal("UpdateAccessDenied", UpdateFailure.Describe(UpdateStage.Download, new UnauthorizedAccessException()).DetailKey);
+        Check.Equal("UpdateInvalidRelease", UpdateFailure.Describe(UpdateStage.Check, new JsonException()).DetailKey);
+        var invalid = UpdateFailure.Describe(UpdateStage.Install, new InvalidDataException());
+        Check.Equal("UpdateRejected", invalid.TitleKey);
+        Check.False(invalid.Warning);
+        var canceled = UpdateFailure.Describe(UpdateStage.Install, new System.ComponentModel.Win32Exception(1223));
+        Check.Equal("UpdatePostponed", canceled.TitleKey);
+        Check.Equal("InstallFromAbout", canceled.DetailKey);
+        Check.Equal("UpdateInstallFailed", UpdateFailure.Describe(UpdateStage.Install, new IOException()).TitleKey);
+        foreach (var icon in new[] { invalid.IconPath, canceled.IconPath, "Resources/Images/UpdateAvailable.ico" })
+            Check.NotNull(IconImageSource.LoadBestFrame(icon));
+    }
+
     public static void AutomaticUpdates()
     {
         var settings = JsonSerializer.Deserialize<BehaviorSettings>("{}")!;
@@ -8524,6 +8549,12 @@ static class UpdateDownloadTests
         service.StageAsync(client, update, (_, _) => { }, CancellationToken.None).GetAwaiter().GetResult();
         var restarted = new AppUpdateService(temp.Path);
         Check.Equal(update, restarted.Pending());
+        File.WriteAllBytes(Path.Combine(temp.Path, "MystralSetup.exe"), [1]);
+        Check.Null(restarted.Pending(out var failure));
+        Check.True(failure is InvalidDataException);
+        Check.Null(restarted.Pending(out failure));
+        Check.Null(failure);
+        service.StageAsync(client, update, (_, _) => { }, CancellationToken.None).GetAwaiter().GetResult();
         File.WriteAllBytes(Path.Combine(temp.Path, "MystralSetup.exe"), [3, 2, 1]);
         Check.Throws<InvalidDataException>(() => restarted.Launch(update, tray: true));
         Check.True(restarted.Pending() is null);

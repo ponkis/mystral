@@ -65,9 +65,10 @@ public partial class App : Application
         var settings = new AppSettingsService();
         Loc.Initialize(settings.Settings.Language, overrides: Loc.UserDirectory);
         // Leave protocol activations intact and never run setup from a second instance.
+        Exception? updateFailure = null;
         if ((e.Args.Length == 0 || startInTray) && AppUpdateService.Installed
             && AppUpdateService.AutoInstall(settings.Settings.Behavior)
-            && AppUpdateService.Current.Pending() is { ManualOnly: false } update)
+            && AppUpdateService.Current.Pending(out updateFailure) is { ManualOnly: false } update)
         {
             try
             {
@@ -75,10 +76,9 @@ public partial class App : Application
                 Shutdown();
                 return;
             }
-            catch
+            catch (Exception ex)
             {
-                // An invalid cache or canceled elevation must not prevent startup.
-                // About can retry a declined installation.
+                updateFailure = ex;
             }
         }
 
@@ -95,6 +95,8 @@ public partial class App : Application
         {
             mainWindow.Show();
         }
+        if (updateFailure != null)
+            mainWindow.NotifyUpdateFailure(UpdateStage.Install, updateFailure);
     }
 
     protected override void OnExit(ExitEventArgs e)
